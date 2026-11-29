@@ -1076,6 +1076,24 @@ func TestRunningHubLatestVideoEditAndExtendPayloads(t *testing.T) {
 			}
 		})
 	}
+	adaptive, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Capability:  CapabilityVideo,
+		Model:       "alibaba/wan-2.7/video-edit",
+		Prompt:      "替换画面主体",
+		Operation:   "inpaint",
+		AspectRatio: "adaptive",
+		Resolution:  "720p",
+		Duration:    8,
+		Images:      []MediaReference{{URL: "https://media.example/reference.png"}},
+		Videos:      []MediaReference{{URL: "https://media.example/source.mp4"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adaptiveBody := object(adaptive.Body)
+	if adaptiveBody["aspectRatio"] != "16:9" {
+		t.Fatalf("wan edit adaptive aspect ratio = %#v", adaptiveBody["aspectRatio"])
+	}
 }
 
 func TestRunningHubVoiceCloneUsesDocumentedPayload(t *testing.T) {

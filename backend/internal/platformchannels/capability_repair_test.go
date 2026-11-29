@@ -237,3 +237,23 @@ func TestRepairPreservesMagiReferenceMode(t *testing.T) {
 		t.Fatal("MAGI-2 reference limits were removed")
 	}
 }
+
+func TestRepairWanEditRequiresTenSecondSourceAndOutput(t *testing.T) {
+	repaired := repairKnownProfile(ModelProfile{
+		Model:            "rh-wan-2.7-edit",
+		Capability:       "video",
+		Protocol:         "runninghub-standard-video",
+		ProviderModelKey: "alibaba/wan-2.7/video-edit",
+		CapabilityConfig: json.RawMessage(`{"version":1,"video":{"references":{"minVideoDurationSeconds":2,"maxVideoDurationSeconds":10},"duration":{"selection":"range","min":2,"max":10,"step":1,"default":5}}}`),
+	})
+	var root map[string]any
+	if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+		t.Fatal(err)
+	}
+	video := objectValue(root["video"])
+	references := objectValue(video["references"])
+	duration := objectValue(video["duration"])
+	if integerValue(references["minVideoDurationSeconds"]) != 10 || integerValue(duration["min"]) != 10 || integerValue(duration["max"]) != 10 || integerValue(duration["default"]) != 10 {
+		t.Fatalf("wan edit repaired contract = %#v", video)
+	}
+}

@@ -69,6 +69,30 @@ func repairPersistedRunningHubProfiles(profile ModelProfile) ModelProfile {
 		text["references"] = references
 		root["text"] = text
 	}
+	if profile.Capability == "video" && strings.Contains(endpoint, "alibaba/wan-2.7/video-edit") {
+		video := objectValue(root["video"])
+		references := objectValue(video["references"])
+		if integerValue(references["minVideoDurationSeconds"]) < 10 {
+			references["minVideoDurationSeconds"] = 10
+			changed = true
+		}
+		if integerValue(references["maxVideoDurationSeconds"]) < 10 {
+			references["maxVideoDurationSeconds"] = 10
+			changed = true
+		}
+		duration := objectValue(video["duration"])
+		if integerValue(duration["default"]) != 10 || integerValue(duration["min"]) != 10 || integerValue(duration["max"]) != 10 {
+			duration["selection"] = "range"
+			duration["min"] = 10
+			duration["max"] = 10
+			duration["step"] = 1
+			duration["default"] = 10
+			changed = true
+		}
+		video["references"] = references
+		video["duration"] = duration
+		root["video"] = video
+	}
 	if !changed {
 		return profile
 	}

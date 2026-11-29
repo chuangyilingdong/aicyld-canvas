@@ -16,7 +16,7 @@ func ModelRequestIntentFromTaskInput(input map[string]any, taskType string, oper
 	if capability == "" {
 		capability = capabilityFromTaskType(taskType)
 	}
-	intent := ModelRequestIntent{Capability: capability, Operation: strings.TrimSpace(operation), Inputs: map[string]int{}, Options: map[string]any{}}
+	intent := ModelRequestIntent{Capability: capability, Operation: capabilityOperationFromTaskOperation(operation, capability), Inputs: map[string]int{}, Options: map[string]any{}}
 	for inputType, key := range map[string]string{"image": "referenceImages", "video": "referenceVideos", "audio": "referenceAudios"} {
 		if values, ok := input[key].([]any); ok {
 			intent.Inputs[inputType] = len(values)
@@ -54,6 +54,18 @@ func ModelRequestIntentFromTaskInput(input map[string]any, taskType string, oper
 		}
 	}
 	return intent
+}
+
+func capabilityOperationFromTaskOperation(operation, capability string) string {
+	switch strings.ToLower(strings.TrimSpace(operation)) {
+	case "media.video.subtitle_erase.runninghub", "media.video.subtitle_erase":
+		return "subtitle_erase"
+	case "media.upscale.runninghub":
+		if normalizeCapability(capability) == "video" {
+			return "video_to_video"
+		}
+	}
+	return strings.TrimSpace(operation)
 }
 
 func normalizeModelRequestOption(name string, value any) any {

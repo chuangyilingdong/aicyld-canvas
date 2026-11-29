@@ -26,6 +26,7 @@ import {
     runImageBatchChildRetry,
     runOwnedCanvasHistoryInsert,
     selectRetryableImageBatchChildren,
+    videoEditNodeSeconds,
 } from "./canvas-generation-orchestration";
 import { readOwnedCanvasNodes, useCanvasOwnerLifetime } from "./canvas-owner-epoch";
 import { useCanvasBatchTable } from "./use-canvas-batch-table";
@@ -417,7 +418,7 @@ export function useCanvasGenerationOrchestration({
             const defaultPrompt = operation === "extend"
                 ? `基于 @视频1 自然顺延后续动作、镜头运动与环境氛围，保持人物与画风一致`
                 : `基于 @视频1 进行画面修改：保持原有构图与节奏，将主体调整为 `;
-            const editSeconds = node.metadata?.seconds || effectiveConfig.videoSeconds;
+            const editSeconds = videoEditNodeSeconds(operation, node.metadata?.seconds, effectiveConfig.videoSeconds);
             const editQuality = node.metadata?.vquality || "720p";
             const editRequirements = {
                 capability: "video" as const,
@@ -444,7 +445,7 @@ export function useCanvasGenerationOrchestration({
                     composerContent: defaultPrompt,
                     model: targetModel,
                     size: "adaptive",
-                    seconds: node.metadata?.seconds,
+                    seconds: editSeconds,
                     vquality: node.metadata?.vquality || "720p",
                     generateAudio: node.metadata?.generateAudio ?? "true",
                     watermark: node.metadata?.watermark ?? "false",

@@ -8,6 +8,7 @@ import (
 
 	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/platformchannels"
 	localtask "infinite-canvas/backend/internal/task"
 )
 
@@ -145,6 +146,48 @@ func TestRunningHubCanvasToolAdmissionRebuildsChannelIdentity(t *testing.T) {
 		config["providerModelKey"] != generation.RunningHubVideoUpscaleEndpoint ||
 		config["baseUrl"] != nil || config["apiKey"] != nil {
 		t.Fatalf("system channel identity was not rebuilt: %#v", config)
+	}
+	var subtitleCapability ModelCapabilityConfig
+	foundSubtitle := false
+	for _, builtin := range platformchannels.Defaults() {
+		for _, profile := range builtin.ModelProfiles {
+			if profile.Model != "rh-subtitle-erase-standard" {
+				continue
+			}
+			if err := json.Unmarshal(profile.CapabilityConfig, &subtitleCapability); err != nil {
+				t.Fatal(err)
+			}
+			foundSubtitle = true
+		}
+	}
+	if !foundSubtitle {
+		t.Fatal("missing built-in subtitle capability")
+	}
+	subtitleProfile := mustEncodeModelCapabilityConfig(t, &subtitleCapability)
+	subtitleModel := model.ChannelModel{
+		ID: "rh-subtitle", ChannelID: channel.ID, ModelKey: "rh-subtitle-erase-standard",
+		ProviderModelKey: generation.RunningHubSubtitleEraseEndpoint,
+		DisplayName:      "Subtitle Erase", Capability: "video",
+		Protocol:             model.ChannelInterfaceRunningHubStandardVideo,
+		CapabilityConfigJSON: subtitleProfile, Enabled: true,
+	}
+	if err := db.Create(&subtitleModel).Error; err != nil {
+		t.Fatal(err)
+	}
+	subtitleInput := map[string]any{
+		"mode": "video", "prompt": "RunningHub 视频去字幕",
+		"config": map[string]any{
+			"channelId": channel.ID, "channelModelKey": subtitleModel.ModelKey,
+			"model": subtitleModel.ModelKey, "providerModelKey": generation.RunningHubSubtitleEraseEndpoint,
+		},
+		"subtitleErase":   map[string]any{"eraseMethod": "auto", "subtitleModel": "standard"},
+		"referenceVideos": []any{map[string]any{"storageKey": "resource:source"}},
+	}
+	if _, err := localtask.SelectCatalogTask("user", localtask.SelectRequest{
+		Input: subtitleInput, Model: subtitleModel.ModelKey, Type: "canvas_video",
+		Operation: runningHubToolSubtitleOperation,
+	}, s.upscaleConfig, s.RequireWorkflowPluginForUser, func() (bool, error) { return false, nil }, s.taskSelectLookup()); err != nil {
+		t.Fatalf("subtitle task operation was not mapped to its capability: %v", err)
 	}
 	forged := map[string]any{
 		"mode": "video", "config": map[string]any{

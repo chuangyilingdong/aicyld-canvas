@@ -10,6 +10,31 @@ import (
 	"infinite-canvas/backend/internal/model"
 )
 
+func TestManagedToolTaskOperationsMapToCapabilityOperations(t *testing.T) {
+	input := map[string]any{
+		"mode": "video",
+		"referenceVideos": []any{map[string]any{"storageKey": "resource:source"}},
+	}
+	intent := ModelRequestIntentFromTaskInput(input, "canvas_video", "media.video.subtitle_erase.runninghub")
+	if intent.Operation != "subtitle_erase" {
+		t.Fatalf("subtitle operation = %q", intent.Operation)
+	}
+	spec := CapabilitySpec{
+		Capability: "video",
+		Operations: []string{"subtitle_erase"},
+		OperationInputs: map[string]map[string]InputConstraint{
+			"subtitle_erase": {"video": {Min: 1, Max: 1}},
+		},
+	}
+	if match := MatchCapability(spec, intent); !match.Matched {
+		t.Fatalf("subtitle capability mismatch: %v", match.Reasons)
+	}
+	upscaleIntent := ModelRequestIntentFromTaskInput(input, "canvas_video", "media.upscale.runninghub")
+	if upscaleIntent.Operation != "video_to_video" {
+		t.Fatalf("upscale operation = %q", upscaleIntent.Operation)
+	}
+}
+
 func TestTaskInputUsesWorkflowProvider(t *testing.T) {
 	tests := []struct {
 		name  string

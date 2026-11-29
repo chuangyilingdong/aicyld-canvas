@@ -18,6 +18,12 @@ import { CanvasOwnerAbandonedError, canvasOwnerCanPersist, canvasOwnerEpochMatch
 
 const NODE_STATUS_SUCCESS = "success" as const;
 
+export function videoEditNodeSeconds(operation: "extend" | "inpaint", sourceSeconds?: string | number, configuredSeconds?: string | number) {
+    const configured = Math.max(1, Math.ceil(Number(configuredSeconds) || 5));
+    const source = Math.max(1, Math.ceil(Number(sourceSeconds) || configured));
+    return String(operation === "extend" ? Math.max(configured, source + 2) : Math.max(configured, source));
+}
+
 export type CanvasNodeRetryPlan =
     | { kind: "history" }
     | { kind: "depth" }

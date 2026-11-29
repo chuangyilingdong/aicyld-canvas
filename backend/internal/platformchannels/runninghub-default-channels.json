@@ -1102,7 +1102,7 @@
               "maxImageBytes": 52428800,
               "maxVideos": 10,
               "maxVideoBytes": 52428800,
-              "minVideoDurationSeconds": 2,
+              "minVideoDurationSeconds": 10,
               "maxVideoDurationSeconds": 30,
               "maxVideoTotalDurationSeconds": 30,
               "maxAudios": 10,
@@ -3361,7 +3361,7 @@
               "maxAudioDurationSeconds": 0,
               "maxAudioTotalDurationSeconds": 0
             },
-            "duration": { "selection": "range", "min": 2, "max": 10, "step": 1, "default": 5 },
+            "duration": { "selection": "range", "min": 10, "max": 10, "step": 1, "default": 10 },
             "ratios": ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4"],
             "defaultRatio": "adaptive",
             "resolutions": ["720P", "1080P"],

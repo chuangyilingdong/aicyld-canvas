@@ -724,7 +724,13 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 			duration = 0
 		}
 		body["duration"] = strconv.Itoa(duration)
-		body["aspectRatio"] = defaultValue(request.AspectRatio, "16:9")
+		aspectRatio := defaultValue(request.AspectRatio, "16:9")
+		switch aspectRatio {
+		case "16:9", "9:16", "1:1", "4:3", "3:4":
+		default:
+			aspectRatio = "16:9"
+		}
+		body["aspectRatio"] = aspectRatio
 		body["promptExtend"] = false
 		return
 	case strings.Contains(endpoint, "alibaba/wan-2.7/video-extend"):

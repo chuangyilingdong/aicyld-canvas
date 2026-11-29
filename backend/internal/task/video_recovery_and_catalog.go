@@ -679,10 +679,7 @@ func SelectCatalogTask(
 		selectionInput["referenceImages"] = []any{}
 		selectionInput["referenceVideos"] = []any{}
 		selectionInput["referenceAudios"] = []any{}
-		operation := req.Operation
-		if kernel.StringValue(input["mode"]) == "video" {
-			operation = "text_to_video"
-		}
+		operation := runningHubToolCapabilityOperation(kernel.StringValue(input["mode"]), req.Operation)
 		resolved, err := modelcatalog.ResolveSystemChannelModelSelection(selectionInput, req.Type, operation, lookup)
 		if err != nil {
 			return SelectResult{}, err
@@ -729,6 +726,21 @@ func SelectCatalogTask(
 		}
 	}
 	return result, nil
+}
+
+func runningHubToolCapabilityOperation(mode, operation string) string {
+	switch strings.ToLower(strings.TrimSpace(operation)) {
+	case "media.video.subtitle_erase.runninghub", "media.video.subtitle_erase":
+		return "subtitle_erase"
+	case "media.upscale.runninghub":
+		if mode == "video" {
+			return "video_to_video"
+		}
+	}
+	if mode == "video" {
+		return "text_to_video"
+	}
+	return operation
 }
 
 func ValidateCatalogCapability(

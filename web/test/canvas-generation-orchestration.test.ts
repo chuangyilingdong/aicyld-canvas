@@ -9,6 +9,7 @@ import {
     reconcileImageBatchRootNodes,
     runImageBatchChildRetry,
     selectRetryableImageBatchChildren,
+    videoEditNodeSeconds,
 } from "@/pages/canvas/canvas-generation-orchestration";
 import { collapseImageBatchFailureChildren } from "@/lib/canvas/canvas-image-batch-retry";
 import { rejectMissingGenerationSubmission } from "@/lib/canvas/canvas-project-generation";
@@ -26,6 +27,13 @@ function imageNode(id: string, metadata: Partial<NonNullable<CanvasNodeData["met
         metadata: { status: "error", ...metadata },
     };
 }
+
+test("video edit nodes reserve enough output duration for upstream extension", () => {
+    expect(videoEditNodeSeconds("extend", "5", "5")).toBe("7");
+    expect(videoEditNodeSeconds("extend", "10", "5")).toBe("12");
+    expect(videoEditNodeSeconds("inpaint", "5", "8")).toBe("8");
+    expect(videoEditNodeSeconds("inpaint", "10", "5")).toBe("10");
+});
 
 describe("canvasNodeRetryPlan", () => {
     test("depth capture nodes retry through the depth path", () => {

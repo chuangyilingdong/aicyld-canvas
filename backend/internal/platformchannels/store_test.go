@@ -324,6 +324,12 @@ func TestDefaultsIncludeLatestRunningHubVideoToolsAndReviewModel(t *testing.T) {
 		Video struct {
 			TaskTypeConstraints bool     `json:"taskTypeConstraints"`
 			Operations          []string `json:"operations"`
+			References          struct {
+				MinVideoDurationSeconds int `json:"minVideoDurationSeconds"`
+			} `json:"references"`
+			Duration struct {
+				Default int `json:"default"`
+			} `json:"duration"`
 		} `json:"video"`
 	}
 	type textConfig struct {
@@ -353,6 +359,14 @@ func TestDefaultsIncludeLatestRunningHubVideoToolsAndReviewModel(t *testing.T) {
 		if profile := findProfile("aicyld-runninghub", model); profile.ProviderModelKey != endpoint {
 			t.Fatalf("%s endpoint = %q, want %q", model, profile.ProviderModelKey, endpoint)
 		}
+	}
+	wanEdit := findProfile("aicyld-runninghub", "rh-wan-2.7-edit")
+	var wanEditConfig videoConfig
+	if err := json.Unmarshal(wanEdit.CapabilityConfig, &wanEditConfig); err != nil {
+		t.Fatal(err)
+	}
+	if wanEditConfig.Video.References.MinVideoDurationSeconds != 10 || wanEditConfig.Video.Duration.Default != 10 {
+		t.Fatalf("wan edit duration contract = %#v", wanEditConfig.Video)
 	}
 
 	qwen := findProfile("aicyld-runninghub-llm-cn", "qwen/qwen3.8-omni-flash")
