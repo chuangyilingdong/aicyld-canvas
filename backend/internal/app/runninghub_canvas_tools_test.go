@@ -221,6 +221,17 @@ func TestRunningHubManagedToolBillingFactsUseOwnedResourceAndFrozenRequest(t *te
 	if facts.ModelKey != generation.RunningHubSubtitleEraseEndpoint || facts.SourceDurationMs != resource.DurationMs {
 		t.Fatalf("billing facts trusted the client or wrong endpoint: %+v", facts)
 	}
+	estimateInput, estimateResource, _, err := runningHubSubtitleInput(context.Background(), s, "user", generation.SubtitleEraseRequest{
+		ResourceID: resource.ID, ChannelID: channel.ID, ChannelModelKey: channelModel.ModelKey,
+		Provider: "runninghub", EraseMethod: "auto", SubtitleModel: "standard",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	estimateFacts := runningHubManagedToolBillingFacts(runningHubToolSubtitleOperation, estimateInput.Config, estimateResource, 0, "")
+	if estimateFacts.ModelKey != generation.RunningHubSubtitleEraseEndpoint || estimateFacts.SourceDurationMs != resource.DurationMs {
+		t.Fatalf("estimate billing lost the provider endpoint: %+v", estimateFacts)
+	}
 
 	input := generation.Input{
 		Mode: "video",

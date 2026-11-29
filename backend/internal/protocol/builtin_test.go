@@ -1069,6 +1069,11 @@ func TestRunningHubLatestVideoEditAndExtendPayloads(t *testing.T) {
 			} else if body["videoUrl"] != "https://media.example/source.mp4" || body["duration"] != tc.wantDur {
 				t.Fatalf("wan operation fields = %#v", body)
 			}
+			if strings.Contains(tc.endpoint, "wan-2.7") {
+				if _, exists := body["seed"]; exists {
+					t.Fatalf("wan 2.7 must omit seed instead of sending an invalid negative value: %#v", body)
+				}
+			}
 		})
 	}
 }

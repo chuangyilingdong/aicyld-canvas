@@ -726,7 +726,6 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 		body["duration"] = strconv.Itoa(duration)
 		body["aspectRatio"] = defaultValue(request.AspectRatio, "16:9")
 		body["promptExtend"] = false
-		body["seed"] = -1
 		return
 	case strings.Contains(endpoint, "alibaba/wan-2.7/video-extend"):
 		if len(videos) > 0 {
@@ -739,7 +738,6 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 		body["resolution"] = strings.ToUpper(defaultValue(request.Resolution, "720p"))
 		body["duration"] = strconv.Itoa(defaultInt(request.Duration, 5))
 		body["promptExtend"] = true
-		body["seed"] = -1
 		return
 	case strings.Contains(endpoint, "volc-subtitle-erase"):
 		if len(videos) > 0 {

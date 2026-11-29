@@ -243,6 +243,7 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 		Metadata: map[string]any{"managedToolBilling": map[string]any{"enhancementModel": strings.ToLower(strings.TrimSpace(request.EnhancementModel)), "scale": scale}},
 	}
 	input.Config.Model = channelModel.ModelKey
+	input.Config.ProviderModelKey = strings.TrimPrefix(strings.TrimSpace(channelModel.ProviderModelKey), "/")
 	media := generation.Media{
 		StorageKey: "resource:" + resource.ID, MimeType: resource.MimeType,
 		Width: resource.Width, Height: resource.Height, DurationMs: resource.DurationMs,
@@ -290,6 +291,7 @@ func runningHubSubtitleInput(ctx context.Context, s *Service, userID string, req
 		Metadata: map[string]any{"managedToolBilling": map[string]any{}},
 	}
 	input.Config.Model = channelModel.ModelKey
+	input.Config.ProviderModelKey = strings.TrimPrefix(strings.TrimSpace(channelModel.ProviderModelKey), "/")
 	return input, resource, channelModel, nil
 }
 
