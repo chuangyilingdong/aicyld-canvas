@@ -275,6 +275,7 @@ export function useCanvasAssistant({ canvasId, onCanvasChanged }: Options) {
         const request = ++run.historyRequest;
         const planAtRequest = run.plan;
         try {
+            await waitForAssistant(run.controller?.signal ?? new AbortController().signal);
             const [sessionList, history] = await Promise.all([
                 listAssistantSessions(targetCanvas),
                 getAssistantHistory(targetCanvas, sessionId),
@@ -363,6 +364,7 @@ export function useCanvasAssistant({ canvasId, onCanvasChanged }: Options) {
 
     useEffect(() => {
         if (!open) return;
+        if (!status?.available) return;
         const run = runFor(canvasId);
         if (run.historyLoaded || run.streaming || run.sessionBusy) return;
         void loadHistory(canvasId);

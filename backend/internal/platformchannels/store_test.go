@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -178,6 +179,37 @@ func TestDefaultsIncludeMagi2VideoVariantsAndPromptRules(t *testing.T) {
 	t.Fatal("default platform profiles are missing rh-magi-2")
 }
 
+func TestDefaultsUseMiniMaxImageSizeWhitelist(t *testing.T) {
+	for _, modelName := range []string{"rh-minimax-h3-image-t2i", "rh-minimax-h3-image-edit"} {
+		var found *ModelProfile
+		for _, channel := range Defaults() {
+			for index := range channel.ModelProfiles {
+				if channel.ModelProfiles[index].Model == modelName {
+					found = &channel.ModelProfiles[index]
+					break
+				}
+			}
+		}
+		if found == nil {
+			t.Fatalf("missing %s", modelName)
+		}
+		var config struct {
+			Image struct {
+				Size struct {
+					Values      []string `json:"values"`
+					AllowCustom bool     `json:"allowCustom"`
+				} `json:"size"`
+			} `json:"image"`
+		}
+		if err := json.Unmarshal(found.CapabilityConfig, &config); err != nil {
+			t.Fatal(err)
+		}
+		if config.Image.Size.AllowCustom || !equalStrings(config.Image.Size.Values, []string{"auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152", "1152x2048"}) {
+			t.Fatalf("%s size capability = %#v", modelName, config.Image.Size)
+		}
+	}
+}
+
 func TestDefaultsIncludeGPTImage26Capabilities(t *testing.T) {
 	var found *ModelProfile
 	for _, channel := range Defaults() {
@@ -209,6 +241,27 @@ func TestDefaultsIncludeGPTImage26Capabilities(t *testing.T) {
 	}
 	if config.Image.References.PromptMaxChars != 32000 || config.Image.References.MaxImages != 16 || config.Image.Quality.Default != "auto" {
 		t.Fatalf("GPT Image 2.6 capability = %#v", config.Image)
+	}
+}
+
+func TestPersistedRunningHubChannelReceivesNewBuiltinProfiles(t *testing.T) {
+	channels := []Channel{{
+		ID: "aicyld-runninghub", Name: "RunningHub 标准模型", BaseURL: "https://www.runninghub.cn",
+		Models: []string{"rh-seedance-2.5-multi"},
+		ModelProfiles: []ModelProfile{{
+			Model: "rh-seedance-2.5-multi", Capability: "video", Protocol: "runninghub-standard-video",
+			ProviderModelKey: "bytedance/seedance-2.5-token/multimodal-video",
+		}},
+	}}
+	merged := mergeMissingBuiltinProfiles(channels)
+	models := make(map[string]bool)
+	for _, profile := range merged[0].ModelProfiles {
+		models[profile.Model] = true
+	}
+	for _, model := range []string{"rh-wan-2.7-edit", "rh-wan-2.7-extend", "rh-subtitle-erase-standard", "rh-subtitle-erase-pro"} {
+		if !models[model] {
+			t.Fatalf("missing upgraded builtin profile %s", model)
+		}
 	}
 }
 
@@ -247,6 +300,68 @@ func TestSeedance25ProfileAllowsThirtySeconds(t *testing.T) {
 		if config.Video.References.MaxVideoDurationSeconds != tc.wantMax || config.Video.References.MaxAudioDurationSeconds != tc.wantMax {
 			t.Fatalf("%s reference duration caps = %#v", tc.model, config.Video.References)
 		}
+	}
+}
+
+func TestDefaultsIncludeLatestRunningHubVideoToolsAndReviewModel(t *testing.T) {
+	channels := Defaults()
+	findProfile := func(channelID, model string) ModelProfile {
+		t.Helper()
+		for _, channel := range channels {
+			if channel.ID != channelID {
+				continue
+			}
+			for _, profile := range channel.ModelProfiles {
+				if profile.Model == model {
+					return profile
+				}
+			}
+		}
+		t.Fatalf("missing %s/%s", channelID, model)
+		return ModelProfile{}
+	}
+	type videoConfig struct {
+		Video struct {
+			TaskTypeConstraints bool     `json:"taskTypeConstraints"`
+			Operations          []string `json:"operations"`
+		} `json:"video"`
+	}
+	type textConfig struct {
+		Text struct {
+			References struct {
+				MaxVideos int `json:"maxVideos"`
+			} `json:"references"`
+		} `json:"text"`
+	}
+
+	seedance := findProfile("aicyld-runninghub", "rh-seedance-2.5-multi")
+	var seedanceConfig videoConfig
+	if err := json.Unmarshal(seedance.CapabilityConfig, &seedanceConfig); err != nil {
+		t.Fatal(err)
+	}
+	ops := strings.Join(seedanceConfig.Video.Operations, ",")
+	if !seedanceConfig.Video.TaskTypeConstraints || !strings.Contains(ops, "extend") || !strings.Contains(ops, "inpaint") {
+		t.Fatalf("seedance 2.5 operations = %#v", seedanceConfig.Video)
+	}
+
+	for model, endpoint := range map[string]string{
+		"rh-wan-2.7-edit":            "alibaba/wan-2.7/video-edit",
+		"rh-wan-2.7-extend":          "alibaba/wan-2.7/video-extend",
+		"rh-subtitle-erase-standard": "volc-subtitle-erase/video",
+		"rh-subtitle-erase-pro":      "volc-subtitle-erase-pro/video",
+	} {
+		if profile := findProfile("aicyld-runninghub", model); profile.ProviderModelKey != endpoint {
+			t.Fatalf("%s endpoint = %q, want %q", model, profile.ProviderModelKey, endpoint)
+		}
+	}
+
+	qwen := findProfile("aicyld-runninghub-llm-cn", "qwen/qwen3.8-omni-flash")
+	var qwenConfig textConfig
+	if err := json.Unmarshal(qwen.CapabilityConfig, &qwenConfig); err != nil {
+		t.Fatal(err)
+	}
+	if qwenConfig.Text.References.MaxVideos < 1 {
+		t.Fatalf("qwen video references = %#v", qwenConfig.Text.References)
 	}
 }
 

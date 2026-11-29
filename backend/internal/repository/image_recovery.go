@@ -116,10 +116,25 @@ func (r *Repository) UpdateTaskImageJobID(taskID string, jobID string) error {
 	if taskID == "" || jobID == "" {
 		return nil
 	}
-	return r.db.Model(&model.Task{}).Where("id = ?", taskID).Updates(map[string]any{
-		"image_job_id": jobID,
-		"updated_at":   time.Now(),
-	}).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var task model.Task
+		if err := tx.Select("id", "route_run").Where("id = ?", taskID).First(&task).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.Task{}).Where("id = ?", taskID).Updates(map[string]any{
+			"image_job_id":        jobID,
+			"provider_request_id": jobID,
+			"updated_at":          time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+		// Route attempts are the recovery audit trail. Keep the current run's
+		// provider identity in lockstep with the task row instead of repairing it
+		// only when the attempt finishes.
+		return tx.Model(&model.RouteAttempt{}).
+			Where("task_id = ? AND route_run = ? AND (provider_request_id = '' OR provider_request_id IS NULL)", taskID, task.RouteRun).
+			Updates(map[string]any{"provider_request_id": jobID}).Error
+	})
 }
 
 func (r *Repository) UpdateTaskBeefImageSettlement(taskID string, billingState *string, reconcileDeadline *string) error {

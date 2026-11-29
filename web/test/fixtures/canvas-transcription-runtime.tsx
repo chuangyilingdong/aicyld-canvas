@@ -17,7 +17,7 @@ function Fixture() {
     const node: CanvasNodeData = { id: audio ? "audio-fixture" : "video-fixture", type: audio ? CanvasNodeType.Audio : CanvasNodeType.Video,
         title: "转写素材", position: { x: 100, y: 180 }, width: 320, height: 180, metadata: { storageKey: "resource:resource-fixture", content: "fixture.wav" } };
     const noop = () => {};
-    const handlers = Object.fromEntries(["onKeep", "onLeave", "onInfo", "onEditText", "onDecreaseFont", "onIncreaseFont", "onToggleDialog", "onAnnotate", "onGenerateImage", "onUpload", "onDownload", "onSaveAsset", "onMaskEdit", "onEmotion", "onPortraitTexture", "onCrop", "onSplit", "onUpscale", "onSuperResolve", "onAngle", "onLighting", "onPanorama", "onViewImage", "onExtractVideoFrames", "onExtractAudioFromVideo", "onTrimVideoSegments", "onDepthCapture", "onTimeline", "onReversePrompt", "onRetry", "onToggleFreeResize", "onToggleLocked", "onDelete"].map(name => [name, noop]));
+    const handlers = Object.fromEntries(["onKeep", "onLeave", "onInfo", "onEditText", "onDecreaseFont", "onIncreaseFont", "onToggleDialog", "onAnnotate", "onGenerateImage", "onUpload", "onDownload", "onSaveAsset", "onMaskEdit", "onEmotion", "onPortraitTexture", "onCrop", "onSplit", "onUpscale", "onSuperResolve", "onAngle", "onLighting", "onPanorama", "onViewImage", "onExtractVideoFrames", "onExtractAudioFromVideo", "onTrimVideoSegments", "onTimeline", "onReversePrompt", "onRetry", "onToggleFreeResize", "onToggleLocked", "onDelete"].map(name => [name, noop]));
     const toolbarProps = { ...handlers, node, viewport: { x: 0, y: 0, k: 1 }, containerRef,
         extractingVideoFrames: false, extractingAudio: false, trimmingVideo: false,
         onSubtitles: (target: CanvasNodeData) => { setSelectedNode(target.id); setOpen(true); },

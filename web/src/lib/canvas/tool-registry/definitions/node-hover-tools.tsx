@@ -1,4 +1,4 @@
-import { AudioLines, Captions, Clapperboard, Download, Eraser, FolderPlus, Images, Image as ImageIcon, Info, LoaderCircle, Lock, Maximize2, MessageSquare, Minus, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Unlock, Upload, UserRound, Video, WandSparkles } from "lucide-react";
+import { AudioLines, Captions, Clapperboard, Download, Eraser, FolderPlus, Images, Image as ImageIcon, Info, LoaderCircle, Lock, Maximize2, MessageSquare, Minus, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Unlock, Upload, UserRound, Video } from "lucide-react";
 
 import { canRecoverOrRetryDepthCapture } from "@/lib/canvas/canvas-depth-capture";
 import { canRecoverManagedToolNode } from "@/lib/canvas/canvas-ai-upscale-task";
@@ -155,21 +155,6 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
         disabled: (ctx) => ctx.trimmingVideo,
         run: (ctx) => ctx.handlers.onNodeSubtitleErase(ctx.node!),
-    },
-    {
-        id: "depthCapture",
-        workflow: { operationId: "video.depth", outputType: "video" },
-        toolbar: "node-hover",
-        category: "node-state",
-        label: "生成近白远黑的深度动作参考视频",
-        displayLabel: "深度动作捕捉",
-        icon: <WandSparkles className="size-3.5" />,
-        defaultVisible: true,
-        defaultOrder: 47,
-        nodeToolbar: { group: "more", order: 40, section: "视频处理", description: "本地生成深度参考视频；首次需下载组件，CPU 处理可能较慢" },
-        applicable: (ctx) => hasVideo(ctx) && !simpleMode(ctx),
-        disabled: (ctx) => ctx.trimmingVideo,
-        run: (ctx) => ctx.handlers.onNodeDepthCapture(ctx.node!),
     },
     {
         id: "saveAsset",

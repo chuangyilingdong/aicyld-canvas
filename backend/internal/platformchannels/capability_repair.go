@@ -13,7 +13,70 @@ func repairKnownProfile(profile ModelProfile) ModelProfile {
 	if strings.TrimSpace(profile.Family) == "" {
 		profile.Family = knownModelFamily(profile.Model)
 	}
+	profile = repairPersistedRunningHubProfiles(profile)
 	return repairKnownCapability(profile)
+}
+
+// repairPersistedRunningHubProfiles upgrades capability fields added after a
+// platform document was first written, without replacing operator settings.
+func repairPersistedRunningHubProfiles(profile ModelProfile) ModelProfile {
+	if len(profile.CapabilityConfig) == 0 {
+		return profile
+	}
+	endpoint := strings.ToLower(strings.TrimSpace(profile.ProviderModelKey))
+	var root map[string]any
+	if json.Unmarshal(profile.CapabilityConfig, &root) != nil {
+		return profile
+	}
+	changed := false
+	if profile.Capability == "video" && strings.Contains(endpoint, "seedance-2.5") && strings.Contains(endpoint, "multimodal-video") {
+		video := objectValue(root["video"])
+		operations := stringValues(video["operations"])
+		for _, operation := range []string{"reference_to_video", "extend", "inpaint"} {
+			if !containsString(operations, operation) {
+				operations = append(operations, operation)
+				changed = true
+			}
+		}
+		video["operations"] = operations
+		if video["taskTypeConstraints"] != true {
+			video["taskTypeConstraints"] = true
+			changed = true
+		}
+		refs := objectValue(video["operationReferences"])
+		for _, operation := range []string{"extend", "inpaint"} {
+			entry := objectValue(refs[operation])
+			if integerValue(entry["maxVideos"]) != 1 {
+				entry["maxVideos"] = 1
+				refs[operation] = entry
+				changed = true
+			}
+		}
+		video["operationReferences"] = refs
+		root["video"] = video
+	}
+	if profile.Capability == "text" && strings.EqualFold(strings.TrimSpace(profile.Model), "qwen/qwen3.8-omni-flash") {
+		text := objectValue(root["text"])
+		references := objectValue(text["references"])
+		if integerValue(references["maxVideos"]) < 1 {
+			references["maxVideos"] = 1
+			changed = true
+		}
+		if integerValue(references["maxVideoBytes"]) < 50*1024*1024 {
+			references["maxVideoBytes"] = 50 * 1024 * 1024
+			changed = true
+		}
+		text["references"] = references
+		root["text"] = text
+	}
+	if !changed {
+		return profile
+	}
+	encoded, err := json.Marshal(root)
+	if err == nil {
+		profile.CapabilityConfig = encoded
+	}
+	return profile
 }
 
 func knownModelFamily(model string) string {
@@ -70,6 +133,14 @@ func repairKnownCapability(profile ModelProfile) ModelProfile {
 	case "image":
 		image := objectValue(root["image"])
 		references := objectValue(image["references"])
+		if strings.HasPrefix(endpoint, "minimax/h3-image/") {
+			size := objectValue(image["size"])
+			if size["allowCustom"] != false {
+				size["allowCustom"] = false
+				image["size"] = size
+				changed = true
+			}
+		}
 		if formats, defaultFormat, ok := imageOutputFormats(endpoint); ok {
 			image["outputFormat"] = map[string]any{
 				"supported": true,

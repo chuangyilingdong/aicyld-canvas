@@ -1004,6 +1004,75 @@ func TestRunningHubSubtitleEraseUsesDocumentedPayload(t *testing.T) {
 	}
 }
 
+func TestOpenAIChatAdapterAttachesVideoReference(t *testing.T) {
+	adapter, _ := Builtins().Get("chat-completion")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Capability: CapabilityText,
+		Model:      "qwen/qwen3.8-omni-flash",
+		Prompt:     "反推这段视频的镜头、动作和环境",
+		Videos:     []MediaReference{{URL: "https://media.example/reference.mp4"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, ok := object(spec.Body)["messages"].([]any)
+	if !ok || len(messages) != 1 {
+		t.Fatalf("messages = %#v", object(spec.Body)["messages"])
+	}
+	content, ok := object(messages[0])["content"].([]any)
+	if !ok || len(content) != 2 {
+		t.Fatalf("chat content = %#v", object(messages[0])["content"])
+	}
+	videoPart := object(content[1])
+	videoURL := object(videoPart["video_url"])
+	if videoPart["type"] != "video_url" || videoURL["url"] != "https://media.example/reference.mp4" {
+		t.Fatalf("video content part = %#v", content[1])
+	}
+}
+
+func TestRunningHubLatestVideoEditAndExtendPayloads(t *testing.T) {
+	adapter, _ := Builtins().Get("runninghub-standard-video")
+	for _, tc := range []struct {
+		name      string
+		endpoint  string
+		operation string
+		wantType  string
+		wantDur   string
+	}{
+		{"seedance edit", "bytedance/seedance-2.5-token/multimodal-video", "inpaint", "edit", "-1"},
+		{"seedance extend", "bytedance/seedance-2.5-token/multimodal-video", "extend", "extend", "8"},
+		{"wan edit", "alibaba/wan-2.7/video-edit", "inpaint", "", "8"},
+		{"wan extend", "alibaba/wan-2.7/video-extend", "extend", "", "8"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+				Capability:  CapabilityVideo,
+				Model:       tc.endpoint,
+				Prompt:      "继续动作并保持人物一致",
+				Operation:   tc.operation,
+				AspectRatio: "16:9",
+				Resolution:  "720p",
+				Duration:    8,
+				Videos:      []MediaReference{{URL: "https://media.example/source.mp4"}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := object(spec.Body)
+			if tc.wantType != "" && body["omniReferenceTaskType"] != tc.wantType {
+				t.Fatalf("task type = %#v, body=%#v", body["omniReferenceTaskType"], body)
+			}
+			if strings.Contains(tc.endpoint, "seedance-2.5") {
+				if body["ratio"] != "adaptive" || body["duration"] != tc.wantDur {
+					t.Fatalf("seedance operation fields = %#v", body)
+				}
+			} else if body["videoUrl"] != "https://media.example/source.mp4" || body["duration"] != tc.wantDur {
+				t.Fatalf("wan operation fields = %#v", body)
+			}
+		})
+	}
+}
+
 func TestRunningHubVoiceCloneUsesDocumentedPayload(t *testing.T) {
 	adapter, _ := Builtins().Get("runninghub-standard-audio")
 	request := GenerationRequest{

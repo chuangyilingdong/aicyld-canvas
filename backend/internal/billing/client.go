@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -21,6 +22,26 @@ type Client struct {
 	baseURL string
 	secret  string
 	http    *http.Client
+
+	balanceMu    sync.Mutex
+	balanceCache map[string]cachedBillingBalance
+	balanceCalls map[string]*billingBalanceCall
+}
+
+const (
+	billingBalanceFreshTTL = 15 * time.Second
+	billingBalanceStaleTTL = 5 * time.Minute
+)
+
+type cachedBillingBalance struct {
+	value     BillingBalance
+	fetchedAt time.Time
+}
+
+type billingBalanceCall struct {
+	done  chan struct{}
+	value BillingBalance
+	err   error
 }
 
 // TaskSnapshot is the AICYLD billing view of an upstream task. Keeping this
@@ -79,6 +100,7 @@ type BillingReservation struct {
 type BillingBalance struct {
 	Enabled bool `json:"enabled"`
 	Balance int  `json:"balance"`
+	Stale   bool `json:"stale,omitempty"`
 }
 
 type BillingSettlement struct {
@@ -136,12 +158,55 @@ func (c *Client) Balance(ctx context.Context, userID string) (*BillingBalance, e
 	if !c.Enabled() {
 		return &BillingBalance{Enabled: false}, nil
 	}
-	body := map[string]any{"userId": mainUserID(userID)}
-	var balance BillingBalance
-	if err := c.post(ctx, "/balance", body, &balance); err != nil {
-		return nil, err
+	userID = mainUserID(userID)
+	now := time.Now()
+	c.balanceMu.Lock()
+	if cached, ok := c.balanceCache[userID]; ok && now.Sub(cached.fetchedAt) < billingBalanceFreshTTL {
+		c.balanceMu.Unlock()
+		return cloneBillingBalance(cached.value), nil
 	}
-	return &balance, nil
+	if call := c.balanceCalls[userID]; call != nil {
+		c.balanceMu.Unlock()
+		select {
+		case <-call.done:
+			return cloneBillingBalance(call.value), call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if c.balanceCache == nil {
+		c.balanceCache = make(map[string]cachedBillingBalance)
+	}
+	if c.balanceCalls == nil {
+		c.balanceCalls = make(map[string]*billingBalanceCall)
+	}
+	call := &billingBalanceCall{done: make(chan struct{})}
+	c.balanceCalls[userID] = call
+	c.balanceMu.Unlock()
+
+	body := map[string]any{"userId": userID}
+	var balance BillingBalance
+	call.err = c.post(ctx, "/balance", body, &balance)
+
+	c.balanceMu.Lock()
+	if call.err == nil {
+		balance.Stale = false
+		call.value = balance
+		c.balanceCache[userID] = cachedBillingBalance{value: balance, fetchedAt: time.Now()}
+	} else if cached, ok := c.balanceCache[userID]; ok && time.Since(cached.fetchedAt) < billingBalanceStaleTTL {
+		call.value = cached.value
+		call.value.Stale = true
+		call.err = nil
+	}
+	delete(c.balanceCalls, userID)
+	close(call.done)
+	c.balanceMu.Unlock()
+	return cloneBillingBalance(call.value), call.err
+}
+
+func cloneBillingBalance(value BillingBalance) *BillingBalance {
+	copy := value
+	return &copy
 }
 
 // PointsWallet fetches the user's points wallet through the main-site internal auth boundary.

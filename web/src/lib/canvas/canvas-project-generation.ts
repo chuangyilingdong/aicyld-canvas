@@ -303,7 +303,19 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
     delete next.taskReceiptRecorded;
     delete next.taskCreatedAt;
     delete next.taskUpdatedAt;
+    delete next.batchFailureCollapsed;
     return next;
+}
+
+/** A confirmed 404 means this operation never created a task, so retry is safe. */
+export function rejectMissingGenerationSubmission(metadata: CanvasNodeMetadata | undefined): CanvasNodeMetadata {
+    return {
+        ...resetGenerationTaskMetadata(metadata, "error"),
+        generationSubmissionState: "rejected",
+        taskOutcome: { phase: "failed", regenerate: "allowed", reason: "not_charged" },
+        errorDetails: "上次提交未创建任务，可以重新生成",
+        generationFailure: undefined,
+    };
 }
 
 export function clearInPlaceMediaOutputMetadata(metadata: CanvasNodeMetadata | undefined, status: CanvasNodeMetadata["status"] = "loading"): CanvasNodeMetadata {

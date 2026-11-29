@@ -701,6 +701,7 @@ func (s *Store) loadDocumentLocked() (document, error) {
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return document{}, fmt.Errorf("平台渠道配置损坏: %w", err)
 	}
+	decoded.Channels = mergeMissingBuiltinProfiles(decoded.Channels)
 	return decoded, nil
 }
 

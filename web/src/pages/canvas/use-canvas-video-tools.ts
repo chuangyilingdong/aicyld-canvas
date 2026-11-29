@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { useAppProps } from "antd/es/app/context";
-import { confirmDepthComponents } from "@/components/depth-components-panel";
 import { nanoid } from "nanoid";
 
 import type { CanvasVideoCropRect } from "@/components/canvas/canvas-video-crop-dialog";
@@ -12,22 +11,16 @@ import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { fitNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { extractVideoAudioToCanvasNode } from "@/lib/canvas/extract-video-audio";
-import { attachOwnedDepthCaptureResult, recoverOwnedDepthCaptureNode, recoverOwnedDepthCaptureNodes } from "@/lib/canvas/canvas-depth-recover";
-import { depthCaptureTaskMetadata, depthCaptureWaitFailureMetadata } from "@/lib/canvas/canvas-depth-capture";
 import { captureVideoFrames, resolveVideoFramePresetTimeMs } from "@/lib/canvas/canvas-video-frame";
 import { resolveCanvasVideoDurationMs } from "@/lib/canvas/canvas-video-duration";
 import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
 import { mergeVideos, warmFFmpeg, type MergeVideoProgress } from "@/lib/canvas/canvas-video-merge";
 import { cropVideo, extractVideoAudio, removeAudioFromVideo, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { applyInlineVideoTrimMetadata, normalizeInlineVideoTrimRange, type InlineVideoTrimRange } from "@/lib/canvas/canvas-video-inline-trim";
-import { generationErrorMessage } from "@/lib/generation-error";
 import { storeGeneratedVideo } from "@/services/api/video";
 import { getMediaBlob, resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
-import { persistCanvasDocument } from "@/services/local-workspace-repository";
-import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { getResourcePlaybackBlob, ownedResourceIdFromMediaRef, resourceStorageKey } from "@/services/api/resources";
-import { assertLocalExecutorSession, beginLocalExecutorSession, isLocalExecutorSessionStop, isUncertainLocalExecutorSubmit, localExecutorFrozenInputKey, localExecutorIntentAfterError, nextLocalExecutorClientOperationId, runOwnedDepthCapture } from "@/lib/plugins/builtin/editor/local-executor-session";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 import type { StartCanvasUploadStatus } from "./use-canvas-upload";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
@@ -41,7 +34,6 @@ export type UseCanvasVideoToolsOptions = {
     pageUi: CanvasPageUiStoreHook;
     projectId: string;
     projectIdRef: { current: string };
-    depthObserversRef: { current: Set<AbortController> };
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
     selectedNodeIdsRef: { current: Set<string> };
@@ -55,7 +47,7 @@ export type UseCanvasVideoToolsOptions = {
 };
 
 export function useCanvasVideoTools({
-    pageUi, projectId, projectIdRef, depthObserversRef, nodesRef, connectionsRef, selectedNodeIdsRef,
+    pageUi, projectId, projectIdRef, nodesRef, connectionsRef, selectedNodeIdsRef,
     setNodes, setConnections, startUploadStatus, beginMediaOperation, persistMediaNodes, message, modal,
 }: UseCanvasVideoToolsOptions) {
     const extractingVideoFramesNodeIdRef = useRef<string | null>(null);
@@ -139,143 +131,6 @@ export function useCanvasVideoTools({
             } : item));
         }
     }, [beginMediaOperation, pageUi, projectId, persistMediaNodes, setConnections, setNodes]);
-
-    const runDepthCaptureForTarget = useCallback(async (
-        originalProjectId: string, targetNodeId: string, resourceId: string, clientOperationId: string, frozenInputKey: string,
-    ) => {
-        const observer = new AbortController();
-        depthObserversRef.current.add(observer);
-        let submittedTaskId: string | undefined;
-        let latestDepthTask: GenerationTask | undefined;
-        try {
-            const session = beginLocalExecutorSession(originalProjectId, { controller: observer, getLiveProjectId: () => projectIdRef.current });
-            await persistCanvasDocument(originalProjectId, { nodes: nodesRef.current, connections: connectionsRef.current });
-            assertLocalExecutorSession(session);
-            if (!nodesRef.current.some(item => item.id === targetNodeId && item.metadata?.taskClientOperationId === clientOperationId)) return;
-            const { task } = await runOwnedDepthCapture({
-                session, projectId: originalProjectId, resourceId, nodeId: targetNodeId, clientOperationId,
-                onCreated: async (created) => {
-                    latestDepthTask = created;
-                    submittedTaskId = created.id;
-                    nodesRef.current = nodesRef.current.map(item => item.id === targetNodeId && item.metadata?.taskClientOperationId === clientOperationId ? { ...item, metadata: { ...item.metadata, taskId: created.id, taskStatus: created.status, taskClientOperationId: created.clientOperationId || clientOperationId } } : item);
-                    setNodes(nodesRef.current);
-                    await persistCanvasDocument(originalProjectId, { nodes: nodesRef.current, connections: connectionsRef.current });
-                },
-                onTaskUpdate: (next) => {
-                    latestDepthTask = next;
-                    setNodes((current) => current.map((item) => item.id === targetNodeId && item.metadata?.taskId === next.id ? { ...item, metadata: { ...item.metadata, ...depthCaptureTaskMetadata(next) } } : item));
-                },
-            });
-            const target = nodesRef.current.find(item => item.id === targetNodeId);
-            if (target?.metadata?.taskId === task.id) await attachOwnedDepthCaptureResult({ node: target, task, session, nodesRef, setNodes });
-        } catch (error) {
-            if (isLocalExecutorSessionStop(error)) return;
-            const details = error instanceof Error ? error.message : "深度动作捕捉失败";
-            const intent = localExecutorIntentAfterError({ clientOperationId, submittedTaskId, frozenInputKey }, error);
-            const uncertain = isUncertainLocalExecutorSubmit(error, submittedTaskId);
-            setNodes((current) => current.map((item) => item.id === targetNodeId && item.metadata?.taskClientOperationId === clientOperationId ? {
-                ...item,
-                metadata: {
-                    ...item.metadata, status: NODE_STATUS_ERROR, taskId: submittedTaskId,
-                    taskClientOperationId: intent.clientOperationId, taskClientOperationInput: frozenInputKey, taskClientOperationTerminal: intent.terminal,
-                    taskOutcome: uncertain ? ({ phase: "retrievable", regenerate: "blocked", reason: "submission_unknown" } as const) : undefined,
-                    errorDetails: details, ...(!uncertain ? depthCaptureWaitFailureMetadata(error, latestDepthTask || submittedTaskId) : {}),
-                },
-            } : item));
-            message.error(details);
-        } finally {
-            depthObserversRef.current.delete(observer);
-        }
-    }, [connectionsRef, depthObserversRef, message, nodesRef, projectIdRef, setNodes]);
-
-    const depthCaptureNode = useCallback(async (node: CanvasNodeData) => {
-        const resourceId = ownedResourceIdFromMediaRef(node.metadata?.storageKey, node.metadata?.content);
-        if (!resourceId) {
-            message.error("请先等待视频保存到本地资源库，再进行深度动作捕捉");
-            return;
-        }
-        try {
-            if (!await confirmDepthComponents(modal)) return;
-            if (projectIdRef.current !== projectId || !nodesRef.current.some(item => item.id === node.id)) return;
-        } catch (error) { message.error(generationErrorMessage(error)); return; }
-        const originalProjectId = projectId;
-        const frozenInputKey = localExecutorFrozenInputKey(["depth_capture", originalProjectId, resourceId]);
-        const clientOperationId = nextLocalExecutorClientOperationId(null, frozenInputKey);
-        const childId = nanoid();
-        const connection = { id: nanoid(), fromNodeId: node.id, toNodeId: childId };
-        const pendingChild: CanvasNodeData = {
-            id: childId, type: CanvasNodeType.Video, title: `${node.title || "视频"} · 深度动作捕捉`,
-            position: { x: node.position.x + node.width + 96, y: node.position.y }, width: node.width, height: node.height,
-            metadata: mediaResultMetadata("derived", {
-                status: NODE_STATUS_LOADING, processingLabel: "检查深度处理组件", taskStage: "检查深度处理组件", taskProgress: 0,
-                prompt: `从「${node.title || "视频"}」生成深度动作参考`, depthSourceNodeId: node.id,
-                taskClientOperationId: clientOperationId, taskClientOperationInput: frozenInputKey,
-            }),
-        };
-        nodesRef.current = [...nodesRef.current, pendingChild];
-        connectionsRef.current = [...connectionsRef.current, connection];
-        setNodes(nodesRef.current);
-        setConnections((current) => [...current, connection]);
-        pageUi.getState().setSelectedNodeIds(new Set([childId]));
-        pageUi.getState().setSelectedConnectionId(null);
-        await runDepthCaptureForTarget(originalProjectId, childId, resourceId, clientOperationId, frozenInputKey);
-    }, [pageUi, message, modal, nodesRef, connectionsRef, projectId, projectIdRef, runDepthCaptureForTarget, setConnections, setNodes]);
-
-    const retryDepthCaptureNode = useCallback(async (node: CanvasNodeData) => {
-        // A known task is recovered before considering a new execution.
-        if (node.metadata?.taskId) {
-            const observer = new AbortController();
-            depthObserversRef.current.add(observer);
-            try {
-                const session = beginLocalExecutorSession(projectId, { controller: observer, getLiveProjectId: () => projectIdRef.current });
-                const existing = await queryGenerationTask(node.metadata.taskId, { signal: observer.signal });
-                assertLocalExecutorSession(session);
-                if (!nodesRef.current.some(item => item.id === node.id && item.metadata?.taskId === existing.id)) return;
-                if (existing.status !== "failed" && existing.status !== "cancelled") {
-                    await recoverOwnedDepthCaptureNode({ node, nodesRef, setNodes, session });
-                    return;
-                }
-            } catch (error) {
-                if (!isLocalExecutorSessionStop(error)) message.error(generationErrorMessage(error));
-                return;
-            } finally { depthObserversRef.current.delete(observer); }
-        }
-        const sourceNodeId = node.metadata?.depthSourceNodeId;
-        const sourceNode = sourceNodeId ? nodesRef.current.find((item) => item.id === sourceNodeId) : undefined;
-        const resourceId = sourceNode ? ownedResourceIdFromMediaRef(sourceNode.metadata?.storageKey, sourceNode.metadata?.content) : undefined;
-        if (!sourceNode || !resourceId) {
-            const details = "原始视频已丢失，无法重新生成深度动作参考";
-            setNodes((current) => current.map((item) => item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item));
-            message.error(details);
-            return;
-        }
-        try {
-            if (!await confirmDepthComponents(modal)) return;
-            if (projectIdRef.current !== projectId || !nodesRef.current.some(item => item.id === node.id)) return;
-        } catch (error) { message.error(generationErrorMessage(error)); return; }
-        const originalProjectId = projectId;
-        const frozenInputKey = localExecutorFrozenInputKey(["depth_capture", originalProjectId, resourceId]);
-        const clientOperationId = nextLocalExecutorClientOperationId({
-            clientOperationId: node.metadata?.taskClientOperationId, submittedTaskId: node.metadata?.taskId,
-            frozenInputKey: node.metadata?.taskClientOperationInput, terminal: node.metadata?.taskClientOperationTerminal,
-        }, frozenInputKey);
-        nodesRef.current = nodesRef.current.map((item) => item.id === node.id ? {
-            ...item,
-            metadata: {
-                ...item.metadata, status: NODE_STATUS_LOADING, processingLabel: "检查深度处理组件", taskStage: "检查深度处理组件",
-                taskProgress: 0, taskStatus: "queued", taskId: undefined, taskClientOperationId: clientOperationId,
-                taskClientOperationInput: frozenInputKey, taskClientOperationTerminal: undefined, errorDetails: undefined,
-            },
-        } : item);
-        setNodes(nodesRef.current);
-        await runDepthCaptureForTarget(originalProjectId, node.id, resourceId, clientOperationId, frozenInputKey);
-    }, [depthObserversRef, message, modal, nodesRef, projectId, projectIdRef, runDepthCaptureForTarget, setNodes]);
-
-    const recoverDepthCaptureNodes = useCallback((signal: AbortSignal) => {
-        recoverOwnedDepthCaptureNodes({
-            nodesRef, signal, projectId, getLiveProjectId: () => projectIdRef.current, observers: depthObserversRef.current, setNodes,
-        });
-    }, [depthObserversRef, nodesRef, projectId, projectIdRef, setNodes]);
 
     const closeFrameDialog = useCallback(() => {
         if (extractingVideoFramesNodeIdRef.current) return;
@@ -713,8 +568,7 @@ export function useCanvasVideoTools({
     const mergeSelectedVideos = useCallback(() => mergeVideosByIds(Array.from(selectedNodeIdsRef.current)), [mergeVideosByIds, selectedNodeIdsRef]);
 
     return {
-        clearDeletedVideoNodes, videoCropNodeId, setVideoCropNodeId, cropVideoNode, depthCaptureNode, retryDepthCaptureNode,
-        recoverDepthCaptureNodes, closeFrameDialog, extractAudioFromVideo, extractPureAudioNodeFromVideo, extractingAudioNodeId, extractVideoFrameAt, extractVideoFrames,
+        clearDeletedVideoNodes, videoCropNodeId, setVideoCropNodeId, cropVideoNode, closeFrameDialog, extractAudioFromVideo, extractPureAudioNodeFromVideo, extractingAudioNodeId, extractVideoFrameAt, extractVideoFrames,
         extractingVideoFramesNodeId, frameDialogNodeId, setFrameDialogNodeId, mergeSelectedVideos, mergeVideosByIds,
         mergeVideoProgress, segmentRunningMode, inlineTrimNodeId, inlineTrimRunning, setInlineTrimNodeId,
         openInlineVideoTrim, openVideoCrop, closeInlineVideoTrim, confirmInlineVideoTrim,

@@ -1,18 +1,21 @@
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { channelModelProfile, encodeChannelModel, modelOptionName, normalizeModelOptionValue, resolveModelChannel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 
-// Match the verified video + audio adapter in modelcatalog/media_review.go.
+// Match the verified video + audio adapters exposed by RunningHub/BeefTV.
 const MEDIA_REVIEW_MODEL = "wand-vega-vl-1.0-flash";
+const QWEN_OMNI_MODEL = "qwen/qwen3.8-omni-flash";
+const MEDIA_REVIEW_MODELS = new Set([MEDIA_REVIEW_MODEL, QWEN_OMNI_MODEL]);
 
 export function mediaReviewModelOptions(config: AiConfig): string[] {
     const options: string[] = [];
     for (const channel of config.channels) {
         if (channel.enabled === false) continue;
-        const model = channel.modelAliases?.[MEDIA_REVIEW_MODEL] || MEDIA_REVIEW_MODEL;
-        if (!channel.models.includes(model)) continue;
-        const profile = channel.modelProfiles?.find((item) => item.model === model);
-        if (!profile || profile.capability !== "text" || (profile.protocol?.trim() || "chat-completion") !== "chat-completion") continue;
-        options.push(encodeChannelModel(channel.id, model));
+        for (const model of channel.models) {
+            const profile = channel.modelProfiles?.find((item) => item.model === model);
+            const aliasedReviewModel = Object.entries(channel.modelAliases || {}).some(([canonical, alias]) => alias === model && MEDIA_REVIEW_MODELS.has(canonical));
+            if ((!MEDIA_REVIEW_MODELS.has(model) && !aliasedReviewModel) || !profile || profile.capability !== "text" || (profile.protocol?.trim() || "chat-completion") !== "chat-completion") continue;
+            options.push(encodeChannelModel(channel.id, model));
+        }
     }
     return options;
 }
@@ -31,13 +34,13 @@ export function normalizeMediaReviewModel(config: AiConfig, value: unknown): str
 export function textMediaReferenceLimit(config: AiConfig, value: string, kind: "image" | "video"): number | null {
     const candidate = normalizeModelOptionValue(value, config.channels);
     if (!candidate) return null;
-    if (mediaReviewModelOptions(config).includes(candidate)) return 1;
     const channel = resolveModelChannel(config, candidate);
     const profile = channelModelProfile(channel, modelOptionName(candidate));
-    if (!profile?.capabilityConfig?.text) return null;
-    const references = modelCapabilityConfigFor(config, candidate).text?.references;
-    if (!references) return null;
-    return kind === "video" ? references.maxVideos : references.maxImages;
+    const references = profile?.capabilityConfig?.text
+        ? modelCapabilityConfigFor(config, candidate).text?.references
+        : undefined;
+    if (references) return kind === "video" ? references.maxVideos : references.maxImages;
+    return mediaReviewModelOptions(config).includes(candidate) ? 1 : null;
 }
 
 /** Pick a text model that can understand the media attached to reverse-prompt nodes. */

@@ -52,6 +52,10 @@
       "rh-wan-3-i2v",
       "rh-wan-3-t2v",
       "rh-magi-2",
+      "rh-wan-2.7-edit",
+      "rh-wan-2.7-extend",
+      "rh-subtitle-erase-standard",
+      "rh-subtitle-erase-pro",
       "rh-video-upscale",
       "rh-speech-2.8-hd",
       "rh-speech-2.8-turbo",
@@ -328,7 +332,7 @@
                 "1152x2048"
               ],
               "default": "auto",
-              "allowCustom": true
+              "allowCustom": false
             },
             "quality": {
               "supported": false,
@@ -376,7 +380,7 @@
                 "1152x2048"
               ],
               "default": "auto",
-              "allowCustom": true
+              "allowCustom": false
             },
             "quality": {
               "supported": false,
@@ -1169,9 +1173,27 @@
               "default": false
             },
             "operations": [
-              "reference_to_video"
+              "reference_to_video",
+              "extend",
+              "inpaint"
             ],
-            "defaultOperation": "reference_to_video"
+            "defaultOperation": "reference_to_video",
+            "optionalPromptOperations": [
+              "extend"
+            ],
+            "taskTypeConstraints": true,
+            "operationReferences": {
+              "extend": {
+                "maxImages": 0,
+                "maxVideos": 1,
+                "maxAudios": 0
+              },
+              "inpaint": {
+                "maxImages": 0,
+                "maxVideos": 1,
+                "maxAudios": 0
+              }
+            }
           }
         }
       },
@@ -3311,6 +3333,165 @@
         "capabilityConfig": {
           "version": 1
         }
+      },
+      {
+        "model": "rh-wan-2.7-edit",
+        "displayName": "万相2.7-视频编辑",
+        "family": "万相 2.7",
+        "capability": "video",
+        "protocol": "runninghub-standard-video",
+        "providerModelKey": "alibaba/wan-2.7/video-edit",
+        "capabilityConfig": {
+          "version": 1,
+          "video": {
+            "references": {
+              "promptMaxChars": 5000,
+              "promptMaxUtf16Units": 0,
+              "minImages": 1,
+              "maxImages": 3,
+              "maxImageBytes": 20971520,
+              "maxVideos": 1,
+              "maxVideoBytes": 104857600,
+              "minVideoDurationSeconds": 2,
+              "maxVideoDurationSeconds": 10,
+              "maxVideoTotalDurationSeconds": 10,
+              "maxAudios": 0,
+              "maxAudioBytes": 0,
+              "minAudioDurationSeconds": 0,
+              "maxAudioDurationSeconds": 0,
+              "maxAudioTotalDurationSeconds": 0
+            },
+            "duration": { "selection": "range", "min": 2, "max": 10, "step": 1, "default": 5 },
+            "ratios": ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4"],
+            "defaultRatio": "adaptive",
+            "resolutions": ["720P", "1080P"],
+            "defaultResolution": "720P",
+            "generateAudio": { "supported": true, "default": true },
+            "watermark": { "supported": false, "default": false },
+            "operations": ["inpaint"],
+            "defaultOperation": "inpaint"
+          }
+        }
+      },
+      {
+        "model": "rh-wan-2.7-extend",
+        "displayName": "万相2.7-视频续写",
+        "family": "万相 2.7",
+        "capability": "video",
+        "protocol": "runninghub-standard-video",
+        "providerModelKey": "alibaba/wan-2.7/video-extend",
+        "capabilityConfig": {
+          "version": 1,
+          "video": {
+            "references": {
+              "promptMaxChars": 5000,
+              "promptMaxUtf16Units": 0,
+              "minImages": 0,
+              "maxImages": 0,
+              "maxImageBytes": 0,
+              "maxVideos": 1,
+              "maxVideoBytes": 104857600,
+              "minVideoDurationSeconds": 2,
+              "maxVideoDurationSeconds": 30,
+              "maxVideoTotalDurationSeconds": 30,
+              "maxAudios": 1,
+              "maxAudioBytes": 15728640,
+              "minAudioDurationSeconds": 2,
+              "maxAudioDurationSeconds": 30,
+              "maxAudioTotalDurationSeconds": 30
+            },
+            "duration": { "selection": "range", "min": 1, "max": 15, "step": 1, "default": 5 },
+            "ratios": ["adaptive"],
+            "defaultRatio": "adaptive",
+            "resolutions": ["720P", "1080P"],
+            "defaultResolution": "1080P",
+            "generateAudio": { "supported": true, "default": true },
+            "watermark": { "supported": false, "default": false },
+            "operations": ["extend"],
+            "defaultOperation": "extend",
+            "optionalPromptOperations": ["extend"]
+          }
+        }
+      },
+      {
+        "model": "rh-subtitle-erase-standard",
+        "displayName": "火山字幕擦除-视频字幕擦除（标准版）",
+        "family": "火山字幕擦除",
+        "capability": "video",
+        "protocol": "runninghub-standard-video",
+        "providerModelKey": "volc-subtitle-erase/video",
+        "capabilityConfig": {
+          "version": 1,
+          "video": {
+            "references": {
+              "promptMaxChars": 0,
+              "promptMaxUtf16Units": 0,
+              "minImages": 0,
+              "maxImages": 0,
+              "maxImageBytes": 0,
+              "maxVideos": 1,
+              "maxVideoBytes": 524288000,
+              "minVideoDurationSeconds": 0,
+              "maxVideoDurationSeconds": 0,
+              "maxVideoTotalDurationSeconds": 0,
+              "maxAudios": 0,
+              "maxAudioBytes": 0,
+              "minAudioDurationSeconds": 0,
+              "maxAudioDurationSeconds": 0,
+              "maxAudioTotalDurationSeconds": 0
+            },
+            "duration": { "selection": "range", "min": 1, "max": 3600, "step": 1, "default": 5 },
+            "ratios": ["adaptive"],
+            "defaultRatio": "adaptive",
+            "resolutions": ["source"],
+            "defaultResolution": "source",
+            "generateAudio": { "supported": false, "default": false },
+            "watermark": { "supported": false, "default": false },
+            "operations": ["subtitle_erase"],
+            "defaultOperation": "subtitle_erase",
+            "optionalPromptOperations": ["subtitle_erase"]
+          }
+        }
+      },
+      {
+        "model": "rh-subtitle-erase-pro",
+        "displayName": "火山字幕擦除-视频字幕擦除（精细化版）",
+        "family": "火山字幕擦除",
+        "capability": "video",
+        "protocol": "runninghub-standard-video",
+        "providerModelKey": "volc-subtitle-erase-pro/video",
+        "capabilityConfig": {
+          "version": 1,
+          "video": {
+            "references": {
+              "promptMaxChars": 0,
+              "promptMaxUtf16Units": 0,
+              "minImages": 0,
+              "maxImages": 0,
+              "maxImageBytes": 0,
+              "maxVideos": 1,
+              "maxVideoBytes": 524288000,
+              "minVideoDurationSeconds": 0,
+              "maxVideoDurationSeconds": 0,
+              "maxVideoTotalDurationSeconds": 0,
+              "maxAudios": 0,
+              "maxAudioBytes": 0,
+              "minAudioDurationSeconds": 0,
+              "maxAudioDurationSeconds": 0,
+              "maxAudioTotalDurationSeconds": 0
+            },
+            "duration": { "selection": "range", "min": 1, "max": 3600, "step": 1, "default": 5 },
+            "ratios": ["adaptive"],
+            "defaultRatio": "adaptive",
+            "resolutions": ["source"],
+            "defaultResolution": "source",
+            "generateAudio": { "supported": false, "default": false },
+            "watermark": { "supported": false, "default": false },
+            "operations": ["subtitle_erase"],
+            "defaultOperation": "subtitle_erase",
+            "optionalPromptOperations": ["subtitle_erase"]
+          }
+        }
       }
     ],
     "concurrencyLimit": 3,
@@ -3605,8 +3786,8 @@
               "promptMaxChars": 200000,
               "maxImages": 8,
               "maxImageBytes": 52428800,
-              "maxVideos": 0,
-              "maxVideoBytes": 0
+              "maxVideos": 1,
+              "maxVideoBytes": 52428800
             }
           }
         }

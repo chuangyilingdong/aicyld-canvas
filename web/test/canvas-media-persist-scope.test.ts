@@ -545,16 +545,9 @@ describe("owned canvas persist and recover callbacks", () => {
             readFileSync(join(here, "../src/pages/canvas/use-canvas-video-tools.ts"), "utf8"),
         ].join("\n");
         expect(tools).toContain("persistOwnedCanvasMediaNodes(");
-        expect(tools).toContain("recoverOwnedDepthCaptureNodes(");
-        expect(tools).toContain("taskClientOperationInput");
-        expect(tools).toContain("taskClientOperationTerminal");
-        expect(tools).toContain("nextLocalExecutorClientOperationId(");
-        expect(tools).toContain("localExecutorFrozenInputKey([\"depth_capture\"");
         expect(tools).toContain("openLocalCanvasProjectFromBackend(id)");
         expect(tools).toContain("syncLocalCanvasSnapshot(id, patch)");
         const exportSource = readFileSync(join(here, "../src/lib/plugins/builtin/editor/editor-export.tsx"), "utf8");
         expect(exportSource).toContain("nextLocalExecutorClientOperationId(submitIntentRef.current, frozenInputKey)");
-        const transcription = readFileSync(join(here, "../src/lib/plugins/builtin/editor/editor-transcription.tsx"), "utf8");
-        expect(transcription).toContain("nextLocalExecutorClientOperationId(submitIntentRef.current, frozenInputKey)");
     });
 });

@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,38 @@ var ErrUploadIncomplete = errors.New("参考素材未能确认，请重新提交
 var ErrUploadRedirect = errors.New("参考素材上传不允许重定向")
 var uploadControlTimeout = 30 * time.Second
 var uploadCompleteTimeout = 90 * time.Second
+
+const (
+	referenceUploadCacheTTL     = 10 * time.Minute
+	referenceUploadCacheEntries = 128
+	referenceUploadConcurrency  = 2
+)
+
+type cachedReferenceUpload struct {
+	media     UploadedMedia
+	expiresAt time.Time
+}
+
+type referenceUploadFlight struct {
+	done  chan struct{}
+	media UploadedMedia
+	err   error
+}
+
+// A canvas batch commonly submits the same references through several task
+// workers at once. Coalesce by content identity, remember the completed upload
+// briefly, and cap storage writes so one large reference set cannot fan out into
+// unbounded parallel uploads.
+var sharedReferenceUploads = struct {
+	sync.Mutex
+	cache   map[string]cachedReferenceUpload
+	flights map[string]*referenceUploadFlight
+	slots   chan struct{}
+}{
+	cache:   make(map[string]cachedReferenceUpload),
+	flights: make(map[string]*referenceUploadFlight),
+	slots:   make(chan struct{}, referenceUploadConcurrency),
+}
 
 type UploadPart struct {
 	Number          int               `json:"number"`
@@ -608,21 +641,93 @@ func (c *MediaClient) UploadReference(ctx context.Context, ref LocalMediaReferen
 		}
 	}
 	hash := hex.EncodeToString(digest.Sum(nil))
-	session, err := c.CreateUpload(ctx, UploadRequest{Kind: ref.Kind, Bytes: size, Mime: mime, SHA256: hash})
+	identity := strings.TrimSpace(ref.StorageKey)
+	if identity == "" || strings.HasPrefix(identity, "data:") {
+		identity = strings.TrimSpace(ref.URL)
+	}
+	if identity == "" || strings.HasPrefix(identity, "data:") {
+		identity = hash
+	}
+	scope := sha256.Sum256([]byte(strings.TrimRight(c.BaseURL, "/") + "\x00" + c.APIKey + "\x00" + ref.Kind + "\x00" + ref.Role + "\x00" + identity + "\x00" + mime))
+	uploadKey := hex.EncodeToString(scope[:]) + ":" + hash
+	uploaded, err := c.uploadReferenceOnce(ctx, uploadKey, func() (UploadedMedia, error) {
+		session, err := c.CreateUpload(ctx, UploadRequest{Kind: ref.Kind, Bytes: size, Mime: mime, SHA256: hash})
+		if err != nil {
+			return UploadedMedia{}, err
+		}
+		uploaded, err := c.CompleteUploadSource(ctx, session, source, size, ref.Role)
+		if err != nil {
+			return UploadedMedia{}, err
+		}
+		if uploaded.Kind != ref.Kind || uploaded.Bytes != size || uploaded.SHA256 != hash || !strings.HasPrefix(uploaded.Mime, ref.Kind+"/") {
+			return UploadedMedia{}, uploadError(withUploadMeta(ctx, "complete", 1), ErrUploadIncomplete)
+		}
+		return uploaded, nil
+	})
 	if err != nil {
 		return "", err
-	}
-	uploaded, err := c.CompleteUploadSource(ctx, session, source, size, ref.Role)
-	if err != nil {
-		return "", err
-	}
-	if uploaded.Kind != ref.Kind || uploaded.Bytes != size || uploaded.SHA256 != hash || !strings.HasPrefix(uploaded.Mime, ref.Kind+"/") {
-		return "", uploadError(withUploadMeta(ctx, "complete", 1), ErrUploadIncomplete)
 	}
 	if c.ReferenceUploaded != nil {
 		c.ReferenceUploaded(ref, uploaded)
 	}
 	return uploaded.URL, nil
+}
+
+func (c *MediaClient) uploadReferenceOnce(ctx context.Context, key string, upload func() (UploadedMedia, error)) (UploadedMedia, error) {
+	now := time.Now()
+	sharedReferenceUploads.Lock()
+	if cached, ok := sharedReferenceUploads.cache[key]; ok {
+		if now.Before(cached.expiresAt) {
+			sharedReferenceUploads.Unlock()
+			return cached.media, nil
+		}
+		delete(sharedReferenceUploads.cache, key)
+	}
+	if flight := sharedReferenceUploads.flights[key]; flight != nil {
+		sharedReferenceUploads.Unlock()
+		select {
+		case <-flight.done:
+			return flight.media, flight.err
+		case <-ctx.Done():
+			return UploadedMedia{}, ctx.Err()
+		}
+	}
+	flight := &referenceUploadFlight{done: make(chan struct{})}
+	sharedReferenceUploads.flights[key] = flight
+	sharedReferenceUploads.Unlock()
+
+	media, err := func() (UploadedMedia, error) {
+		select {
+		case sharedReferenceUploads.slots <- struct{}{}:
+			defer func() { <-sharedReferenceUploads.slots }()
+		case <-ctx.Done():
+			return UploadedMedia{}, ctx.Err()
+		}
+		return upload()
+	}()
+
+	sharedReferenceUploads.Lock()
+	flight.media, flight.err = media, err
+	if err == nil {
+		if len(sharedReferenceUploads.cache) >= referenceUploadCacheEntries {
+			for cacheKey, cached := range sharedReferenceUploads.cache {
+				if time.Now().After(cached.expiresAt) {
+					delete(sharedReferenceUploads.cache, cacheKey)
+				}
+			}
+		}
+		if len(sharedReferenceUploads.cache) >= referenceUploadCacheEntries {
+			for cacheKey := range sharedReferenceUploads.cache {
+				delete(sharedReferenceUploads.cache, cacheKey)
+				break
+			}
+		}
+		sharedReferenceUploads.cache[key] = cachedReferenceUpload{media: media, expiresAt: time.Now().Add(referenceUploadCacheTTL)}
+	}
+	delete(sharedReferenceUploads.flights, key)
+	close(flight.done)
+	sharedReferenceUploads.Unlock()
+	return media, err
 }
 
 type mediaReferenceFile struct{ *os.File }

@@ -179,3 +179,61 @@ func TestRepairAdvertisesMurekaSongWithRequiredLyricsInput(t *testing.T) {
 		t.Fatal("Mureka Song must be visible after the lyrics input is available")
 	}
 }
+
+func TestRepairMiniMaxImageUsesUpstreamSizeWhitelist(t *testing.T) {
+	repaired := repairKnownCapability(ModelProfile{
+		Model:            "rh-minimax-h3-image-edit",
+		Capability:       "image",
+		Protocol:         "runninghub-standard-image",
+		ProviderModelKey: "minimax/h3-image/image-edit",
+		CapabilityConfig: json.RawMessage(`{"version":1,"image":{"size":{"parameter":"size","values":["1024x1536","1152x2048"],"default":"1024x1536","allowCustom":true}}}`),
+	})
+	var root map[string]any
+	if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+		t.Fatal(err)
+	}
+	size := objectValue(objectValue(root["image"])["size"])
+	if size["allowCustom"] != false {
+		t.Fatalf("MiniMax image custom size remained enabled: %#v", size)
+	}
+}
+
+func TestRepairPreservesMagiReferenceMode(t *testing.T) {
+	repaired := repairKnownProfile(ModelProfile{
+		Model:            "rh-magi-2",
+		Capability:       "video",
+		Protocol:         "runninghub-standard-video",
+		ProviderModelKey: "sand-ai/magi-2/text-to-video",
+		Variants: []ModelVariant{
+			{Selector: map[string]string{"operation": "text_to_video"}, ProviderModelKey: "sand-ai/magi-2/text-to-video"},
+			{Selector: map[string]string{"operation": "reference_to_video"}, ProviderModelKey: "sand-ai/magi-2/reference-to-video"},
+		},
+		CapabilityConfig: json.RawMessage(`{"version":1,"video":{"operations":["text_to_video","reference_to_video"],"operationReferences":{"reference_to_video":{"maxImages":10}}}}`),
+	})
+	hasVariant := false
+	for _, variant := range repaired.Variants {
+		if variant.Selector["operation"] == "reference_to_video" {
+			hasVariant = true
+		}
+	}
+	if !hasVariant {
+		t.Fatal("MAGI-2 reference variant was removed")
+	}
+	var root map[string]any
+	if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+		t.Fatal(err)
+	}
+	video := objectValue(root["video"])
+	hasOperation := false
+	for _, operation := range stringValues(video["operations"]) {
+		if operation == "reference_to_video" {
+			hasOperation = true
+		}
+	}
+	if !hasOperation {
+		t.Fatal("MAGI-2 reference operation was removed")
+	}
+	if _, exists := objectValue(video["operationReferences"])["reference_to_video"]; !exists {
+		t.Fatal("MAGI-2 reference limits were removed")
+	}
+}

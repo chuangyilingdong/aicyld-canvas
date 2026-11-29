@@ -329,6 +329,7 @@ export type CanvasNodeMetadata = {
     /** Original output targets for this generation; independent of the editable batch layout. */
     generationOutputNodeIds?: string[];
     batchFailedCount?: number;
+    batchFailureCollapsed?: boolean;
     batchUsesReferenceImages?: boolean;
     primaryImageId?: string;
     imageBatchExpanded?: boolean;

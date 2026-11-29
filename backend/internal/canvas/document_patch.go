@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"infinite-canvas/backend/internal/kernel"
+	"infinite-canvas/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
@@ -83,6 +85,7 @@ func (s *Service) PatchUserCanvasDocument(userID, canvasID string, patch Documen
 		return DocumentPatchResult{}, kernel.BadAuthRequest("画布版本无效")
 	}
 	var lastErr error
+	busyRetried := false
 	for attempt := 0; attempt < bindRevisionAttempts; attempt++ {
 		result, err := s.patchUserCanvasDocumentOnce(userID, canvasID, patch)
 		if err == nil {
@@ -90,6 +93,11 @@ func (s *Service) PatchUserCanvasDocument(userID, canvasID string, patch Documen
 		}
 		lastErr = err
 		if !isCanvasRevisionConflict(err) {
+			if !busyRetried && repository.IsSQLiteBusy(err) {
+				busyRetried = true
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
 			return DocumentPatchResult{}, err
 		}
 	}

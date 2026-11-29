@@ -97,6 +97,20 @@ export function failedImageBatchChildren(root: CanvasNodeData, nodes: CanvasNode
         .filter((node): node is CanvasNodeData => Boolean(node && node.type === CanvasNodeType.Image && node.metadata?.batchRootId === root.id && node.metadata.status === "error"));
 }
 
+/** Keep one root failure card when a whole batch failed for the same run. */
+export function collapseImageBatchFailureChildren(rootId: string, nodes: CanvasNodeData[], collapse: boolean) {
+    return nodes.map((node) => {
+        if (node.metadata?.batchRootId !== rootId) return node;
+        if (collapse && node.metadata?.status === "error") {
+            return node.metadata.batchFailureCollapsed ? node : { ...node, metadata: { ...node.metadata, batchFailureCollapsed: true } };
+        }
+        if (!node.metadata?.batchFailureCollapsed) return node;
+        const metadata = { ...node.metadata };
+        delete metadata.batchFailureCollapsed;
+        return { ...node, metadata };
+    });
+}
+
 export function markImageBatchRetrying(rootId: string, childIds: string[], nodes: CanvasNodeData[]): CanvasNodeData[] {
     const retryingIds = new Set(childIds);
     return nodes.map((node) => {

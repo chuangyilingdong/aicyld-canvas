@@ -269,9 +269,12 @@ func (s *Service) hydrateTaskProviderRequestID(task *model.Task) {
 	if task == nil || task.ProviderRequestID != "" {
 		return
 	}
+	if imageJobID := strings.TrimSpace(task.ImageJobID); imageJobID != "" {
+		task.ProviderRequestID = imageJobID
+	}
 	if task.ProviderRequestID == "" {
 		if providerRequestID, err := s.repo.LatestProviderRequestIDForTask(task.ID); err == nil {
-			task.ProviderRequestID = providerRequestID
+			task.ProviderRequestID = strings.TrimSpace(providerRequestID)
 		}
 	}
 }

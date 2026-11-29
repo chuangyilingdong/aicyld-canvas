@@ -221,17 +221,15 @@ function EditorStatusBar({ projectName }: { projectName: string }) {
 }
 
 export default function ProjectEditorView({ detail }: { detail: ProjectDetail }) {
-    // 插槽注册（全部 8 种始终注册；左/右栏 Tab 决定当前渲染哪个）。
+    // 插槽注册（Web 产品不再提供本地转写 provider；其余插槽由左右栏 Tab 渲染）。
     const previewSlots = useEditorSlots("preview-renderer");
     const timelineSlots = useEditorSlots("timeline-panel");
     const assetSlots = useEditorSlots("asset-ingest");
-    const transcriptionSlots = useEditorSlots("transcription-provider");
     const inspectorSlots = useEditorSlots("inspector");
     const subtitleSlots = useEditorSlots("subtitle-tool");
     const exportSlots = useEditorSlots("export-renderer");
     const aiSlots = useEditorSlots("ai-assistant");
 
-    const [leftTab, setLeftTab] = useState("asset");
     const [rightTab, setRightTab] = useState("inspector");
 
     const [rightCollapsed, setRightCollapsed] = useState(false);
@@ -519,21 +517,9 @@ export default function ProjectEditorView({ detail }: { detail: ProjectDetail })
                 <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
                     {/* 上区：左栏 + 预览 + 右栏 */}
                     <div className="flex min-h-0 flex-1 gap-2">
-                        {/* 左栏：素材 / 转写（Tab 化） */}
+                        {/* 左栏：素材；本地转写入口已从 Web 产品移除 */}
                         <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-xl bg-[var(--director-sequencer-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.3)]">
-                            <PanelTabs
-                                tabs={[
-                                    { id: "asset", label: "素材" },
-                                    { id: "transcription", label: "转写" },
-                                ]}
-                                active={leftTab}
-                                onChange={setLeftTab}
-                            />
-                            {leftTab === "asset" ? (
-                                <SlotStack slots={assetSlots} emptyHint="素材库插件未加载。" />
-                            ) : (
-                                <SlotStack slots={transcriptionSlots} emptyHint="转写插件未加载。" />
-                            )}
+                            <SlotStack slots={assetSlots} emptyHint="素材库插件未加载。" />
                         </aside>
 
                         {/* 中栏：预览（占满剩余高度） */}

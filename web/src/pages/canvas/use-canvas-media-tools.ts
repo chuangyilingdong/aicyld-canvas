@@ -401,7 +401,6 @@ export function useCanvasMediaTools({
         pageUi,
         projectId,
         projectIdRef,
-        depthObserversRef,
         nodesRef,
         connectionsRef,
         selectedNodeIdsRef,

@@ -133,12 +133,36 @@ func openAIChatAdapter() Adapter {
 	}
 	return builtinAdapter{info: info,
 		create: func(r GenerationRequest) (RequestSpec, error) {
-			body := map[string]any{"model": r.Model, "messages": []any{map[string]any{"role": "user", "content": r.Prompt}}}
+			body := map[string]any{"model": r.Model, "messages": []any{map[string]any{"role": "user", "content": openAIChatMessageContent(r)}}}
 			mergeExtra(body, r.Extra, "messages", "temperature", "top_p", "max_tokens", "stream", "tools", "response_format")
 			return jsonSpec(http.MethodPost, "/v1/chat/completions", body), nil
 		},
 		parseCreate: parseChatResponse,
 	}
+}
+
+// openAIChatMessageContent keeps multimodal references in the standard
+// OpenAI-compatible content-part shape. Plain text requests stay as strings so
+// older chat-only channels are not asked to parse an array they never used.
+func openAIChatMessageContent(r GenerationRequest) any {
+	if len(r.Images) == 0 && len(r.Videos) == 0 {
+		return r.Prompt
+	}
+	content := make([]any, 0, 1+len(r.Images)+len(r.Videos))
+	if strings.TrimSpace(r.Prompt) != "" {
+		content = append(content, map[string]any{"type": "text", "text": r.Prompt})
+	}
+	for _, image := range r.Images {
+		if value := mediaValue(image); value != "" {
+			content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": value}})
+		}
+	}
+	for _, video := range r.Videos {
+		if value := mediaValue(video); value != "" {
+			content = append(content, map[string]any{"type": "video_url", "video_url": map[string]any{"url": value}})
+		}
+	}
+	return content
 }
 
 func openAIResponsesAdapter() Adapter {
@@ -686,6 +710,37 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 	videos := runningHubMediaValues(request.Videos)
 	audios := runningHubMediaValues(request.Audios)
 	switch {
+	case strings.Contains(endpoint, "alibaba/wan-2.7/video-edit"):
+		if len(videos) > 0 {
+			body["videoUrl"] = videos[0]
+		}
+		if len(images) > 0 {
+			body["imageUrls"] = images
+		}
+		body["negativePrompt"] = runningHubExtraString(request.Extra, "negativePrompt")
+		body["resolution"] = strings.ToUpper(defaultValue(request.Resolution, "720p"))
+		duration := request.Duration
+		if duration < 0 {
+			duration = 0
+		}
+		body["duration"] = strconv.Itoa(duration)
+		body["aspectRatio"] = defaultValue(request.AspectRatio, "16:9")
+		body["promptExtend"] = false
+		body["seed"] = -1
+		return
+	case strings.Contains(endpoint, "alibaba/wan-2.7/video-extend"):
+		if len(videos) > 0 {
+			body["videoUrl"] = videos[0]
+		}
+		if len(audios) > 0 {
+			body["audioUrl"] = audios[0]
+		}
+		body["negativePrompt"] = runningHubExtraString(request.Extra, "negativePrompt")
+		body["resolution"] = strings.ToUpper(defaultValue(request.Resolution, "720p"))
+		body["duration"] = strconv.Itoa(defaultInt(request.Duration, 5))
+		body["promptExtend"] = true
+		body["seed"] = -1
+		return
 	case strings.Contains(endpoint, "volc-subtitle-erase"):
 		if len(videos) > 0 {
 			body["videoUrl"] = videos[0]
@@ -800,6 +855,15 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 		body["returnLastFrame"] = false
 		body["webSearch"] = false
 		body["draft"] = false
+		switch request.Operation {
+		case "extend":
+			body["omniReferenceTaskType"] = "extend"
+			body["ratio"] = "adaptive"
+		case "inpaint", "replace_element", "style_transfer":
+			body["omniReferenceTaskType"] = "edit"
+			body["ratio"] = "adaptive"
+			body["duration"] = "-1"
+		}
 	}
 	// RunningHub documents real-person asset conversion on Seedance 2.0/2.5
 	// media-to-video endpoints. Keep it explicit so upstream default changes do
@@ -903,6 +967,17 @@ func validateRunningHubStandardPayload(endpoint string, body map[string]any) err
 	case strings.Contains(endpoint, "motion-control"):
 		if !runningHubPayloadString(body, "imageUrl") || !runningHubPayloadString(body, "videoUrl") {
 			return fmt.Errorf("Kling 动作控制需要 imageUrl 与 videoUrl")
+		}
+	case strings.Contains(endpoint, "alibaba/wan-2.7/video-edit"), strings.Contains(endpoint, "alibaba/wan-2.7/video-extend"):
+		if !runningHubPayloadString(body, "videoUrl") {
+			return fmt.Errorf("RunningHub 视频二创缺少 videoUrl")
+		}
+	case strings.Contains(endpoint, "bytedance/seedance-2.5-token/multimodal-video"):
+		taskType, _ := body["omniReferenceTaskType"].(string)
+		if taskType == "edit" || taskType == "extend" {
+			if len(runningHubPayloadStrings(body, "videoUrls")) == 0 {
+				return fmt.Errorf("RunningHub Seedance %s 任务缺少 videoUrls", taskType)
+			}
 		}
 	case strings.Contains(endpoint, "volc-subtitle-erase"):
 		if !runningHubPayloadString(body, "videoUrl") {

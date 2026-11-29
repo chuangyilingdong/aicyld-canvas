@@ -66,6 +66,27 @@ test("reverse-prompt model selection prefers a video-capable media model", () =>
     expect(textMediaReferenceLimit(visionConfig, `vision::${visionModel}`, "video")).toBe(2);
 });
 
+test("RunningHub Qwen Omni is selectable for video reverse prompts", () => {
+    const qwenModel = "qwen/qwen3.8-omni-flash";
+    const qwenChannel = createModelChannel({
+        id: "runninghub-llm",
+        models: [qwenModel],
+        modelProfiles: [{
+            model: qwenModel,
+            capability: "text",
+            protocol: "chat-completion",
+            capabilityConfig: {
+                version: 1,
+                text: { references: { promptMaxChars: 200000, maxImages: 8, maxImageBytes: 52_428_800, maxVideos: 1, maxVideoBytes: 52_428_800 } },
+            },
+        }],
+    });
+    const qwenConfig = { ...defaultConfig, channels: [qwenChannel] };
+    expect(mediaReviewModelOptions(qwenConfig)).toEqual([`runninghub-llm::${qwenModel}`]);
+    expect(resolveTextMediaModel(qwenConfig, "video")).toBe(`runninghub-llm::${qwenModel}`);
+    expect(textMediaReferenceLimit(qwenConfig, `runninghub-llm::${qwenModel}`, "video")).toBe(1);
+});
+
 test("text models with zero media references are rejected before submission", () => {
     const textModel = "deepseek-v4.1-flash";
     const textChannel = createModelChannel({

@@ -5,7 +5,7 @@ import { App } from "antd";
 
 import { compileNodeGenerationReferences, buildNodeGenerationContext, hydrateNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
-import { buildVideoGenerationMetadata, isGenerationCanceled, MISSING_GENERATION_TASK_IDENTITY_DETAILS } from "@/lib/canvas/canvas-project-generation";
+import { buildVideoGenerationMetadata, isGenerationCanceled, MISSING_GENERATION_TASK_IDENTITY_DETAILS, rejectMissingGenerationSubmission } from "@/lib/canvas/canvas-project-generation";
 import { buildConfirmedGenerationConfig } from "./canvas-assistant-proposal-execution";
 import type { ConfirmedGenerationInputs } from "./canvas-assistant-proposal-snapshot";
 import { canReleaseCanvasGenerationSource, canvasGenerationPromptMetadata, canvasGenerationRequestFingerprint, runCanvasGenerationSubmissionOnce } from "@/lib/canvas/canvas-generation-submission";
@@ -166,25 +166,52 @@ export function useCanvasGenerationExecutor({
                         const pendingSubmissions = nodesRef.current.filter((node) => (node.id === nodeId || node.metadata?.generatedFromNodeId === nodeId) && ["submitting", "unknown"].includes(node.metadata?.generationSubmissionState || ""));
                         if (pendingSubmissions.length) {
                             startGenerationRequest(nodeId, nodeId, nodeId, controller);
+                            let handledAcceptedTask = false;
+                            let lookupFailed = false;
+                            let rejectedMissingOperation = false;
                             for (const target of pendingSubmissions) {
                                 const taskId = target.metadata?.taskId;
                                 const operationId = target.metadata?.taskClientOperationId;
                                 if (!taskId && !operationId?.trim()) throw new Error(MISSING_GENERATION_TASK_IDENTITY_DETAILS);
-                                const task = taskId
-                                    ? await queryGenerationTask(taskId, { signal: controller.signal })
-                                    : await findGenerationTaskByOperation(operationId!, projectId, controller.signal);
+                                let task: GenerationTask | undefined;
+                                try {
+                                    task = taskId
+                                        ? await queryGenerationTask(taskId, { signal: controller.signal })
+                                        : await findGenerationTaskByOperation(operationId!, projectId, controller.signal);
+                                } catch (error) {
+                                    if (controller.signal.aborted) throw error;
+                                    lookupFailed = true;
+                                    setNodes((current) => current.map((node) => node.id === target.id
+                                        ? {
+                                              ...node,
+                                              metadata: {
+                                                  ...node.metadata,
+                                                  generationSubmissionState: "unknown",
+                                                  taskOutcome: { phase: "retrievable", regenerate: "blocked", reason: "submission_unknown" },
+                                                  taskStage: "提交结果待确认",
+                                                  errorDetails: "尚未查到上次提交的任务，请稍后重试查询，暂勿重新生成",
+                                              },
+                                          }
+                                        : node));
+                                    break;
+                                }
                                 controller.signal.throwIfAborted();
                                 if (!task) {
-                                    const warningText = "尚未查到上次提交的任务，请稍后再查询，暂勿重新生成";
-                                    setPreflightNotice(warningText);
-                                    message.warning(warningText);
+                                    rejectedMissingOperation = true;
+                                    setNodes((current) => current.map((node) => node.id === target.id
+                                        ? { ...node, metadata: rejectMissingGenerationSubmission(node.metadata) }
+                                        : node));
                                     continue;
                                 }
+                                handledAcceptedTask = true;
                                 if (task.projectId && task.projectId !== projectId) throw new Error("生成任务不属于当前画布");
                                 bindGenerationTask(target.id, task);
                                 const completed = await waitForGenerationTask(task.id, { signal: controller.signal, initialTask: task, onTaskUpdate: (update) => bindGenerationTask(target.id, update) });
                                 controller.signal.throwIfAborted();
                                 await applyGenerationTaskResult(target.id, completed);
+                            }
+                            if (!lookupFailed && !handledAcceptedTask && rejectedMissingOperation) {
+                                message.info("上次提交未创建任务，已解除等待，可以重新生成");
                             }
                             return;
                         }

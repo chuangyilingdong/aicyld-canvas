@@ -6,7 +6,6 @@ import { EditorPreviewMonitor } from "./editor-preview-monitor";
 import { EditorSubtitleTools } from "./editor-subtitle-tools";
 import { EditorInspector } from "./editor-inspector";
 import { EditorAssetIngest } from "./editor-asset-ingest";
-import { EditorTranscription } from "./editor-transcription";
 import { EditorExport } from "./editor-export";
 import { EditorAiAssistant } from "./editor-ai-assistant";
 
@@ -17,7 +16,7 @@ const manifest: PluginManifestV2 = {
     id: EDITOR_SHELL_PLUGIN_ID,
     name: "剪辑工作台",
     version: "0.1.0",
-    description: "注册时间线、预览、检查器、素材、字幕、转写、导出和 AI 编辑八个工作台插槽。",
+    description: "注册时间线、预览、检查器、素材、字幕、导出和 AI 编辑七个工作台插槽。",
     author: "灵动TV 团队",
     surfaces: ["fullscreen"],
     permissions: ["timeline.read", "timeline.command", "export.run"],
@@ -30,7 +29,6 @@ const manifest: PluginManifestV2 = {
             { slot: "inspector", priority: 0 },
             { slot: "asset-ingest", priority: 0 },
             { slot: "subtitle-tool", priority: 0 },
-            { slot: "transcription-provider", priority: 0 },
             { slot: "export-renderer", priority: 0 },
             { slot: "ai-assistant", priority: 0 },
         ],
@@ -71,12 +69,6 @@ registerEditorSlot({
     pluginId: manifest.id,
     slot: "subtitle-tool",
     render: () => <EditorSubtitleTools />,
-});
-
-registerEditorSlot({
-    pluginId: manifest.id,
-    slot: "transcription-provider",
-    render: () => <EditorTranscription />,
 });
 
 registerEditorSlot({

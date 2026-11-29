@@ -674,9 +674,6 @@ function InfiniteCanvasPage() {
         cropImageNode,
         cropNodeId,
         cropVideoNode,
-        depthCaptureNode,
-        retryDepthCaptureNode,
-        recoverDepthCaptureNodes,
         videoCropNodeId,
         extractAudioFromVideo,
         extractVideoFrameAt,
@@ -733,13 +730,6 @@ function InfiniteCanvasPage() {
         setDialogNodeId(null);
         setToolbarNodeId(null);
     }, [message, recoverAIUpscale, setConnections, setNodes]);
-
-    useEffect(() => {
-        if (!projectLoaded) return;
-        const controller = new AbortController();
-        recoverDepthCaptureNodes(controller.signal);
-        return () => controller.abort();
-    }, [projectId, projectLoaded, recoverDepthCaptureNodes]);
 
     const handleNodesDeleted = useCallback(
         (removedIds: Set<string>, nextNodes: CanvasNodeData[], removedNodes: CanvasNodeData[]) => {
@@ -1220,7 +1210,7 @@ function InfiniteCanvasPage() {
                 return;
             }
             if (plan.kind === "depth") {
-                void retryDepthCaptureNode(node);
+                message.warning("深度动作捕捉已下线");
                 return;
             }
             if (plan.kind === "script-empty") {
@@ -1246,7 +1236,7 @@ function InfiniteCanvasPage() {
             }
             void handleRetryNode(node);
         },
-        [generateScriptRows, handleRetryNode, mediaTools, message, nodesRef, reconcileImageBatchRootNode, retryDepthCaptureNode, retryImageBatchChildren, setGenerationHistoryOpen, recoverAIUpscale, startUpscaleBatch],
+        [generateScriptRows, handleRetryNode, mediaTools, message, nodesRef, reconcileImageBatchRootNode, retryImageBatchChildren, setGenerationHistoryOpen, recoverAIUpscale, startUpscaleBatch],
     );
 
     // 改动卡片的「在画布上查看」：选中这些节点并把视野带过去，再点亮一下。
@@ -1852,7 +1842,6 @@ function InfiniteCanvasPage() {
                             // 视频剪辑使用视频节点下方的内嵌时间轴，不再打开旧的片段重拍弹窗。
                             onTrimVideoSegments={openInlineVideoTrim}
                             onSubtitleErase={mediaTools.openVideoSubtitleErase}
-                            onDepthCapture={(node) => void depthCaptureNode(node)}
                             onSubtitles={(node) => setSubtitleNodeId(node.id)}
                             onTimeline={(node) => setTimelineNodeId(node.id)}
                             extractingVideoFrames={toolbarNode?.id === extractingVideoFramesNodeId}

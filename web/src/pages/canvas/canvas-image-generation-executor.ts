@@ -3,7 +3,7 @@ import { projectCanvasGenerationSubmission, rebaseCanvasGenerationTarget } from 
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { canGenerateImageInPlace, findAvailableGenerationGroupPosition, imageGenerationChildPosition, generationFailureNodeStatus, imageGenerationGroupSize } from "@/lib/canvas/canvas-generation-layout";
-import { cancelIncompleteImageBatch, retireImageBatchChildren } from "@/lib/canvas/canvas-image-batch-retry";
+import { cancelIncompleteImageBatch, collapseImageBatchFailureChildren, retireImageBatchChildren } from "@/lib/canvas/canvas-image-batch-retry";
 import { buildImageGenerationNodeTitle, promptNodeTitle } from "@/lib/canvas/canvas-generation-title";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { buildImageGenerationMetadata, clearInPlaceMediaOutputMetadata, getGenerationCount, isGenerationCanceled, resetGenerationTaskMetadata, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
@@ -422,7 +422,7 @@ export async function executeImageGeneration({
     const representativeOutcome = readNodeTaskOutcome(representativeFailure);
     if (hasFailure) showError(representativeOutcome?.phase === "retrievable" || representativeOutcome?.reason === "result_target_unavailable" ? representativeFailure?.errorDetails || "生成结果已保留，请点击「继续取回」" : saveFailureMessage || (hasSuccess ? "部分图片生成失败" : "全部图片生成失败"));
     setNodes((current) => {
-        const next = current.map((node) => {
+        const mapped = current.map((node) => {
             if (node.id === nodeId && isConfigNode) {
                 return {
                     ...node,
@@ -446,6 +446,7 @@ export async function executeImageGeneration({
             }
             return node;
         });
+        const next = collapseImageBatchFailureChildren(rootId, mapped, count > 1 && failureCount === count);
         if (projectId) useCanvasStore.getState().updateProject(projectId, { nodes: next });
         return next;
     });

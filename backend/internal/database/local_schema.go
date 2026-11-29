@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 49
+const CurrentSchemaVersion int64 = 50
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -198,7 +198,32 @@ func canonicalLocalMigrations() []localMigration {
 		{version: 49, name: "external-agent-daily-usage", apply: func(tx *gorm.DB) error {
 			return tx.AutoMigrate(&model.ExternalAgentDailyUsage{})
 		}},
+		{version: 50, name: "unify-image-provider-request-id", apply: migrateUnifyImageProviderRequestID},
 	}
+}
+
+// RunningHub image jobs used to persist the upstream job only in image_job_id.
+// Older code could then see an accepted task as missing while recovery and
+// cancellation read provider_request_id. Backfill the canonical identity and
+// the current route attempt atomically.
+func migrateUnifyImageProviderRequestID(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable(&model.Task{}) {
+		return nil
+	}
+	if err := tx.Exec(`UPDATE tasks SET provider_request_id = TRIM(image_job_id), updated_at = ? WHERE TRIM(COALESCE(image_job_id, '')) <> '' AND TRIM(COALESCE(provider_request_id, '')) = ''`, time.Now()).Error; err != nil {
+		return err
+	}
+	if !tx.Migrator().HasTable(&model.RouteAttempt{}) {
+		return nil
+	}
+	return tx.Exec(`UPDATE route_attempts SET provider_request_id = (
+		SELECT TRIM(tasks.image_job_id) FROM tasks
+		WHERE tasks.id = route_attempts.task_id AND TRIM(COALESCE(tasks.image_job_id, '')) <> ''
+	) WHERE route_attempts.route_run = (
+		SELECT tasks.route_run FROM tasks WHERE tasks.id = route_attempts.task_id
+	) AND TRIM(COALESCE(route_attempts.provider_request_id, '')) = '' AND EXISTS (
+		SELECT 1 FROM tasks WHERE tasks.id = route_attempts.task_id AND TRIM(COALESCE(tasks.image_job_id, '')) <> ''
+	)`).Error
 }
 
 func migrateRepairGPTImage26ReferenceCapability(tx *gorm.DB) error {

@@ -10,6 +10,8 @@ import {
     runImageBatchChildRetry,
     selectRetryableImageBatchChildren,
 } from "@/pages/canvas/canvas-generation-orchestration";
+import { collapseImageBatchFailureChildren } from "@/lib/canvas/canvas-image-batch-retry";
+import { rejectMissingGenerationSubmission } from "@/lib/canvas/canvas-project-generation";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
 
@@ -55,6 +57,31 @@ describe("canvasNodeRetryPlan", () => {
         expect(canvasNodeRetryPlan(childFail, nodes)).toEqual({ kind: "image-batch-child", rootId: "root" });
         expect(canvasNodeRetryPlan(imageNode("solo"), nodes).kind).toBe("single");
     });
+});
+
+test("confirmed missing submission clears the pending guard while preserving a retry", () => {
+    const rejected = rejectMissingGenerationSubmission({
+        status: "error",
+        taskId: "prior-task",
+        taskClientOperationId: "orphan-operation",
+        generationSubmissionState: "submitting",
+        generationPreflightError: "尚未查到上次提交的任务",
+        errorDetails: "old failure",
+        taskOutcome: { phase: "retrievable", regenerate: "blocked", reason: "submission_unknown" },
+    });
+    expect(rejected.status).toBe("error");
+    expect(rejected.taskClientOperationId).toBeUndefined();
+    expect(rejected.generationSubmissionState).toBe("rejected");
+    expect(rejected.generationPreflightError).toBeUndefined();
+    expect(rejected.taskOutcome).toEqual({ phase: "failed", regenerate: "allowed", reason: "not_charged" });
+});
+
+test("uniform image batch failure collapses child cards into the root result", () => {
+    const nodes = ["a", "b", "c"].map((id) => imageNode(id, { batchRootId: "root", generationErrorCode: "reference_media_upload_failed" }));
+    const collapsed = collapseImageBatchFailureChildren("root", nodes, true);
+    expect(collapsed.every((node) => node.metadata?.batchFailureCollapsed === true)).toBe(true);
+    const restored = collapseImageBatchFailureChildren("root", collapsed, false);
+    expect(restored.every((node) => node.metadata?.batchFailureCollapsed === undefined)).toBe(true);
 });
 
 describe("image batch child retry", () => {
