@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"infinite-canvas/backend/internal/observability"
 )
 
 // Client talks to the main-site points ledger. It stays disabled unless
@@ -159,13 +161,16 @@ func (c *Client) Balance(ctx context.Context, userID string) (*BillingBalance, e
 		return &BillingBalance{Enabled: false}, nil
 	}
 	userID = mainUserID(userID)
+	observability.Inc("balance_cache.requests")
 	now := time.Now()
 	c.balanceMu.Lock()
 	if cached, ok := c.balanceCache[userID]; ok && now.Sub(cached.fetchedAt) < billingBalanceFreshTTL {
+		observability.Inc("balance_cache.fresh_hits")
 		c.balanceMu.Unlock()
 		return cloneBillingBalance(cached.value), nil
 	}
 	if call := c.balanceCalls[userID]; call != nil {
+		observability.Inc("balance_cache.flight_joins")
 		c.balanceMu.Unlock()
 		select {
 		case <-call.done:
@@ -186,6 +191,7 @@ func (c *Client) Balance(ctx context.Context, userID string) (*BillingBalance, e
 
 	body := map[string]any{"userId": userID}
 	var balance BillingBalance
+	observability.Inc("balance_cache.ledger_fetches")
 	call.err = c.post(ctx, "/balance", body, &balance)
 
 	c.balanceMu.Lock()
@@ -194,6 +200,7 @@ func (c *Client) Balance(ctx context.Context, userID string) (*BillingBalance, e
 		call.value = balance
 		c.balanceCache[userID] = cachedBillingBalance{value: balance, fetchedAt: time.Now()}
 	} else if cached, ok := c.balanceCache[userID]; ok && time.Since(cached.fetchedAt) < billingBalanceStaleTTL {
+		observability.Inc("balance_cache.stale_fallbacks")
 		call.value = cached.value
 		call.value.Stale = true
 		call.err = nil
@@ -506,9 +513,9 @@ func Facts(task *TaskSnapshot) map[string]any {
 	if utf8.RuneCountInString(lyrics) > utf8.RuneCountInString(prompt) {
 		prompt = lyrics
 	}
-	imageCount := firstNonZeroInt(collectionLength(input["referenceImages"]), collectionLength(input["images"]), collectionLength(config["referenceImages"]))
-	videoCount := firstNonZeroInt(collectionLength(input["referenceVideos"]), collectionLength(input["videos"]), collectionLength(config["referenceVideos"]))
-	audioCount := firstNonZeroInt(collectionLength(input["referenceAudios"]), collectionLength(input["audios"]), collectionLength(config["referenceAudios"]))
+	imageCount := firstPresentCollectionLength(collectionField{input, "referenceImages"}, collectionField{input, "images"}, collectionField{config, "referenceImages"})
+	videoCount := firstPresentCollectionLength(collectionField{input, "referenceVideos"}, collectionField{input, "videos"}, collectionField{config, "referenceVideos"})
+	audioCount := firstPresentCollectionLength(collectionField{input, "referenceAudios"}, collectionField{input, "audios"}, collectionField{config, "referenceAudios"})
 	outputs := firstInt(config["count"], videoParameters["count"], input["count"], config["n"], input["n"], config["outputCount"])
 	if outputs <= 0 {
 		outputs = 1
@@ -743,6 +750,26 @@ func firstString(values ...any) string {
 	return ""
 }
 
+type collectionField struct {
+	values map[string]any
+	key    string
+}
+
+// An explicitly present empty collection is authoritative. Falling back to a
+// stale config copy would over-reserve MiniMax/Seedream requests that actually
+// have no references.
+func firstPresentCollectionLength(fields ...collectionField) int {
+	for _, field := range fields {
+		if field.values == nil {
+			continue
+		}
+		value, present := field.values[field.key]
+		if present {
+			return collectionLength(value)
+		}
+	}
+	return 0
+}
 func collectionLength(value any) int {
 	switch typed := value.(type) {
 	case []any:

@@ -1,12 +1,10 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"infinite-canvas/backend/internal/model"
 	localtask "infinite-canvas/backend/internal/task"
@@ -63,33 +61,6 @@ func (s *Service) attachRecoveredProviderTask(task *model.Task) *model.Task {
 	projected := taskForOutput(*task)
 	s.attachTaskDelivery(projected)
 	return projected
-}
-
-func (s *Service) startGenerationDeliveryRecovery(context.Context) {
-	s.runWorkerLoop(func(ctx context.Context) {
-		recoverOnce := func() {
-			if ctx.Err() != nil || s.IsDraining() {
-				return
-			}
-			s.startImageRecoveryPass(ctx)
-			s.startVideoRecoveryPass(ctx)
-			if err := s.RecoverIncompleteGenerationDeliveries(0); err != nil {
-				log.Printf("generation delivery recovery paused: worker_id=%s error=%v", s.workerID, err)
-			}
-			s.recoverAssistantContinuations(ctx)
-		}
-		recoverOnce()
-		ticker := time.NewTicker(generationDeliveryRecoveryInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				recoverOnce()
-			}
-		}
-	})
 }
 
 func (s *Service) generationDeliverer() *taskdelivery.Deliverer {

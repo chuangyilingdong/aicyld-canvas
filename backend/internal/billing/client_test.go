@@ -368,3 +368,37 @@ func TestSettlementFactsKeepsExplicitVideoParameters(t *testing.T) {
 		t.Fatalf("unexpected settlement facts: %+v", facts)
 	}
 }
+
+func TestFactsUsesExplicitReferenceCountsForMiniMaxAndSeedream(t *testing.T) {
+	for _, modelKey := range []string{"minimax/h3-image/image-edit", "seedream-v5.5/image-to-image"} {
+		t.Run(modelKey, func(t *testing.T) {
+			raw, _ := json.Marshal(map[string]any{
+				"mode": "image",
+				"config": map[string]any{
+					"providerModelKey": modelKey,
+					"referenceImages":  []any{"stale-1", "stale-2", "stale-3"},
+				},
+				"referenceImages": []any{"one", "two", "three", "four", "five"},
+			})
+			facts := Facts(&TaskSnapshot{Type: "canvas_image", Provider: "managed", Model: modelKey, InputJSON: string(raw)})
+			if facts["imageCount"] != 5 {
+				t.Fatalf("%s imageCount = %#v, want 5", modelKey, facts["imageCount"])
+			}
+		})
+	}
+}
+
+func TestFactsDoesNotOverReserveFromStaleConfigForEmptyReferenceSet(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{
+		"mode": "image",
+		"config": map[string]any{
+			"providerModelKey": "minimax/h3-image/text-to-image",
+			"referenceImages":  []any{"stale-1", "stale-2"},
+		},
+		"referenceImages": []any{},
+	})
+	facts := Facts(&TaskSnapshot{Type: "canvas_image", Provider: "managed", Model: "minimax/h3-image/text-to-image", InputJSON: string(raw)})
+	if facts["imageCount"] != 0 {
+		t.Fatalf("empty explicit references must stay zero, got %#v", facts["imageCount"])
+	}
+}

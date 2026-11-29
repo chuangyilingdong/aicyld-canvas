@@ -8,6 +8,7 @@ import (
 	"infinite-canvas/backend/internal/app"
 	"infinite-canvas/backend/internal/buildinfo"
 	"infinite-canvas/backend/internal/database"
+	"infinite-canvas/backend/internal/observability"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -21,14 +22,15 @@ type systemStatus struct {
 }
 
 type systemStatusSnapshot struct {
-	Status            string                `json:"status"`
-	Ready             bool                  `json:"ready"`
-	Started           bool                  `json:"started"`
-	Draining          bool                  `json:"draining"`
-	ActiveWorkerTasks int64                 `json:"activeWorkerTasks"`
-	Build             buildinfo.Info        `json:"build"`
-	Schema            database.SchemaStatus `json:"schema"`
-	Checks            systemStatusChecks    `json:"checks"`
+	Status            string                 `json:"status"`
+	Ready             bool                   `json:"ready"`
+	Started           bool                   `json:"started"`
+	Draining          bool                   `json:"draining"`
+	ActiveWorkerTasks int64                  `json:"activeWorkerTasks"`
+	Build             buildinfo.Info         `json:"build"`
+	Schema            database.SchemaStatus  `json:"schema"`
+	Checks            systemStatusChecks     `json:"checks"`
+	Observability     observability.Snapshot `json:"observability"`
 }
 
 type systemStatusChecks struct {
@@ -52,10 +54,11 @@ func (s *systemStatus) beginDrain() {
 
 func (s *systemStatus) snapshot(ctx context.Context) systemStatusSnapshot {
 	snapshot := systemStatusSnapshot{
-		Started:  s.started.Load(),
-		Draining: s.draining.Load(),
-		Build:    buildinfo.Current(),
-		Schema:   database.SchemaStatus{Expected: database.CurrentSchemaVersion},
+		Started:       s.started.Load(),
+		Draining:      s.draining.Load(),
+		Build:         buildinfo.Current(),
+		Schema:        database.SchemaStatus{Expected: database.CurrentSchemaVersion},
+		Observability: observability.Default.Snapshot(),
 	}
 	if s.service != nil {
 		snapshot.ActiveWorkerTasks = s.service.ActiveWorkerTasks()

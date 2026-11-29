@@ -1,14 +1,15 @@
 package app
 
 import (
-	"context"
-
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/smartfilm"
 	localtask "infinite-canvas/backend/internal/task"
 )
 
-func (s *Service) startSmartFilmProductionWorker(ctx context.Context) {
+// prepareSmartFilmProductionWorker constructs the durable worker. Its scan is
+// scheduled by the shared recovery loop so it does not contend with image,
+// video and delivery scans during startup or every tick.
+func (s *Service) prepareSmartFilmProductionWorker() {
 	if s == nil || s.repo == nil || s.projectDomain() == nil {
 		return
 	}
@@ -17,7 +18,4 @@ func (s *Service) startSmartFilmProductionWorker(ctx context.Context) {
 			return s.taskDomain().CreateTask(userID, req)
 		}, s.log)
 	})
-	if s.smartFilmWorker != nil {
-		s.smartFilmWorker.Start(ctx)
-	}
 }

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"infinite-canvas/backend/internal/mediatools"
+	"infinite-canvas/backend/internal/observability"
 	"infinite-canvas/backend/internal/outbound"
 	"io"
 	"net"
@@ -674,17 +675,20 @@ func (c *MediaClient) UploadReference(ctx context.Context, ref LocalMediaReferen
 }
 
 func (c *MediaClient) uploadReferenceOnce(ctx context.Context, key string, upload func() (UploadedMedia, error)) (UploadedMedia, error) {
+	observability.Inc("reference_upload.requests")
 	now := time.Now()
 	sharedReferenceUploads.Lock()
 	if cached, ok := sharedReferenceUploads.cache[key]; ok {
 		if now.Before(cached.expiresAt) {
 			sharedReferenceUploads.Unlock()
+			observability.Inc("reference_upload.cache_hits")
 			return cached.media, nil
 		}
 		delete(sharedReferenceUploads.cache, key)
 	}
 	if flight := sharedReferenceUploads.flights[key]; flight != nil {
 		sharedReferenceUploads.Unlock()
+		observability.Inc("reference_upload.flight_joins")
 		select {
 		case <-flight.done:
 			return flight.media, flight.err
@@ -695,6 +699,7 @@ func (c *MediaClient) uploadReferenceOnce(ctx context.Context, key string, uploa
 	flight := &referenceUploadFlight{done: make(chan struct{})}
 	sharedReferenceUploads.flights[key] = flight
 	sharedReferenceUploads.Unlock()
+	observability.Inc("reference_upload.leader_uploads")
 
 	media, err := func() (UploadedMedia, error) {
 		select {
@@ -723,6 +728,9 @@ func (c *MediaClient) uploadReferenceOnce(ctx context.Context, key string, uploa
 			}
 		}
 		sharedReferenceUploads.cache[key] = cachedReferenceUpload{media: media, expiresAt: time.Now().Add(referenceUploadCacheTTL)}
+	}
+	if err != nil {
+		observability.Inc("reference_upload.errors")
 	}
 	delete(sharedReferenceUploads.flights, key)
 	close(flight.done)

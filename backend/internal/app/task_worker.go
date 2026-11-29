@@ -35,9 +35,9 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 	s.startTextReplayCleanup(ctx)
 	s.startProviderCancellationReconciliation(ctx)
 	s.startCanvasBillingReconciliation(ctx)
+	s.prepareSmartFilmProductionWorker()
 	s.startGenerationDeliveryRecovery(ctx)
 	s.startCanvasWorkflowScheduler(ctx)
-	s.startSmartFilmProductionWorker(ctx)
 	if w.runtime == nil {
 		w.runtime = newAppTaskRuntime(w)
 	}

@@ -7,6 +7,7 @@ import (
 	"infinite-canvas/backend/internal/billing"
 	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/observability"
 	"infinite-canvas/backend/internal/repository"
 	"time"
 )
@@ -61,6 +62,8 @@ func NewTerminal(d TerminalDependencies) *Terminal {
 }
 
 func (c *Terminal) MarkPreparationFailure(task *model.Task, stage string, err error, _ bool, _ string) error {
+	failure := generation.ClassifyTaskFailure(err)
+	recordTerminalModelOutcome(task, false, false, failure.Category)
 	c.captureFailure(task, err, "unknown")
 	c.ensureFailedAttemptLogged(task, err)
 	task.Status = model.TaskStatusFailed
@@ -114,6 +117,9 @@ func (c *Terminal) HandleExecutionFailure(task *model.Task, err error, providerS
 		source = "local_result"
 	}
 	c.captureFailure(task, err, source)
+	failure := generation.ClassifyTaskFailure(err)
+	upstreamFailure := !providerSucceeded && taskHasUpstreamFailureEvidence(task, failure)
+	recordTerminalModelOutcome(task, false, upstreamFailure, failure.Category)
 	task.Status = model.TaskStatusFailed
 	c.ensureFailedAttemptLogged(task, err)
 	task.Stage = "任务失败"
@@ -141,6 +147,33 @@ func (c *Terminal) HandleExecutionFailure(task *model.Task, err error, providerS
 	return err
 }
 
+func taskHasUpstreamFailureEvidence(task *model.Task, failure generation.Failure) bool {
+	if task == nil {
+		return false
+	}
+	if task.ProviderRequestID != "" {
+		return true
+	}
+	if diagnostics := task.FailureDiagnostics; diagnostics != nil && (diagnostics.ProviderCode != "" || diagnostics.RequestID != "" || diagnostics.HTTPStatus >= 400) {
+		return true
+	}
+	switch failure.Category {
+	case generation.CategorySubmissionUncertain, generation.CategoryProviderUnavailable,
+		generation.CategoryTimeout, generation.CategoryMalformedResponse,
+		generation.CategoryResultsMissing, generation.CategoryAsyncFailed,
+		generation.CategoryThrottled, generation.CategoryConcurrency,
+		generation.CategoryQuotaUpstream:
+		return true
+	default:
+		return false
+	}
+}
+func recordTerminalModelOutcome(task *model.Task, success bool, upstreamFailure bool, category generation.FailureCategory) {
+	if task == nil {
+		return
+	}
+	observability.Default.RecordModelOutcome(task.Model, success, upstreamFailure, string(category))
+}
 func (c *Terminal) HandleAlreadyCancelled(task model.Task) error {
 	c.finalizeReplay(&task, model.TaskStatusCancelled, "文本回放草稿归并失败")
 	_ = c.logger.Log(task.UserID, task.ID, "warn", "任务已取消，worker 已停止执行", "")
@@ -187,6 +220,7 @@ func (c *Terminal) ensureFailedAttemptLogged(task *model.Task, err error) {
 }
 
 func (c *Terminal) HandleSuccess(task *model.Task) error {
+	recordTerminalModelOutcome(task, true, false, "")
 	c.finalizeReplay(task, model.TaskStatusSucceeded, "文本回放窗口更新失败")
 	c.settleBilling(task, "任务成功，结算预扣积分")
 	var completionErr error

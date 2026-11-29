@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 50
+const CurrentSchemaVersion int64 = 51
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -199,6 +199,7 @@ func canonicalLocalMigrations() []localMigration {
 			return tx.AutoMigrate(&model.ExternalAgentDailyUsage{})
 		}},
 		{version: 50, name: "unify-image-provider-request-id", apply: migrateUnifyImageProviderRequestID},
+		{version: 51, name: "recovery-scan-indexes", apply: ensureRecoveryScanIndexes},
 	}
 }
 
