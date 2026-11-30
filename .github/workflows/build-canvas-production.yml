@@ -78,39 +78,49 @@ jobs:
 
       - name: Run focused web regression tests
         working-directory: web
-        run: >-
-          bun test
-          test/moderation-error.test.ts
-          test/generation-failure-actions.test.tsx
-          test/task-outcome.test.ts
-          test/canvas-generation-failure.test.ts
-          test/canvas-batch-download.test.ts
-          test/canvas-text-mention.test.ts
-          test/canvas-connection-state-sync.test.ts
-          test/canvas-document-field-rule.test.ts
-          test/canvas-unconfirmed-edits.test.ts
-          test/canvas-leave-flush.test.ts
-          test/canvas-personal-asset-loading.test.ts
-          test/canvas-text-prompt-controls.test.ts
-          test/workspace-asset-upload.test.ts
-          test/canvas-node-toolbar.test.ts
-          test/canvas-folder.test.ts
-          test/media-upscale.test.ts
-          test/assets-collection-layout.test.ts
-          test/assistant-production-card.test.tsx
-          test/canvas-assistant-proposal-snapshot.test.ts
-          test/canvas-assistant-proposal-execution.test.ts
-          test/canvas-agent-assistant-stream.test.ts
-          test/image2-default-quality.test.ts
-          test/video-reference-mode.test.tsx
-          test/seedance-task-constraints.test.ts
-          test/canvas-model-policy.test.ts
-          test/model-service-presets.test.ts
-          test/canvas-storage-revision.test.ts
-          test/local-workspace-stale-backend.test.ts
-          test/script-document-import.test.ts
-          test/voice-preview-player.test.ts
-
+        shell: bash
+        run: |
+          set -uo pipefail
+          tests=(
+            test/moderation-error.test.ts
+            test/generation-failure-actions.test.tsx
+            test/task-outcome.test.ts
+            test/canvas-generation-failure.test.ts
+            test/canvas-batch-download.test.ts
+            test/canvas-text-mention.test.ts
+            test/canvas-connection-state-sync.test.ts
+            test/canvas-document-field-rule.test.ts
+            test/canvas-unconfirmed-edits.test.ts
+            test/canvas-leave-flush.test.ts
+            test/canvas-personal-asset-loading.test.ts
+            test/canvas-text-prompt-controls.test.ts
+            test/workspace-asset-upload.test.ts
+            test/canvas-node-toolbar.test.ts
+            test/canvas-folder.test.ts
+            test/media-upscale.test.ts
+            test/assets-collection-layout.test.ts
+            test/assistant-production-card.test.tsx
+            test/canvas-assistant-proposal-snapshot.test.ts
+            test/canvas-assistant-proposal-execution.test.ts
+            test/canvas-agent-assistant-stream.test.ts
+            test/image2-default-quality.test.ts
+            test/video-reference-mode.test.tsx
+            test/seedance-task-constraints.test.ts
+            test/canvas-model-policy.test.ts
+            test/model-service-presets.test.ts
+            test/canvas-storage-revision.test.ts
+            test/local-workspace-stale-backend.test.ts
+            test/script-document-import.test.ts
+            test/voice-preview-player.test.ts
+          )
+          failed=0
+          for test in "${tests[@]}"; do
+            if ! bun test "$test"; then
+              echo "::error file=web/$test,title=Focused web regression::$test failed"
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Build hosted web
         working-directory: web
         env:
