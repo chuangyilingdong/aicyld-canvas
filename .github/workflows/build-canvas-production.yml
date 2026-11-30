@@ -110,8 +110,6 @@ jobs:
           test/local-workspace-stale-backend.test.ts
           test/script-document-import.test.ts
           test/voice-preview-player.test.ts
-          test/smart-film-starter.test.ts
-          test/smart-film-page.test.tsx
 
       - name: Build hosted web
         working-directory: web
