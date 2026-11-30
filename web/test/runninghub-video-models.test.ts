@@ -46,6 +46,15 @@ test("RunningHub subtitle erase and multimodal reverse-prompt models are executa
     expect(qwen?.capabilityConfig?.text?.references?.maxVideoBytes).toBeGreaterThan(0);
 });
 
+test("RunningHub AI exposes the Topaz image upscaler without leaking it into normal generation", () => {
+    const profile = channels
+        .find((channel) => channel.id === "aicyld-runninghub-ai-media")
+        ?.modelProfiles.find((item) => item.model === "topaz/upscale/image/precision");
+    expect(profile?.providerModelKey).toBe("topazlabs/image-upscale-standard-v2");
+    expect(profile?.capability).toBe("image");
+    expect(profile?.protocol).toBe("runninghub-standard-image");
+});
+
 test("web removes desktop-only depth capture and local whisper entry points", () => {
     const here = new URL("../", import.meta.url);
     const toolbar = readFileSync(new URL("src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx", here), "utf8");
