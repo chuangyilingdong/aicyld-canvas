@@ -13,8 +13,8 @@ export function createSimState(options = {}) {
     descriptors,
     descriptorMap: new Map(descriptors.map((d) => [d.id, d])),
     waitDescriptor: createTaskWaitDescriptor(),
-    // 未开启时描述符和操作都不存在：只从 /api/ops 藏起来不够，直接 HTTP 调用也要按未知操作拒绝。
-    taskWaitExposed: false,
+    // task.wait 已进入正式操作面，默认即可被内置助手和外部 Agent 发现与调用。
+    taskWaitExposed: true,
     // 尚未进入真实后端的模拟能力；由 --sim-capabilities 打开，默认不改变工具面。
     simCapabilities: new Set(),
     seq: { node: 0, edge: 0, row: 0, proposal: 0, task: 0, asset: 0, resource: 0, scope: 0 },

@@ -96,8 +96,8 @@ export function loadOperationDescriptors() {
   return raw;
 }
 
-// Go 侧的任务等待操作还在后续阶段。描述符默认不外露，避免改变 S1–S11 的
-// 工具定义体积；替代场景 setup 调用 enableTaskWait() 后，外部 CLI 才能在 /api/ops 看到它。
+// Go 侧任务等待已进入正式操作面，默认与后端描述符保持同一可见状态。
+
 export function createTaskWaitDescriptor() {
   return {
     id: 'task.wait',

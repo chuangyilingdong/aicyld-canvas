@@ -1125,9 +1125,6 @@ describe('模拟器任务耗时与外部提交（替代场景 R1 / R3 的前置�
     const simGo = createSimGo({});
     const canvasId = 'canvas-external';
     seedParityCanvas(simGo, canvasId);
-    // 默认不外露 task.wait，避免改变 S1–S11 的工具定义体积；替代场景 setup 才打开。
-    expect(simGo.descriptors.some((descriptor) => descriptor.id === 'task.wait')).toBe(false);
-    simGo.enableTaskWait();
     expect(simGo.descriptors.some((descriptor) => descriptor.id === 'task.wait')).toBe(true);
     await simGo.listen(0);
     simGo.beginTurn({ turnId: 'turn-external', canvasId, permissionMode: 'canvas' });
@@ -1471,24 +1468,16 @@ describe('模拟器任务耗时与外部提交（替代场景 R1 / R3 的前置�
     await simGo.close();
   });
 
-  test('task.wait 未开启时直接 HTTP 调用也按未知操作拒绝', async () => {
+  test('task.wait 默认对内置助手和外部 HTTP 调用可见', async () => {
     const simGo = createSimGo({});
-    const canvasId = 'canvas-wait-hidden';
+    const canvasId = 'canvas-wait-visible';
     seedParityCanvas(simGo, canvasId);
     await simGo.listen(0);
-    simGo.beginTurn({ turnId: 'turn-wait-hidden', canvasId, permissionMode: 'canvas' });
-    const hidden = await fetch(`${simGo.baseUrl}/api/ops/task.wait`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-beeftv-agent-turn': 'turn-wait-hidden' },
-      body: JSON.stringify({ opId: 'wait-hidden', params: { taskId: 'task-1', timeoutMs: 1 } }),
-    });
-    expect(hidden.status).toBe(404);
-    expect((await hidden.json()).reason).toBe('unknown_operation');
-    simGo.enableTaskWait();
+    simGo.beginTurn({ turnId: 'turn-wait-visible', canvasId, permissionMode: 'canvas' });
     const exposed = await fetch(`${simGo.baseUrl}/api/ops/task.wait`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-beeftv-agent-turn': 'turn-wait-hidden' },
-      body: JSON.stringify({ opId: 'wait-exposed', params: { taskId: 'task-1', timeoutMs: 1 } }),
+      headers: { 'Content-Type': 'application/json', 'x-beeftv-agent-turn': 'turn-wait-visible' },
+      body: JSON.stringify({ opId: 'wait-visible', params: { taskId: 'task-1', timeoutMs: 1 } }),
     });
     expect(exposed.status).toBe(200);
     expect((await exposed.json()).data.tasks).toEqual([]);
