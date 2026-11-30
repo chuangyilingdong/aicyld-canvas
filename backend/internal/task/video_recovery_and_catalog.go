@@ -804,7 +804,7 @@ func runningHubCanvasToolSelection(input map[string]any, lookup modelcatalog.Tas
 	modelName := strings.TrimPrefix(strings.TrimSpace(kernel.FirstNonEmpty(channelModel.ProviderModelKey, channelModel.ModelKey)), "/")
 	switch {
 	case channelModel.Protocol == model.ChannelInterfaceRunningHubStandardImage && channelModel.Capability == "image" &&
-		input["upscale"] != nil && modelName == generation.RunningHubImageUpscaleEndpoint:
+		input["upscale"] != nil && (modelName == generation.RunningHubImageUpscaleEndpoint || generation.IsRunningHubImageEnhanceEndpoint(modelName)):
 		return true
 	case channelModel.Protocol == model.ChannelInterfaceRunningHubStandardVideo && channelModel.Capability == "video" &&
 		input["upscale"] != nil && generation.IsRunningHubVideoUpscaleEndpoint(modelName):

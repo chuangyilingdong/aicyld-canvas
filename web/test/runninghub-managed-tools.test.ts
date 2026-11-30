@@ -9,16 +9,30 @@ describe("RunningHub canvas media tools", () => {
             modes: [],
             cloudProcessing: true,
             maxVideoDurationMs: 300_000,
-            runningHubModels: [{
-                id: "topaz-standard",
-                label: "Topaz Standard V2",
-                endpoint: "topazlabs/image-upscale-standard-v2",
-                capability: "image",
-                channelId: "rh-ai",
-                channelModelKey: "topaz-standard",
-                protocol: "runninghub-standard-image",
-                billingSummary: "按输出像素计费",
-            }],
+            runningHubModels: [
+                {
+                    id: "topaz-standard",
+                    label: "Topaz Standard V2",
+                    endpoint: "topazlabs/image-upscale-standard-v2",
+                    capability: "image",
+                    mode: "precision",
+                    channelId: "rh-ai",
+                    channelModelKey: "topaz-standard",
+                    protocol: "runninghub-standard-image",
+                    billingSummary: "按输出像素计费",
+                },
+                {
+                    id: "rh-seedream-v5.5-i2i",
+                    label: "Seedream v5.5 细节重建",
+                    endpoint: "seedream-v5.5/image-to-image",
+                    capability: "image",
+                    mode: "generative",
+                    channelId: "rh-cn",
+                    channelModelKey: "rh-seedream-v5.5-i2i",
+                    protocol: "runninghub-standard-image",
+                    billingSummary: "按图片细节重建请求计费",
+                },
+            ],
             runningHubVideoModels: [
                 {
                     id: "rh-upscale",
@@ -52,11 +66,15 @@ describe("RunningHub canvas media tools", () => {
                 },
             ],
         });
-        expect(capabilities.modes).toHaveLength(2);
+        expect(capabilities.modes).toHaveLength(3);
         const imageOption = selectedUpscaleModelOption(capabilities, "image", "precision", "rh-ai::topaz-standard");
+        const generativeImageOption = selectedUpscaleModelOption(capabilities, "image", "generative", "rh-cn::rh-seedream-v5.5-i2i");
+        const generativeCapability = capabilities.modes.find(item => item.mediaType === "image" && item.mode === "generative");
         const videoOption = selectedUpscaleModelOption(capabilities, "video", "precision", "rh-cn::rh-upscale");
         const legacyVideoOption = selectedUpscaleModelOption(capabilities, "video", "precision", "rh-cn::rh-video-upscale");
         expect(imageOption).toMatchObject({ provider: "runninghub", channelId: "rh-ai", channelModelKey: "topaz-standard" });
+        expect(generativeImageOption).toMatchObject({ provider: "runninghub", endpoint: "seedream-v5.5/image-to-image", channelId: "rh-cn", channelModelKey: "rh-seedream-v5.5-i2i" });
+        expect(generativeCapability).toMatchObject({ mediaType: "image", mode: "generative", scales: [2], fixedScale: 2 });
         expect(videoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/rh-upscale/enhance-frame", channelId: "rh-cn", channelModelKey: "rh-upscale" });
         expect(legacyVideoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/video-upscaler", channelId: "rh-cn", channelModelKey: "rh-video-upscale", billingMode: "per_request" });
     });

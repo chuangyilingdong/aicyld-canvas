@@ -81,6 +81,21 @@ func TestRunningHubManagedToolAcceptsEveryVideoUpscaleEndpoint(t *testing.T) {
 	}
 }
 
+func TestRunningHubManagedToolAcceptsEveryImageQualityEndpoint(t *testing.T) {
+	for _, endpoint := range []string{RunningHubImageUpscaleEndpoint, RunningHubSeedreamImageEnhanceEndpoint} {
+		if !IsRunningHubManagedMediaTool(Input{
+			Mode: "image",
+			Config: Config{
+				InterfaceType:    string(model.ChannelInterfaceRunningHubStandardImage),
+				ProviderModelKey: endpoint,
+			},
+			Upscale: &UpscaleOptions{Factor: 2},
+		}) {
+			t.Fatalf("managed image quality endpoint rejected: %s", endpoint)
+		}
+	}
+}
+
 func TestRunningHubManagedToolEndpointMustMatchFrozenOperation(t *testing.T) {
 	for _, input := range []Input{
 		{

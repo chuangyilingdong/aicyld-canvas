@@ -114,11 +114,12 @@ func billingTaskSnapshot(task *model.Task) *billingclient.TaskSnapshot {
 }
 
 const (
-	runningHubImageUpscaleEndpoint       = generation.RunningHubImageUpscaleEndpoint
-	runningHubVideoUpscaleEndpoint       = generation.RunningHubVideoUpscaleEndpoint
-	runningHubLegacyVideoUpscaleEndpoint = generation.RunningHubLegacyVideoUpscaleEndpoint
-	runningHubSubtitleEndpoint           = generation.RunningHubSubtitleEraseEndpoint
-	runningHubSubtitleProEndpoint        = generation.RunningHubSubtitleEraseProEndpoint
+	runningHubImageUpscaleEndpoint         = generation.RunningHubImageUpscaleEndpoint
+	runningHubSeedreamImageEnhanceEndpoint = generation.RunningHubSeedreamImageEnhanceEndpoint
+	runningHubVideoUpscaleEndpoint         = generation.RunningHubVideoUpscaleEndpoint
+	runningHubLegacyVideoUpscaleEndpoint   = generation.RunningHubLegacyVideoUpscaleEndpoint
+	runningHubSubtitleEndpoint             = generation.RunningHubSubtitleEraseEndpoint
+	runningHubSubtitleProEndpoint          = generation.RunningHubSubtitleEraseProEndpoint
 )
 
 func (s *Service) managedToolBillingFacts(ctx context.Context, task *model.Task) (*billingclient.ManagedToolFacts, error) {
@@ -154,7 +155,8 @@ func (s *Service) managedToolBillingFacts(ctx context.Context, task *model.Task)
 	}
 	switch task.Operation {
 	case "media.upscale.runninghub":
-		if config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardImage) && endpoint != runningHubImageUpscaleEndpoint {
+		if config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardImage) &&
+			endpoint != runningHubImageUpscaleEndpoint && endpoint != runningHubSeedreamImageEnhanceEndpoint {
 			return nil, errors.New("RunningHub 图片超分 endpoint 不受支持")
 		}
 		if config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardVideo) &&

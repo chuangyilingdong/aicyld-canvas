@@ -2,8 +2,8 @@ import { http } from "./request";
 import type { GenerationTask } from "./task-center";
 
 export type UpscaleMode = "precision" | "generative" | "transparent";
-export type UpscaleModelOption = { id: string; label: string; provider?: "beefapi" | "runninghub"; endpoint?: string; channelId?: string; channelModelKey?: string; billingMode?: string; billingSummary?: string };
-export type RunningHubToolModel = { id: string; label: string; endpoint: string; capability: "image" | "video"; channelId: string; channelModelKey: string; protocol: string; billingSummary: string };
+export type UpscaleModelOption = { id: string; label: string; provider?: "beefapi" | "runninghub"; endpoint?: string; mode?: UpscaleMode; channelId?: string; channelModelKey?: string; billingMode?: string; billingSummary?: string };
+export type RunningHubToolModel = { id: string; label: string; endpoint: string; capability: "image" | "video"; mode?: UpscaleMode; channelId: string; channelModelKey: string; protocol: string; billingSummary: string };
 export type UpscaleParams = { resourceId: string; channelId: string; channelModelKey?: string; provider?: "beefapi" | "runninghub"; mode: UpscaleMode; model: string; scale: number; enhancementModel?: "max" | "high" | "medium" | "low"; outputFormat?: string; enhancementStrength?: "low" | "medium" | "high" };
 export type UpscaleCapability = { mediaType: "image" | "video"; mode: UpscaleMode; models: string[]; modelOptions?: UpscaleModelOption[]; scales: number[]; outputFormats: string[]; fixedScale?: number };
 export type UpscaleCapabilities = { modes: UpscaleCapability[]; cloudProcessing: boolean; maxVideoDurationMs: number; runningHubModels?: RunningHubToolModel[]; runningHubVideoModels?: RunningHubToolModel[] };
@@ -14,9 +14,19 @@ export const UPSCALE_CREATE_TIMEOUT_MS = 30_000;
 export const UPSCALE_RECOVER_TIMEOUT_MS = 60_000;
 export const RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT = "rhart-video/video-upscaler";
 export const RUNNINGHUB_ENHANCE_FRAME_ENDPOINT = "rhart-video/rh-upscale/enhance-frame";
+export const RUNNINGHUB_SEEDREAM_IMAGE_ENHANCE_ENDPOINT = "seedream-v5.5/image-to-image";
 
 export function isRunningHubVideoUpscaleEndpoint(endpoint: string | undefined) {
     return endpoint === RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT || endpoint === RUNNINGHUB_ENHANCE_FRAME_ENDPOINT;
+}
+
+export function isRunningHubImageEnhanceEndpoint(endpoint: string | undefined) {
+    return endpoint === RUNNINGHUB_SEEDREAM_IMAGE_ENHANCE_ENDPOINT;
+}
+
+function runningHubToolMode(model: RunningHubToolModel): UpscaleMode {
+    if (model.mode) return model.mode;
+    return isRunningHubImageEnhanceEndpoint(model.endpoint) ? "generative" : "precision";
 }
 
 export const getUpscaleCapabilities = (signal?: AbortSignal) => http.get<UpscaleCapabilities>("/media-upscale/capabilities", { timeout: UPSCALE_CAPABILITIES_TIMEOUT_MS, signal }).then(mergeRunningHubUpscaleCapabilities);
@@ -28,6 +38,7 @@ export function mergeRunningHubUpscaleCapabilities(capabilities: UpscaleCapabili
         label: model.label,
         provider: "runninghub" as const,
         endpoint: model.endpoint,
+        mode: runningHubToolMode(model),
         channelId: model.channelId,
         channelModelKey: model.channelModelKey,
         billingMode: "per_request",
@@ -45,10 +56,15 @@ export function mergeRunningHubUpscaleCapabilities(capabilities: UpscaleCapabili
             billingMode: model.endpoint === RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT ? "per_request" : "per_second",
             billingSummary: model.billingSummary,
         }));
-    if (imageOptions.length) {
+    for (const mode of ["precision", "generative"] as const) {
+        const options = imageOptions.filter(option => option.mode === mode);
+        if (!options.length) continue;
         runningHubModes.push({
-            mediaType: "image", mode: "precision", models: imageOptions.map(option => option.id),
-            modelOptions: imageOptions, scales: [2, 4], outputFormats: ["png", "jpeg"],
+            mediaType: "image", mode, models: options.map(option => option.id),
+            modelOptions: options,
+            scales: mode === "generative" ? [2] : [2, 4],
+            outputFormats: ["png", "jpeg"],
+            ...(mode === "generative" ? { fixedScale: 2 } : {}),
         });
     }
     if (videoOptions.length) {

@@ -1002,6 +1002,29 @@ func TestRunningHubTopazImageUpscaleUsesDocumentedPayload(t *testing.T) {
 	}
 }
 
+func TestRunningHubSeedreamImageEnhanceUsesDocumentedPayload(t *testing.T) {
+	adapter, _ := Builtins().Get("runninghub-standard-image")
+	request := GenerationRequest{
+		Capability:   CapabilityImage,
+		Model:        "seedream-v5.5/image-to-image",
+		Prompt:       "仅提升清晰度和细节，不改变主体与构图",
+		AspectRatio:  "1920x1080",
+		OutputFormat: "png",
+		Images:       []MediaReference{{URL: "https://media.example/source.png"}},
+	}
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := object(spec.Body)
+	images, _ := body["imageUrls"].([]string)
+	if spec.Path != "/openapi/v2/seedream-v5.5/image-to-image" || len(images) != 1 ||
+		images[0] != "https://media.example/source.png" || body["width"] != 1920 || body["height"] != 1080 ||
+		body["outputFormat"] != "png" || body["prompt"] != request.Prompt {
+		t.Fatalf("seedream image enhance request = %#v", spec)
+	}
+}
+
 func TestRunningHubSubtitleEraseUsesDocumentedPayload(t *testing.T) {
 	adapter, _ := Builtins().Get("runninghub-standard-video")
 	for _, endpoint := range []string{"volc-subtitle-erase/video", "volc-subtitle-erase-pro/video"} {

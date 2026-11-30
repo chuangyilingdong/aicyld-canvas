@@ -11,12 +11,18 @@ import (
 )
 
 const (
-	RunningHubImageUpscaleEndpoint       = "topazlabs/image-upscale-standard-v2"
-	RunningHubVideoUpscaleEndpoint       = "rhart-video/rh-upscale/enhance-frame"
-	RunningHubLegacyVideoUpscaleEndpoint = "rhart-video/video-upscaler"
-	RunningHubSubtitleEraseEndpoint      = "volc-subtitle-erase/video"
-	RunningHubSubtitleEraseProEndpoint   = "volc-subtitle-erase-pro/video"
+	RunningHubImageUpscaleEndpoint         = "topazlabs/image-upscale-standard-v2"
+	RunningHubSeedreamImageEnhanceEndpoint = "seedream-v5.5/image-to-image"
+	RunningHubVideoUpscaleEndpoint         = "rhart-video/rh-upscale/enhance-frame"
+	RunningHubLegacyVideoUpscaleEndpoint   = "rhart-video/video-upscaler"
+	RunningHubSubtitleEraseEndpoint        = "volc-subtitle-erase/video"
+	RunningHubSubtitleEraseProEndpoint     = "volc-subtitle-erase-pro/video"
 )
+
+func IsRunningHubImageEnhanceEndpoint(endpoint string) bool {
+	endpoint = strings.TrimPrefix(strings.TrimSpace(endpoint), "/")
+	return endpoint == RunningHubSeedreamImageEnhanceEndpoint
+}
 
 func IsRunningHubVideoUpscaleEndpoint(endpoint string) bool {
 	endpoint = strings.TrimPrefix(strings.TrimSpace(endpoint), "/")
@@ -27,7 +33,7 @@ func IsRunningHubManagedMediaTool(input Input) bool {
 	modelKey := strings.TrimPrefix(strings.TrimSpace(firstNonEmpty(input.Config.ProviderModelKey, input.Config.Model)), "/")
 	switch {
 	case input.Config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardImage):
-		return modelKey == RunningHubImageUpscaleEndpoint && input.Upscale != nil
+		return (modelKey == RunningHubImageUpscaleEndpoint || IsRunningHubImageEnhanceEndpoint(modelKey)) && input.Upscale != nil
 	case input.Config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardVideo):
 		return (IsRunningHubVideoUpscaleEndpoint(modelKey) && input.Upscale != nil) ||
 			((modelKey == RunningHubSubtitleEraseEndpoint || modelKey == RunningHubSubtitleEraseProEndpoint) && input.SubtitleErase != nil)

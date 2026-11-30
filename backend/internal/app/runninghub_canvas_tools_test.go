@@ -28,6 +28,7 @@ func TestRunningHubCanvasToolModelDirectoryIsEndpointAndSiteBound(t *testing.T) 
 		{ID: "cn-subtitle", ChannelID: "rh-cn", ModelKey: "subtitle", ProviderModelKey: generation.RunningHubSubtitleEraseEndpoint, DisplayName: "Subtitle Erase", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
 		{ID: "cn-video", ChannelID: "rh-cn", ModelKey: "video-upscale", ProviderModelKey: generation.RunningHubVideoUpscaleEndpoint, DisplayName: "RH Upscale", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
 		{ID: "cn-legacy-video", ChannelID: "rh-cn", ModelKey: "rh-video-upscale", ProviderModelKey: generation.RunningHubLegacyVideoUpscaleEndpoint, DisplayName: "RH Video Upscaler", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
+		{ID: "cn-seedream-image", ChannelID: "rh-cn", ModelKey: "rh-seedream-v5.5-i2i", ProviderModelKey: generation.RunningHubSeedreamImageEnhanceEndpoint, DisplayName: "Seedream v5.5 细节重建", Capability: "image", Protocol: model.ChannelInterfaceRunningHubStandardImage, Enabled: true},
 		{ID: "ai-image", ChannelID: "rh-ai", ModelKey: "image-upscale", ProviderModelKey: generation.RunningHubImageUpscaleEndpoint, DisplayName: "Topaz Standard", Capability: "image", Protocol: model.ChannelInterfaceRunningHubStandardImage, Enabled: true},
 		{ID: "cn-wrong-site", ChannelID: "rh-cn", ModelKey: "wrong-site", ProviderModelKey: generation.RunningHubImageUpscaleEndpoint, DisplayName: "Wrong Site", Capability: "image", Protocol: model.ChannelInterfaceRunningHubStandardImage, Enabled: true},
 		{ID: "cn-unrelated", ChannelID: "rh-cn", ModelKey: "ordinary-video", ProviderModelKey: "bytedance/seedance-2.5/text-to-video", DisplayName: "Ordinary video", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
@@ -53,8 +54,15 @@ func TestRunningHubCanvasToolModelDirectoryIsEndpointAndSiteBound(t *testing.T) 
 		}
 	}
 	image := s.runningHubCanvasToolModels("image")
-	if len(image) != 1 || image[0].Endpoint != generation.RunningHubImageUpscaleEndpoint || image[0].ChannelID != "rh-ai" {
+	if len(image) != 2 {
 		t.Fatalf("image tool models = %#v", image)
+	}
+	imageModes := map[string]string{}
+	for _, item := range image {
+		imageModes[item.Endpoint] = item.Mode
+	}
+	if imageModes[generation.RunningHubImageUpscaleEndpoint] != "precision" || imageModes[generation.RunningHubSeedreamImageEnhanceEndpoint] != "generative" {
+		t.Fatalf("image tool modes = %#v", image)
 	}
 	for _, item := range append(video, image...) {
 		if strings.Contains(item.Label, "key") {
@@ -82,6 +90,16 @@ func TestRunningHubUpscaleTargetResolutionTracksSourceAndScale(t *testing.T) {
 				t.Fatalf("target resolution = %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRunningHubImageEnhanceSizeEnforcesRunningHubLimits(t *testing.T) {
+	size, err := runningHubImageEnhanceSize(&model.Resource{Width: 960, Height: 540}, 2)
+	if err != nil || size != "1920x1080" {
+		t.Fatalf("enhance size=%q err=%v", size, err)
+	}
+	if _, err := runningHubImageEnhanceSize(&model.Resource{Width: 1920, Height: 1080}, 4); err == nil {
+		t.Fatal("oversized detail reconstruction was accepted")
 	}
 }
 

@@ -25,6 +25,7 @@ type runningHubCanvasToolModel struct {
 	Label           string `json:"label"`
 	Endpoint        string `json:"endpoint"`
 	Capability      string `json:"capability"`
+	Mode            string `json:"mode,omitempty"`
 	ChannelID       string `json:"channelId"`
 	ChannelModelKey string `json:"channelModelKey"`
 	Protocol        string `json:"protocol"`
@@ -43,6 +44,7 @@ func (s *Service) runningHubCanvasToolModels(capability string) []runningHubCanv
 	switch capability {
 	case "image":
 		allowed[generation.RunningHubImageUpscaleEndpoint] = "runninghub-standard-image"
+		allowed[generation.RunningHubSeedreamImageEnhanceEndpoint] = "runninghub-standard-image"
 	case "video":
 		allowed[generation.RunningHubVideoUpscaleEndpoint] = "runninghub-standard-video"
 		allowed[generation.RunningHubLegacyVideoUpscaleEndpoint] = "runninghub-standard-video"
@@ -75,6 +77,7 @@ func (s *Service) runningHubCanvasToolModels(capability string) []runningHubCanv
 			}
 			result = append(result, runningHubCanvasToolModel{
 				ID: item.ModelKey, Label: label, Endpoint: endpoint, Capability: strings.TrimSpace(kernel.FirstNonEmpty(item.Capability, capability)),
+				Mode:      runningHubCanvasToolMode(endpoint),
 				ChannelID: channel.ID, ChannelModelKey: item.ModelKey, Protocol: expectedProtocol,
 				BillingSummary: runningHubToolBillingSummary(endpoint),
 			})
@@ -95,10 +98,19 @@ func runningHubToolSiteMatches(baseURL, endpoint string) bool {
 	return host == "www.runninghub.cn" || host == "runninghub.cn"
 }
 
+func runningHubCanvasToolMode(endpoint string) string {
+	if generation.IsRunningHubImageEnhanceEndpoint(endpoint) {
+		return "generative"
+	}
+	return "precision"
+}
+
 func runningHubToolBillingSummary(endpoint string) string {
 	switch endpoint {
 	case generation.RunningHubImageUpscaleEndpoint:
 		return "按超分后的输出像素预扣，完成后按实际账单结算"
+	case generation.RunningHubSeedreamImageEnhanceEndpoint:
+		return "按图片细节重建请求预扣，完成后按实际账单结算"
 	case generation.RunningHubVideoUpscaleEndpoint:
 		return "按视频时长和增强档位预扣，完成后按实际账单结算"
 	case generation.RunningHubLegacyVideoUpscaleEndpoint:
@@ -140,7 +152,7 @@ func (s *Service) resolveRunningHubCanvasToolConfig(channelID, channelModelKey, 
 func runningHubToolEndpointAllowed(capability, endpoint string) bool {
 	switch capability {
 	case "image":
-		return endpoint == generation.RunningHubImageUpscaleEndpoint
+		return endpoint == generation.RunningHubImageUpscaleEndpoint || generation.IsRunningHubImageEnhanceEndpoint(endpoint)
 	case "video":
 		return generation.IsRunningHubVideoUpscaleEndpoint(endpoint) ||
 			endpoint == generation.RunningHubSubtitleEraseEndpoint ||
@@ -206,9 +218,6 @@ func quotePointValue(quote *billing.BillingQuote) float64 {
 
 func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, request topaz.Request) (generation.Input, *model.Resource, *model.ChannelModel, error) {
 	var empty generation.Input
-	if strings.TrimSpace(request.Mode) != "precision" {
-		return empty, nil, nil, kernel.BadAuthRequest("当前 RunningHub 媒体工具仅支持保真超分模式")
-	}
 	resource, err := s.EnsureResourceMediaMetadata(ctx, userID, strings.TrimSpace(request.ResourceID))
 	if err != nil || resource == nil || resource.Status != model.ResourceStatusReady {
 		return empty, nil, nil, kernel.BadAuthRequest("输入素材不存在或未就绪")
@@ -217,13 +226,22 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	if kind != "image" && kind != "video" {
 		return empty, nil, nil, kernel.BadAuthRequest("超分素材类型无效")
 	}
+	mode := strings.TrimSpace(request.Mode)
 	config, channelModel, err := s.resolveRunningHubCanvasToolConfig(request.ChannelID, request.ChannelModelKey, kind)
 	if err != nil {
 		return empty, nil, nil, err
 	}
 	endpoint := config.Model
-	if (kind == "image" && endpoint != generation.RunningHubImageUpscaleEndpoint) ||
-		(kind == "video" && !generation.IsRunningHubVideoUpscaleEndpoint(endpoint)) {
+	if kind == "image" && mode == "precision" && endpoint != generation.RunningHubImageUpscaleEndpoint {
+		return empty, nil, nil, kernel.BadAuthRequest("保真增强模式需要 RunningHub Topaz 图片超分模型")
+	}
+	if kind == "image" && mode == "generative" && !generation.IsRunningHubImageEnhanceEndpoint(endpoint) {
+		return empty, nil, nil, kernel.BadAuthRequest("细节重建模式需要 RunningHub 图像增强模型")
+	}
+	if kind == "image" && mode != "precision" && mode != "generative" {
+		return empty, nil, nil, kernel.BadAuthRequest("图片画质提升模式无效")
+	}
+	if kind == "video" && (mode != "precision" || !generation.IsRunningHubVideoUpscaleEndpoint(endpoint)) {
 		return empty, nil, nil, kernel.BadAuthRequest("所选模型不是该素材类型的 RunningHub 超分工具")
 	}
 	scale := int(request.Scale)
@@ -233,6 +251,9 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	if endpoint == generation.RunningHubImageUpscaleEndpoint && scale != 2 && scale != 4 {
 		return empty, nil, nil, kernel.BadAuthRequest("画布图片超分仅支持 2x 或 4x")
 	}
+	if generation.IsRunningHubImageEnhanceEndpoint(endpoint) && scale != 2 {
+		return empty, nil, nil, kernel.BadAuthRequest("画布图片细节重建仅支持 2x")
+	}
 	if generation.IsRunningHubVideoUpscaleEndpoint(endpoint) && (scale < 1 || scale > 4) {
 		return empty, nil, nil, kernel.BadAuthRequest("画布视频超分倍率须为 1 至 4 的整数")
 	}
@@ -240,8 +261,12 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	if kind == "image" && format != "" && format != "png" && format != "jpeg" {
 		return empty, nil, nil, kernel.BadAuthRequest("图片输出格式仅支持 PNG 或 JPEG")
 	}
+	prompt := "RunningHub AI 超分"
+	if generation.IsRunningHubImageEnhanceEndpoint(endpoint) {
+		prompt = "在不改变主体、构图、文字和画面内容的前提下，仅提升清晰度、细节与纹理质量，输出高质量图片。"
+	}
 	input := generation.Input{
-		Mode: kind, Prompt: "RunningHub AI 超分", Config: config,
+		Mode: kind, Prompt: prompt, Config: config,
 		Upscale:  &generation.UpscaleOptions{Factor: scale, OutputFormat: format},
 		Metadata: map[string]any{"managedToolBilling": map[string]any{"enhancementModel": strings.ToLower(strings.TrimSpace(request.EnhancementModel)), "scale": scale}},
 	}
@@ -253,6 +278,17 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	}
 	if kind == "image" {
 		input.ReferenceImages = []generation.Media{media}
+		if generation.IsRunningHubImageEnhanceEndpoint(endpoint) {
+			size, err := runningHubImageEnhanceSize(resource, scale)
+			if err != nil {
+				return empty, nil, nil, err
+			}
+			input.Config.Size = size
+			input.Config.ImageOutputFormat = format
+			if input.Config.ImageOutputFormat == "" {
+				input.Config.ImageOutputFormat = "png"
+			}
+		}
 	} else if endpoint == generation.RunningHubLegacyVideoUpscaleEndpoint {
 		input.Config.VQuality = runningHubUpscaleTargetResolution(resource, scale)
 		input.ReferenceVideos = []generation.Media{media}
@@ -269,6 +305,19 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 		input.ReferenceVideos = []generation.Media{media}
 	}
 	return input, resource, channelModel, nil
+}
+
+func runningHubImageEnhanceSize(resource *model.Resource, scale int) (string, error) {
+	if resource == nil || resource.Width <= 0 || resource.Height <= 0 {
+		return "", kernel.BadAuthRequest("图片尺寸无效，无法执行细节重建")
+	}
+	width := resource.Width * scale
+	height := resource.Height * scale
+	const maxPixels = 8_300_000
+	if width*height > maxPixels || width > 3840 || height > 3840 {
+		return "", kernel.BadAuthRequest("源图经 2x 细节重建后超过 RunningHub 4K / 830 万像素上限")
+	}
+	return fmt.Sprintf("%dx%d", width, height), nil
 }
 
 func runningHubUpscaleTargetResolution(resource *model.Resource, scale int) string {

@@ -82,6 +82,14 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
         && (!hasImageInput || isUpscaleMediaSelectionAvailable(capabilities, "image", settings.image))
         && (!hasVideoInput || isUpscaleMediaSelectionAvailable(capabilities, "video", settings.video))
         && (hasImageInput || hasVideoInput || isUpscaleMediaSelectionAvailable(capabilities, "image", settings.image) || isUpscaleMediaSelectionAvailable(capabilities, "video", settings.video));
+    const selectedImageCapability = capabilities?.modes.find(item => item.mediaType === "image" && item.mode === settings.image.mode);
+    const selectedVideoCapability = capabilities?.modes.find(item => item.mediaType === "video" && item.mode === settings.video.mode);
+    const fixedScale = imageCount > 0 && videoCount === 0
+        ? selectedImageCapability?.fixedScale
+        : videoCount > 0 && imageCount === 0
+            ? selectedVideoCapability?.fixedScale
+            : undefined;
+    const runningHubScale = settings.image.provider === "runninghub" || settings.video.provider === "runninghub";
     const inputKey = inputs.map(item => `${item.id}:${item.type}:${item.metadata?.storageKey || ""}:${item.metadata?.content || ""}`).join("|");
     const estimateKey = JSON.stringify({ channelId, settings });
     useEffect(() => {
@@ -199,7 +207,7 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
 
         </div>
         <div className="absolute inset-x-0 top-full z-20 mt-3 w-full space-y-5 rounded-[var(--r-lg)] border p-4 text-[var(--fs-tiny)] shadow-lg" style={{ background: theme.node.panel, borderColor: theme.node.edge }} data-canvas-no-drag data-canvas-no-zoom onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-            <div className="flex items-center justify-between gap-3"><span>超分倍率</span><InputNumber aria-label="超分倍率" min={settings.image.provider === "runninghub" || settings.video.provider === "runninghub" ? 2 : 1} max={4} step={settings.image.provider === "runninghub" || settings.video.provider === "runninghub" ? 2 : 1} precision={0} value={settings.scale} onChange={value => patch({ scale: value || 2 })} /></div>
+            <div className="flex items-center justify-between gap-3"><span>超分倍率</span><InputNumber aria-label="超分倍率" min={fixedScale || (runningHubScale ? 2 : 1)} max={fixedScale || 4} step={fixedScale ? 1 : runningHubScale ? 2 : 1} precision={0} disabled={Boolean(fixedScale)} value={fixedScale || settings.scale} onChange={value => patch({ scale: value || 2 })} /></div>
             {imageCount > 0 || !videoCount ? renderMediaSettings("image") : null}
             {videoCount > 0 ? renderMediaSettings("video") : null}
             {inputs.length > 0 ? <div className="space-y-0.5" style={{ color: theme.node.muted }}>{estimating ? <span className="inline-flex items-center gap-1"><LoaderCircle className="size-3 animate-spin" />估价中</span> : quotedCount ? <>
