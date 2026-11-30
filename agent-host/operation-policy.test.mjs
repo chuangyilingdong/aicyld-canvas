@@ -24,46 +24,35 @@ test('Go descriptors drive default Pi discovery, calls and durable replay', asyn
   await bridge.loadDescriptors();
   const build = mode => bridge.buildTools('canvas-a',[],{aborted:false,...(mode ? {permissionMode:mode}: {})},newTurnAccumulator(),'session');
   const tools = build();
-  for (const id of ['canvas.script.rows.append','canvas.script.row.update','canvas.script.row.remove','canvas.script.prepare','canvas.nodes.configure']) {
+  for (const id of ['canvas.script.rows.append','canvas.script.row.update','canvas.script.row.remove','canvas.script.prepare']) {
    const tool = tools.find(tool => tool.label === id);
    expect(tool).toBeDefined(); expect(durableToolReplay(tool)).toBe('safe');
    expect(build('read-only').some(tool => tool.label === id)).toBe(false);
    expect(build('full-access').some(tool => tool.label === id)).toBe(true);
   }
-  const nodesGet = tools.find(tool => tool.label === 'canvas.nodes.get');
-  expect(nodesGet).toBeDefined();
-  expect(nodesGet.readOnly).toBe(true);
-  expect(nodesGet.parameters.properties.canvasId).toBeDefined();
-  expect(build('read-only').some(tool => tool.label === 'canvas.nodes.get')).toBe(true);
-  expect(build('full-access').some(tool => tool.label === 'canvas.nodes.get')).toBe(true);
-  expect(tools.some(tool => tool.label === 'canvas.document.commit')).toBe(false);
-  expect(tools.some(tool => tool.label === 'task.wait')).toBe(false);
-  expect(build('read-only').some(tool => tool.label === 'task.wait')).toBe(false);
-  expect(build('full-access').some(tool => tool.label === 'task.wait')).toBe(false);
-  expect(tools.some(tool => tool.label === 'file.read')).toBe(true);
-  expect(build('read-only').some(tool => tool.label === 'file.read')).toBe(true);
-  for (const id of ['asset.list', 'canvas.search', 'generation.estimate']) {
-   expect(tools.some(tool => tool.label === id)).toBe(true);
-   expect(build('read-only').some(tool => tool.label === id)).toBe(true);
-   expect(build('full-access').some(tool => tool.label === id)).toBe(true);
-  }
-  expect(tools.some(tool => tool.label === 'task.cancel')).toBe(true);
-  expect(build('read-only').some(tool => tool.label === 'task.cancel')).toBe(false);
-  expect(tools.some(tool => tool.label === 'canvas.generation.regenerate')).toBe(true);
-  expect(build('read-only').some(tool => tool.label === 'canvas.generation.regenerate')).toBe(false);
-  for (const id of ['canvas.create', 'business.list', 'business.call']) {
+  for (const id of ['canvas.nodes.get','canvas.nodes.configure','canvas.create','canvas.document.patch']) {
    expect(tools.some(tool => tool.label === id)).toBe(false);
    expect(build('read-only').some(tool => tool.label === id)).toBe(false);
-   expect(build('full-access').some(tool => tool.label === id)).toBe(true);
+   expect(build('full-access').some(tool => tool.label === id)).toBe(false);
   }
-  const createCanvas = build('full-access').find(tool => tool.label === 'canvas.create');
-  expect(createCanvas.noTurnCanvas).toBe(true);
-  await createCanvas.execute('call-create-1', { title: '新画布' });
-  expect(writes[0].params.canvasId).toBeUndefined();
-  expect(writes[0].params.title).toBe('新画布');
-  writes.length = 0;
+  for (const mode of [undefined,'read-only','full-access']) {
+   const canvasGet = build(mode).find(tool => tool.label === 'canvas.get');
+   expect(canvasGet).toBeDefined();
+   expect(canvasGet.readOnly).toBe(true);
+   expect(canvasGet.parameters.properties.canvasId).toBeDefined();
+   expect(build(mode).find(tool => tool.label === 'skill.file')?.readOnly).toBe(true);
+  }
+  expect(tools.some(tool => tool.label === 'canvas.document.commit')).toBe(false);
+  expect(build('full-access').some(tool => tool.label === 'canvas.document.commit')).toBe(true);
+  for (const mode of [undefined,'read-only','full-access']) {
+   expect(build(mode).some(tool => tool.label === 'task.wait')).toBe(false);
+  }
+  expect(tools.some(tool => tool.label === 'canvas.search')).toBe(false);
+  expect(build('read-only').some(tool => tool.label === 'canvas.search')).toBe(true);
+  expect(build('full-access').some(tool => tool.label === 'canvas.search')).toBe(true);
+  expect(tools.some(tool => tool.label === 'canvas.generation.propose')).toBe(true);
   expect(build('read-only').some(tool => tool.label === 'canvas.generation.propose')).toBe(false);
-  expect(build('full-access').some(tool => tool.label === 'conversation.message.attach')).toBe(false);
+  expect(build('full-access').some(tool => tool.label === 'canvas.generation.propose')).toBe(true);
   expect(tools.some(tool => tool.label === 'unknown.write')).toBe(false);
   expect(build('full-access').some(tool => tool.label === 'unknown.write')).toBe(false);
   expect(durableToolReplay({label:'canvas.script.rows.append'})).toBe('unsafe');
@@ -101,7 +90,7 @@ test('Opus delegates independent audio to a non-replayable review and receives o
   await bridge.loadDescriptors();
   const turn=newTurnAccumulator(), log=[];
   const review=bridge.buildTools('canvas-a',log,{aborted:false,permissionMode:'read-only'},turn,'audio-session').find(tool=>tool.label==='media.review');
-  expect(review.parameters.properties.mode.enum).toEqual(['video','audio','image']);
+  expect(review.parameters.properties.mode.enum).toEqual(['video','audio']);
   expect(durableToolReplay(review)).toBe('unsafe');
   const args={assetId:'audio-asset',expectedVersion:'a'.repeat(64),startMs:200,endMs:1200,mode:'audio',question:'What can be heard?'};
   const result=await review.execute('audio-call',args);

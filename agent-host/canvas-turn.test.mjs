@@ -17,6 +17,17 @@ import { collectTurnEffects, extendWriteChain, modelTurnCompletion, newTurnAccum
 import { createDurableSessionStore, HOST_STATE_CHECKPOINT_DELTAS } from "./durable-session-owner.mjs";
 import { createDurableTurnProjection } from "./durable-turn-projection.mjs";
 import { SYSTEM_PROMPT } from "./system-prompt.mjs";
+async function removeTempDir(directory) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        try {
+            fs.rmSync(directory, { recursive: true, force: true });
+            return;
+        } catch (error) {
+            if (error?.code !== "EBUSY" || attempt === 19) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+    }
+}
 
 describe("本轮画布变更", () => {
     test("真实素材绑定回执保留改动节点与撤销操作身份", () => {
@@ -385,7 +396,7 @@ describe("供应商定义", () => {
             else process.env.BEEFTV_AGENT_API_KEY = prevKey;
             server.closeAllConnections();
             await new Promise((resolve) => server.close(resolve));
-            fs.rmSync(directory, { recursive: true, force: true });
+            await removeTempDir(directory);
         }
     });
 
@@ -410,7 +421,7 @@ describe("供应商定义", () => {
             expect(models.getModel("openai", "gpt-5")).toBeUndefined();
             expect(models.getModel("beeftv", "claude-opus-5-5")?.api).toBe("anthropic-messages");
         } finally {
-            fs.rmSync(directory, { recursive: true, force: true });
+            await removeTempDir(directory);
         }
     });
 
@@ -466,7 +477,7 @@ describe("供应商定义", () => {
             else process.env.BEEFTV_AGENT_API_KEY = prevKey;
             server.closeAllConnections();
             await new Promise((resolve) => server.close(resolve));
-            fs.rmSync(directory, { recursive: true, force: true });
+            await removeTempDir(directory);
         }
     });
 
@@ -512,7 +523,7 @@ describe("供应商定义", () => {
         } finally {
             child.kill("SIGTERM");
             await new Promise((resolve) => child.once("close", resolve));
-            fs.rmSync(directory, { recursive: true, force: true });
+            await removeTempDir(directory);
         }
     });
 });
@@ -603,7 +614,7 @@ describe('会话亲和性透传与升级恢复', () => {
       else process.env.BEEFTV_AGENT_API_KEY = prevKey;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      fs.rmSync(directory, { recursive: true, force: true });
+      await removeTempDir(directory);
     }
   });
 
@@ -722,7 +733,7 @@ describe('会话亲和性透传与升级恢复', () => {
       else process.env.BEEFTV_AGENT_API_KEY = prevKey;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      fs.rmSync(directory, { recursive: true, force: true });
+      await removeTempDir(directory);
     }
   });
 
@@ -828,7 +839,7 @@ describe('会话亲和性透传与升级恢复', () => {
       else process.env.BEEFTV_AGENT_API_KEY = prevKey;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      fs.rmSync(directory, { recursive: true, force: true });
+      await removeTempDir(directory);
     }
   });
 
@@ -973,7 +984,7 @@ describe('会话亲和性透传与升级恢复', () => {
       else process.env.BEEFTV_AGENT_API_KEY = prevKey;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      fs.rmSync(directory, { recursive: true, force: true });
+      await removeTempDir(directory);
     }
   });
 });
