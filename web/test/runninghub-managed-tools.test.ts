@@ -40,13 +40,25 @@ describe("RunningHub canvas media tools", () => {
                     protocol: "runninghub-standard-video",
                     billingSummary: "按视频时长计费",
                 },
+                {
+                    id: "video-upscaler",
+                    label: "RH Video Upscaler",
+                    endpoint: "rhart-video/video-upscaler",
+                    capability: "video",
+                    channelId: "rh-cn",
+                    channelModelKey: "rh-video-upscale",
+                    protocol: "runninghub-standard-video",
+                    billingSummary: "按视频处理请求计费",
+                },
             ],
         });
         expect(capabilities.modes).toHaveLength(2);
         const imageOption = selectedUpscaleModelOption(capabilities, "image", "precision", "rh-ai::topaz-standard");
         const videoOption = selectedUpscaleModelOption(capabilities, "video", "precision", "rh-cn::rh-upscale");
+        const legacyVideoOption = selectedUpscaleModelOption(capabilities, "video", "precision", "rh-cn::rh-video-upscale");
         expect(imageOption).toMatchObject({ provider: "runninghub", channelId: "rh-ai", channelModelKey: "topaz-standard" });
-        expect(videoOption).toMatchObject({ provider: "runninghub", channelId: "rh-cn", channelModelKey: "rh-upscale" });
+        expect(videoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/rh-upscale/enhance-frame", channelId: "rh-cn", channelModelKey: "rh-upscale" });
+        expect(legacyVideoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/video-upscaler", channelId: "rh-cn", channelModelKey: "rh-video-upscale", billingMode: "per_request" });
     });
 
     test("freezes the selected RunningHub channel and model in batch parameters", () => {

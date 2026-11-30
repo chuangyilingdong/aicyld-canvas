@@ -2,7 +2,7 @@ import { http } from "./request";
 import type { GenerationTask } from "./task-center";
 
 export type UpscaleMode = "precision" | "generative" | "transparent";
-export type UpscaleModelOption = { id: string; label: string; provider?: "beefapi" | "runninghub"; channelId?: string; channelModelKey?: string; billingMode?: string; billingSummary?: string };
+export type UpscaleModelOption = { id: string; label: string; provider?: "beefapi" | "runninghub"; endpoint?: string; channelId?: string; channelModelKey?: string; billingMode?: string; billingSummary?: string };
 export type RunningHubToolModel = { id: string; label: string; endpoint: string; capability: "image" | "video"; channelId: string; channelModelKey: string; protocol: string; billingSummary: string };
 export type UpscaleParams = { resourceId: string; channelId: string; channelModelKey?: string; provider?: "beefapi" | "runninghub"; mode: UpscaleMode; model: string; scale: number; enhancementModel?: "max" | "high" | "medium" | "low"; outputFormat?: string; enhancementStrength?: "low" | "medium" | "high" };
 export type UpscaleCapability = { mediaType: "image" | "video"; mode: UpscaleMode; models: string[]; modelOptions?: UpscaleModelOption[]; scales: number[]; outputFormats: string[]; fixedScale?: number };
@@ -12,6 +12,12 @@ export const UPSCALE_CAPABILITIES_TIMEOUT_MS = 8_000;
 export const UPSCALE_ESTIMATE_TIMEOUT_MS = 120_000;
 export const UPSCALE_CREATE_TIMEOUT_MS = 30_000;
 export const UPSCALE_RECOVER_TIMEOUT_MS = 60_000;
+export const RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT = "rhart-video/video-upscaler";
+export const RUNNINGHUB_ENHANCE_FRAME_ENDPOINT = "rhart-video/rh-upscale/enhance-frame";
+
+export function isRunningHubVideoUpscaleEndpoint(endpoint: string | undefined) {
+    return endpoint === RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT || endpoint === RUNNINGHUB_ENHANCE_FRAME_ENDPOINT;
+}
 
 export const getUpscaleCapabilities = (signal?: AbortSignal) => http.get<UpscaleCapabilities>("/media-upscale/capabilities", { timeout: UPSCALE_CAPABILITIES_TIMEOUT_MS, signal }).then(mergeRunningHubUpscaleCapabilities);
 
@@ -21,20 +27,22 @@ export function mergeRunningHubUpscaleCapabilities(capabilities: UpscaleCapabili
         id: `${model.channelId}::${model.channelModelKey}`,
         label: model.label,
         provider: "runninghub" as const,
+        endpoint: model.endpoint,
         channelId: model.channelId,
         channelModelKey: model.channelModelKey,
         billingMode: "per_request",
         billingSummary: model.billingSummary,
     }));
     const videoOptions = (capabilities.runningHubVideoModels || [])
-        .filter(model => model.endpoint === "rhart-video/rh-upscale/enhance-frame")
+        .filter(model => isRunningHubVideoUpscaleEndpoint(model.endpoint))
         .map(model => ({
             id: `${model.channelId}::${model.channelModelKey}`,
             label: model.label,
             provider: "runninghub" as const,
+            endpoint: model.endpoint,
             channelId: model.channelId,
             channelModelKey: model.channelModelKey,
-            billingMode: "per_second",
+            billingMode: model.endpoint === RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT ? "per_request" : "per_second",
             billingSummary: model.billingSummary,
         }));
     if (imageOptions.length) {

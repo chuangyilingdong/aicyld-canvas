@@ -45,6 +45,7 @@ func (s *Service) runningHubCanvasToolModels(capability string) []runningHubCanv
 		allowed[generation.RunningHubImageUpscaleEndpoint] = "runninghub-standard-image"
 	case "video":
 		allowed[generation.RunningHubVideoUpscaleEndpoint] = "runninghub-standard-video"
+		allowed[generation.RunningHubLegacyVideoUpscaleEndpoint] = "runninghub-standard-video"
 		allowed[generation.RunningHubSubtitleEraseEndpoint] = "runninghub-standard-video"
 		allowed[generation.RunningHubSubtitleEraseProEndpoint] = "runninghub-standard-video"
 	case "subtitle":
@@ -100,6 +101,8 @@ func runningHubToolBillingSummary(endpoint string) string {
 		return "按超分后的输出像素预扣，完成后按实际账单结算"
 	case generation.RunningHubVideoUpscaleEndpoint:
 		return "按视频时长和增强档位预扣，完成后按实际账单结算"
+	case generation.RunningHubLegacyVideoUpscaleEndpoint:
+		return "按视频处理请求预扣，完成后按实际账单结算"
 	default:
 		return "按源视频实际时长预扣，完成后按实际账单结算"
 	}
@@ -139,7 +142,7 @@ func runningHubToolEndpointAllowed(capability, endpoint string) bool {
 	case "image":
 		return endpoint == generation.RunningHubImageUpscaleEndpoint
 	case "video":
-		return endpoint == generation.RunningHubVideoUpscaleEndpoint ||
+		return generation.IsRunningHubVideoUpscaleEndpoint(endpoint) ||
 			endpoint == generation.RunningHubSubtitleEraseEndpoint ||
 			endpoint == generation.RunningHubSubtitleEraseProEndpoint
 	default:
@@ -220,7 +223,7 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	}
 	endpoint := config.Model
 	if (kind == "image" && endpoint != generation.RunningHubImageUpscaleEndpoint) ||
-		(kind == "video" && endpoint != generation.RunningHubVideoUpscaleEndpoint) {
+		(kind == "video" && !generation.IsRunningHubVideoUpscaleEndpoint(endpoint)) {
 		return empty, nil, nil, kernel.BadAuthRequest("所选模型不是该素材类型的 RunningHub 超分工具")
 	}
 	scale := int(request.Scale)
@@ -230,7 +233,7 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	if endpoint == generation.RunningHubImageUpscaleEndpoint && scale != 2 && scale != 4 {
 		return empty, nil, nil, kernel.BadAuthRequest("画布图片超分仅支持 2x 或 4x")
 	}
-	if endpoint == generation.RunningHubVideoUpscaleEndpoint && (scale < 1 || scale > 4) {
+	if generation.IsRunningHubVideoUpscaleEndpoint(endpoint) && (scale < 1 || scale > 4) {
 		return empty, nil, nil, kernel.BadAuthRequest("画布视频超分倍率须为 1 至 4 的整数")
 	}
 	format := strings.ToLower(strings.TrimSpace(request.OutputFormat))
@@ -250,6 +253,9 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 	}
 	if kind == "image" {
 		input.ReferenceImages = []generation.Media{media}
+	} else if endpoint == generation.RunningHubLegacyVideoUpscaleEndpoint {
+		input.Config.VQuality = runningHubUpscaleTargetResolution(resource, scale)
+		input.ReferenceVideos = []generation.Media{media}
 	} else {
 		model := strings.ToLower(strings.TrimSpace(request.EnhancementModel))
 		if model == "" {
@@ -263,6 +269,30 @@ func runningHubUpscaleInput(ctx context.Context, s *Service, userID string, requ
 		input.ReferenceVideos = []generation.Media{media}
 	}
 	return input, resource, channelModel, nil
+}
+
+func runningHubUpscaleTargetResolution(resource *model.Resource, scale int) string {
+	if resource == nil || scale < 1 {
+		return "1080p"
+	}
+	shortEdge := resource.Width
+	if resource.Height > 0 && (shortEdge <= 0 || resource.Height < shortEdge) {
+		shortEdge = resource.Height
+	}
+	if shortEdge <= 0 {
+		return "1080p"
+	}
+	target := shortEdge * scale
+	switch {
+	case target <= 720:
+		return "720p"
+	case target <= 1080:
+		return "1080p"
+	case target <= 1440:
+		return "2k"
+	default:
+		return "4k"
+	}
 }
 
 func runningHubSubtitleInput(ctx context.Context, s *Service, userID string, request generation.SubtitleEraseRequest) (generation.Input, *model.Resource, *model.ChannelModel, error) {

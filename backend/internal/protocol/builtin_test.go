@@ -950,6 +950,32 @@ func TestRunningHubUpscaleUsesDocumentedPayload(t *testing.T) {
 	}
 }
 
+func TestRunningHubLegacyVideoUpscalerUsesDocumentedPayload(t *testing.T) {
+	adapter, _ := Builtins().Get("runninghub-standard-video")
+	request := GenerationRequest{
+		Capability: CapabilityVideo,
+		Model:      "rhart-video/video-upscaler",
+		Resolution: "2k",
+		Videos:     []MediaReference{{URL: "https://media.example/source.mp4"}},
+	}
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := object(spec.Body)
+	if spec.Path != "/openapi/v2/rhart-video/video-upscaler" ||
+		body["videoUrl"] != "https://media.example/source.mp4" || body["targetResolution"] != "2k" {
+		t.Fatalf("legacy upscaler request = %#v", spec)
+	}
+	if body["prompt"] != nil || body["fileUrl"] != nil || body["model"] != nil {
+		t.Fatalf("unexpected legacy upscaler parameters: %#v", body)
+	}
+	request.Videos = nil
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request}); err == nil {
+		t.Fatal("legacy upscaler without a source video was accepted")
+	}
+}
+
 func TestRunningHubTopazImageUpscaleUsesDocumentedPayload(t *testing.T) {
 	adapter, _ := Builtins().Get("runninghub-standard-image")
 	request := GenerationRequest{

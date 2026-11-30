@@ -114,10 +114,11 @@ func billingTaskSnapshot(task *model.Task) *billingclient.TaskSnapshot {
 }
 
 const (
-	runningHubImageUpscaleEndpoint = generation.RunningHubImageUpscaleEndpoint
-	runningHubVideoUpscaleEndpoint = generation.RunningHubVideoUpscaleEndpoint
-	runningHubSubtitleEndpoint     = generation.RunningHubSubtitleEraseEndpoint
-	runningHubSubtitleProEndpoint  = generation.RunningHubSubtitleEraseProEndpoint
+	runningHubImageUpscaleEndpoint       = generation.RunningHubImageUpscaleEndpoint
+	runningHubVideoUpscaleEndpoint       = generation.RunningHubVideoUpscaleEndpoint
+	runningHubLegacyVideoUpscaleEndpoint = generation.RunningHubLegacyVideoUpscaleEndpoint
+	runningHubSubtitleEndpoint           = generation.RunningHubSubtitleEraseEndpoint
+	runningHubSubtitleProEndpoint        = generation.RunningHubSubtitleEraseProEndpoint
 )
 
 func (s *Service) managedToolBillingFacts(ctx context.Context, task *model.Task) (*billingclient.ManagedToolFacts, error) {
@@ -156,7 +157,8 @@ func (s *Service) managedToolBillingFacts(ctx context.Context, task *model.Task)
 		if config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardImage) && endpoint != runningHubImageUpscaleEndpoint {
 			return nil, errors.New("RunningHub 图片超分 endpoint 不受支持")
 		}
-		if config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardVideo) && endpoint != runningHubVideoUpscaleEndpoint {
+		if config.InterfaceType == string(model.ChannelInterfaceRunningHubStandardVideo) &&
+			endpoint != runningHubVideoUpscaleEndpoint && endpoint != runningHubLegacyVideoUpscaleEndpoint {
 			return nil, errors.New("RunningHub 视频超分 endpoint 不受支持")
 		}
 	case "media.video.subtitle_erase.runninghub":

@@ -27,6 +27,7 @@ func TestRunningHubCanvasToolModelDirectoryIsEndpointAndSiteBound(t *testing.T) 
 	models := []model.ChannelModel{
 		{ID: "cn-subtitle", ChannelID: "rh-cn", ModelKey: "subtitle", ProviderModelKey: generation.RunningHubSubtitleEraseEndpoint, DisplayName: "Subtitle Erase", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
 		{ID: "cn-video", ChannelID: "rh-cn", ModelKey: "video-upscale", ProviderModelKey: generation.RunningHubVideoUpscaleEndpoint, DisplayName: "RH Upscale", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
+		{ID: "cn-legacy-video", ChannelID: "rh-cn", ModelKey: "rh-video-upscale", ProviderModelKey: generation.RunningHubLegacyVideoUpscaleEndpoint, DisplayName: "RH Video Upscaler", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
 		{ID: "ai-image", ChannelID: "rh-ai", ModelKey: "image-upscale", ProviderModelKey: generation.RunningHubImageUpscaleEndpoint, DisplayName: "Topaz Standard", Capability: "image", Protocol: model.ChannelInterfaceRunningHubStandardImage, Enabled: true},
 		{ID: "cn-wrong-site", ChannelID: "rh-cn", ModelKey: "wrong-site", ProviderModelKey: generation.RunningHubImageUpscaleEndpoint, DisplayName: "Wrong Site", Capability: "image", Protocol: model.ChannelInterfaceRunningHubStandardImage, Enabled: true},
 		{ID: "cn-unrelated", ChannelID: "rh-cn", ModelKey: "ordinary-video", ProviderModelKey: "bytedance/seedance-2.5/text-to-video", DisplayName: "Ordinary video", Capability: "video", Protocol: model.ChannelInterfaceRunningHubStandardVideo, Enabled: true},
@@ -39,8 +40,17 @@ func TestRunningHubCanvasToolModelDirectoryIsEndpointAndSiteBound(t *testing.T) 
 		}
 	}
 	video := s.runningHubCanvasToolModels("video")
-	if len(video) != 2 || video[0].Endpoint != generation.RunningHubSubtitleEraseEndpoint || video[1].Endpoint != generation.RunningHubVideoUpscaleEndpoint {
+	if len(video) != 3 {
 		t.Fatalf("video tool models = %#v", video)
+	}
+	endpoints := map[string]bool{}
+	for _, item := range video {
+		endpoints[item.Endpoint] = true
+	}
+	for _, endpoint := range []string{generation.RunningHubSubtitleEraseEndpoint, generation.RunningHubVideoUpscaleEndpoint, generation.RunningHubLegacyVideoUpscaleEndpoint} {
+		if !endpoints[endpoint] {
+			t.Fatalf("video tool models missing %s: %#v", endpoint, video)
+		}
 	}
 	image := s.runningHubCanvasToolModels("image")
 	if len(image) != 1 || image[0].Endpoint != generation.RunningHubImageUpscaleEndpoint || image[0].ChannelID != "rh-ai" {
@@ -50,6 +60,28 @@ func TestRunningHubCanvasToolModelDirectoryIsEndpointAndSiteBound(t *testing.T) 
 		if strings.Contains(item.Label, "key") {
 			t.Fatalf("public tool model leaked credential: %#v", item)
 		}
+	}
+}
+
+func TestRunningHubUpscaleTargetResolutionTracksSourceAndScale(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		width  int
+		height int
+		scale  int
+		want   string
+	}{
+		{name: "sd to hd", width: 640, height: 360, scale: 2, want: "720p"},
+		{name: "portrait hd", width: 720, height: 1280, scale: 2, want: "2k"},
+		{name: "full hd", width: 1920, height: 1080, scale: 2, want: "4k"},
+		{name: "unknown defaults", scale: 2, want: "1080p"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runningHubUpscaleTargetResolution(&model.Resource{Width: tc.width, Height: tc.height}, tc.scale)
+			if got != tc.want {
+				t.Fatalf("target resolution = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }
 
