@@ -16,7 +16,6 @@ import { attachmentFromCanvasReference, attachmentRangeError, readAssistantInput
 import { CanvasAssistantAttachments } from "./canvas-assistant-attachments";
 import { ASSISTANT_CONTINUE_PROMPT, ASSISTANT_CHECK_RESULTS_PROMPT, ASSISTANT_REPROPOSE_PROMPT, ASSISTANT_STARTER_PROMPTS, appendAssistantDraft, assistantSkillLabel, assistantStatusNotice, assistantVisibleReply } from "./canvas-assistant-copy";
 import { CanvasAssistantComposer } from "./canvas-assistant-composer";
-import { CanvasAssistantMandateCard } from "./canvas-assistant-mandate-card";
 import { CanvasAssistantReply, CanvasAssistantTurnView, CanvasAssistantUserMessage } from "./canvas-assistant-turn";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
 import { ASSISTANT_LIVE_TURN_KEY, ASSISTANT_MAX_WIDTH, ASSISTANT_MIN_WIDTH, type CanvasAssistantController } from "./use-canvas-assistant";
@@ -320,7 +319,6 @@ export function CanvasAssistantSidebar(props: Props) {
                 </Tooltip>
             </header>
 
-            <CanvasAssistantMandateCard canvasId={assistant.canvasId} sessionId={assistant.sessionId} readOnly={readOnly} />
 
             {notice ? (
                 <div className="canvas-assistant-notice" role="status">

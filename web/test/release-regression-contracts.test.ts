@@ -59,6 +59,12 @@ describe("release regression source contracts", () => {
         expect(board).toContain("技能规范会在提交时自动附加");
     });
 
+    test("does not require a production budget before using the assistant", () => {
+        const sidebar = source("pages/canvas/canvas-assistant-sidebar.tsx");
+        expect(sidebar).not.toContain("CanvasAssistantMandateCard");
+        expect(sidebar).not.toContain("设置预算");
+        expect(sidebar).not.toContain("正在读取制作预算");
+    });
     test("keeps external agent spend guardrails fail-closed and wired", () => {
         const api = source("services/api/agent-guardrails.ts");
         expect(api).toContain('"/agent-clients/guardrails"');
