@@ -96,6 +96,34 @@ describe("RunningHub canvas media tools", () => {
         });
     });
 
+    test("normalizes invalid legacy RunningHub scales before batch submission", () => {
+        const node = {
+            id: "video-source",
+            type: CanvasNodeType.Video,
+            title: "source",
+            position: { x: 0, y: 0 },
+            width: 640,
+            height: 360,
+        } as CanvasNodeData;
+        const settings = {
+            ...createDefaultUpscaleSettings(),
+            scale: 1,
+            video: {
+                mode: "precision" as const,
+                model: "rh-cn::rh-video-upscale",
+                provider: "runninghub" as const,
+                channelId: "rh-cn",
+                channelModelKey: "rh-video-upscale",
+            },
+        };
+        expect(upscaleParamsForNode(settings, node, "resource-1")).toMatchObject({
+            provider: "runninghub",
+            channelId: "rh-cn",
+            channelModelKey: "rh-video-upscale",
+            scale: 2,
+        });
+    });
+
     test("freezes the selected RunningHub channel and model in batch parameters", () => {
         const node = {
             id: "video-source",
