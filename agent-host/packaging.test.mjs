@@ -22,6 +22,11 @@ function resolveLocal(file, specifier) {
   return path.relative(agentDir, target).replaceAll('\\', '/');
 }
 
+test('agent-host package carries the model outcome reason catalog', () => {
+  const local = JSON.parse(readFileSync(path.join(agentDir, 'model-outcome-reasons.json'), 'utf8'));
+  const backend = JSON.parse(readFileSync(path.join(agentDir, '../backend/internal/assistantdiagnostics/model_outcome_reasons.json'), 'utf8'));
+  expect(local).toEqual(backend);
+});
 test('agent-host release staging creates nested runtime directories', () => {
   const destination = mkdtempSync(path.join(tmpdir(), 'beeftv-package-test-'));
   try {

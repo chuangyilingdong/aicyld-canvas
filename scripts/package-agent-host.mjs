@@ -19,7 +19,7 @@ export const runtimeModules = [
   'extensions/pi-creative-media/compaction.mjs', 'extensions/pi-creative-media/fit-images.mjs',
   'extensions/pi-creative-media/media-payload.mjs', 'extensions/pi-creative-media/stream-idle.mjs',
 ];
-const sourceFiles = ['server.mjs', ...runtimeModules, 'package.json', 'bun.lock'];
+const sourceFiles = ['server.mjs', ...runtimeModules, 'model-outcome-reasons.json', 'package.json', 'bun.lock'];
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 180000 });
   if (result.error || result.status !== 0) throw new Error(`${command} failed: ${result.error?.message || result.stderr || result.stdout}`);
