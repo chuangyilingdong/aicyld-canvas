@@ -72,6 +72,18 @@ test("image and video share the media viewer shell, information sidebar and node
         await viewer.getByRole("button", { name: "对比", exact: true }).click();
         await viewer.getByText("A · 版本 1", { exact: true }).waitFor();
         await viewer.getByText("B · 当前", { exact: true }).waitFor();
+        const slider = viewer.getByRole("slider", { name: "版本对比滑杆" });
+        expect(await slider.getAttribute("aria-valuenow")).toBe("50");
+        await slider.focus();
+        await page.keyboard.press("ArrowRight");
+        expect(await slider.getAttribute("aria-valuenow")).toBe("52");
+        const compareBox = await viewer.getByTestId("canvas-media-compare-slider").boundingBox();
+        expect(compareBox).not.toBeNull();
+        await page.mouse.move(compareBox!.x + compareBox!.width * 0.25, compareBox!.y + compareBox!.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(compareBox!.x + compareBox!.width * 0.75, compareBox!.y + compareBox!.height / 2, { steps: 5 });
+        await page.mouse.up();
+        expect(Number(await slider.getAttribute("aria-valuenow"))).toBeGreaterThan(60);
 
         await viewer.getByRole("button", { name: "收起生成信息栏" }).click();
         expect(await sidebar.count()).toBe(0);

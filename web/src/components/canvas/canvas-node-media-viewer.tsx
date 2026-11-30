@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { App } from "antd";
-import { Columns2, Copy, Download, History, Info, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { Columns2, Copy, Download, GripVertical, History, Info, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import { createPortal } from "react-dom";
 
 import { VideoPlayer } from "@/components/video-player";
@@ -81,8 +81,10 @@ export function CanvasNodeMediaViewer({
     const [downloading, setDownloading] = useState(false);
     const [activeVersionId, setActiveVersionId] = useState("current");
     const [compareVersions, setCompareVersions] = useState(false);
+    const [comparePosition, setComparePosition] = useState(50);
     const [historySources, setHistorySources] = useState<Record<string, string>>({});
     const dialogRef = useRef<HTMLDivElement>(null);
+    const compareStageRef = useRef<HTMLDivElement>(null);
     const isVideo = node.type === CanvasNodeType.Video;
     const historyEntries = useMemo(() => canvasNodeMediaHistoryEntries(node), [node]);
     const versions = useMemo<CanvasMediaVersion[]>(() => [
@@ -270,10 +272,15 @@ export function CanvasNodeMediaViewer({
                                 />
                             </div>
                         ) : compareVersions && compareVersion ? (
-                            <>
-                                <VersionStage version={activeVersion} alt={node.title || "图片预览"} label="A" />
-                                <VersionStage version={compareVersion} alt={node.title || "对比图片"} label="B" />
-                            </>
+                            <ComparisonSlider
+                                ref={compareStageRef}
+                                activeVersion={activeVersion}
+                                compareVersion={compareVersion}
+                                position={comparePosition}
+                                alt={node.title || "图片预览"}
+                                theme={theme}
+                                onPositionChange={setComparePosition}
+                            />
                         ) : activeVersion.source ? (
                             <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden">
                                 <img src={activeVersion.source} alt={node.title || "图片预览"} className="absolute inset-0 block h-full w-full object-contain" draggable={false} />
@@ -362,11 +369,72 @@ export function CanvasNodeMediaViewer({
     );
 }
 
-function VersionStage({ version, alt, label }: { version: CanvasMediaVersion; alt: string; label: string }) {
+function ComparisonSlider({
+    ref,
+    activeVersion,
+    compareVersion,
+    position,
+    alt,
+    theme,
+    onPositionChange,
+}: {
+    ref: RefObject<HTMLDivElement | null>;
+    activeVersion: CanvasMediaVersion;
+    compareVersion: CanvasMediaVersion;
+    position: number;
+    alt: string;
+    theme: (typeof canvasThemes)[keyof typeof canvasThemes];
+    onPositionChange: (position: number) => void;
+}) {
+    const positionFromPointer = (clientX: number) => {
+        const rect = ref.current?.getBoundingClientRect();
+        if (!rect?.width) return;
+        onPositionChange(Math.round(Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100))));
+    };
+    const step = (offset: number) => onPositionChange(Math.min(100, Math.max(0, position + offset)));
     return (
-        <figure className="relative grid h-full w-full min-h-0 min-w-0 place-items-center overflow-hidden">
-            {version.source ? <img src={version.source} alt={alt} className="absolute inset-0 block h-full w-full object-contain" draggable={false} /> : <span role="status">正在读取版本…</span>}
-            <figcaption className="absolute left-3 top-3 rounded bg-black/65 px-2 py-1 text-xs text-white">{label} · {version.label}</figcaption>
-        </figure>
+        <div
+            ref={ref}
+            data-testid="canvas-media-compare-slider"
+            data-compare-position={position}
+            className="relative h-full w-full min-h-0 min-w-0 touch-none select-none overflow-hidden rounded-md bg-black/20"
+            onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                positionFromPointer(event.clientX);
+            }}
+            onPointerMove={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) positionFromPointer(event.clientX);
+            }}
+            onPointerUp={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+            }}
+        >
+            {compareVersion.source ? <img src={compareVersion.source} alt={alt} className="absolute inset-0 block h-full w-full object-contain" draggable={false} /> : <span role="status" className="absolute inset-0 grid place-items-center text-xs">正在读取版本…</span>}
+            <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}>
+                {activeVersion.source ? <img src={activeVersion.source} alt={alt} className="absolute inset-0 block h-full w-full object-contain" draggable={false} /> : null}
+            </div>
+            <span className="pointer-events-none absolute left-3 top-3 rounded bg-black/70 px-2 py-1 text-xs text-white">A · {activeVersion.label}</span>
+            <span className="pointer-events-none absolute right-3 top-3 rounded bg-black/70 px-2 py-1 text-xs text-white">B · {compareVersion.label}</span>
+            <div className="pointer-events-none absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" style={{ left: `calc(${position}% - 0.5px)` }} />
+            <button
+                type="button"
+                role="slider"
+                aria-label="版本对比滑杆"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={position}
+                aria-valuetext={`${activeVersion.label} ${position}% / ${compareVersion.label}`}
+                className="absolute top-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white/70 bg-black/70 text-white shadow-lg outline-none backdrop-blur-md focus-visible:ring-2 focus-visible:ring-white"
+                style={{ left: `${position}%`, outlineColor: theme.accent.primary }}
+                onKeyDown={(event) => {
+                    if (event.key === "ArrowLeft" || event.key === "ArrowDown") { event.preventDefault(); step(-2); }
+                    else if (event.key === "ArrowRight" || event.key === "ArrowUp") { event.preventDefault(); step(2); }
+                    else if (event.key === "Home") { event.preventDefault(); onPositionChange(0); }
+                    else if (event.key === "End") { event.preventDefault(); onPositionChange(100); }
+                }}
+            >
+                <GripVertical className="size-4" />
+            </button>
+        </div>
     );
 }
