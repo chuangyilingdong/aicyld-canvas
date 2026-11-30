@@ -107,3 +107,13 @@ func TestCurrentUserResolvesLocalOwnerWithoutWorkspaceMiddleware(t *testing.T) {
 		t.Fatalf("status = %d, body = %q; want cookie-free local owner", response.Code, response.Body.String())
 	}
 }
+func TestAssistantTurnIDFromRequestReadsRuntimeQuery(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/api/assistant/runtime/canvases/canvas-1/skill-context?turnId=turn-query", nil)
+	if got := assistantTurnIDFromRequest(request); got != "turn-query" {
+		t.Fatalf("turn id = %q, want query turn id", got)
+	}
+	pathRequest := httptest.NewRequest(http.MethodGet, "/api/assistant/runtime/turns/turn-path", nil)
+	if got := assistantTurnIDFromRequest(pathRequest); got != "turn-path" {
+		t.Fatalf("turn id = %q, want path turn id", got)
+	}
+}

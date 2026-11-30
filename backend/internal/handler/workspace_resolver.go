@@ -71,6 +71,9 @@ func assistantTurnIDFromRequest(r *http.Request) string {
 	if value := strings.TrimSpace(r.Header.Get(assistantTurnHeader)); value != "" {
 		return value
 	}
+	if value := strings.TrimSpace(r.URL.Query().Get("turnId")); value != "" {
+		return value
+	}
 	const marker = "/assistant/runtime/turns/"
 	path := r.URL.Path
 	index := strings.Index(path, marker)
