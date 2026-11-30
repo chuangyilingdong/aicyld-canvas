@@ -36,7 +36,7 @@ export function WorkspaceAccountCard({ onNavigate }: { onNavigate: () => void })
             <Link to="/assets" onClick={onNavigate}><Images /><span>素材库</span><ArrowUpRight /></Link>
             <Link to="/skills" onClick={onNavigate}><Sparkles /><span>技能市场</span><ArrowUpRight /></Link>
             {pluginCenterEnabled ? <Link to="/plugins" onClick={onNavigate}><Puzzle /><span>插件中心</span><ArrowUpRight /></Link> : null}
-            <Link to="/settings" onClick={onNavigate}><Settings /><span>设置</span><ArrowUpRight /></Link>
+            <Link to="/settings?section=assistant" onClick={onNavigate}><Settings /><span>设置</span><ArrowUpRight /></Link>
         </nav>
         <PointsCenterModal open={pointsOpen} initialTab={pointsTab} onClose={() => setPointsOpen(false)} onBalanceChange={() => void balanceQuery.refetch()} />
     </section>;

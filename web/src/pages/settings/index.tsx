@@ -29,8 +29,8 @@ export default function SettingsPage() {
     const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
     const nativeStorage = Boolean(getDesktopAppBinding()?.StorageSettings);
     const storageSettingsAvailable = canOpenLocalStorageSettings(nativeStorage);
-    const initialSection = isConfigSection(requestedSection) && (requestedSection !== "storage" || storageSettingsAvailable) ? requestedSection : "channels";
-    const [activeTab, setActiveTab] = useState<ConfigSectionKey>(initialSection === "models" ? "channels" : initialSection);
+    const initialSection = isConfigSection(requestedSection) && (requestedSection !== "storage" || storageSettingsAvailable) ? requestedSection : "assistant";
+    const [activeTab, setActiveTab] = useState<ConfigSectionKey>(initialSection === "models" ? "assistant" : initialSection);
     const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
@@ -42,7 +42,7 @@ export default function SettingsPage() {
     }, []);
 
     useEffect(() => {
-        setActiveTab(isConfigSection(requestedSection) && (requestedSection !== "storage" || storageSettingsAvailable) ? requestedSection : "channels");
+        setActiveTab(isConfigSection(requestedSection) && (requestedSection !== "storage" || storageSettingsAvailable) ? requestedSection : "assistant");
     }, [requestedSection, storageSettingsAvailable]);
 
     const selectSection = (section: ConfigSectionKey) => {

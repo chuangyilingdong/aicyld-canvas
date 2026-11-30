@@ -17,8 +17,9 @@ export type CanvasCreateCommand = {
     onClick: () => void;
 };
 
-export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节点", showSearch = layout === "list", showSectionTitles = true, showResources = true }: { commands: CanvasCreateCommand[]; layout?: "grid" | "list"; title?: string; showSearch?: boolean; showSectionTitles?: boolean; showResources?: boolean }) {
+export function CanvasCreateMenu({ commands, layout = "grid", title, showSearch = false, showSectionTitles = true, showResources = true }: { commands: CanvasCreateCommand[]; layout?: "grid" | "list"; title?: string; showSearch?: boolean; showSectionTitles?: boolean; showResources?: boolean }) {
     const theme = canvasThemes[useActiveTheme()];
+    const heading = title ?? (layout === "grid" ? "添加节点" : undefined);
     const [searchOpen, setSearchOpen] = useState(false);
     const [query, setQuery] = useState("");
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -42,8 +43,8 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
 
     return (
         <div>
-            <header className="flex min-h-7 items-center justify-between gap-2 border-b pb-2" style={{ borderColor: theme.toolbar.border }}>
-                <h2 className="font-semibold leading-none" style={{ fontSize: "var(--fs-caption)" }}>{title}</h2>
+            {heading || (layout === "list" && showSearch) ? <header className="flex min-h-7 items-center justify-between gap-2 border-b pb-2" style={{ borderColor: theme.toolbar.border }}>
+                {heading ? <h2 className="font-semibold leading-none" style={{ fontSize: "var(--fs-caption)" }}>{heading}</h2> : <span />}
                 {layout !== "list" && projectCommands.map((command) => (
                     <button
                         key={command.id}
@@ -72,7 +73,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
                         {searchOpen ? <X className="size-3.5" /> : <Search className="size-3.5" />}
                     </button>
                 ) : null}
-            </header>
+            </header> : null}
 
             {layout === "list" && searchOpen ? (
                 <div className="mt-2 flex h-7 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-2" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>

@@ -65,12 +65,9 @@ describe("BeefTV freeform canvas empty state", () => {
                 onChooseStyle: noop, onOpenDirector: noop, onUpload: noop, onOpenMyAssets: noop, onOpenProjectCharacters: noop,
             },
         };
-        const labels = resolveAddNodeMenuCommands(context).filter((command) => command.section === "node").slice(0, 8).map((command) => command.label);
-        expect(labels).toEqual(["文本", "图片", "视频", "AI超分", "音频", "导演台", "智能剪辑", "逐帧拉片"]);
-        const commandsByLabel = new Map(resolveAddNodeMenuCommands(context).map((command) => [command.label, command]));
-        for (const label of ["智能剪辑", "逐帧拉片", "脚本"]) {
-            expect(commandsByLabel.get(label)?.disabledReason).toBe("正在开发");
-        }
+        const labels = resolveAddNodeMenuCommands(context).filter((command) => command.section === "node").slice(0, 6).map((command) => command.label);
+        expect(labels).toEqual(["图片", "视频", "文本", "音频", "导演台", "分镜脚本"]);
+        expect(resolveAddNodeMenuCommands(context).filter((command) => command.section === "node").every((command) => !command.disabledReason)).toBe(true);
     });
 
     test("opens the existing director templates from the professional add-node menu", () => {

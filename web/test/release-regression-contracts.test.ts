@@ -18,6 +18,48 @@ describe("release regression source contracts", () => {
         expect(source("styles/globals.css")).not.toContain('@import "shadcn/tailwind.css"');
     });
 
+    test("keeps the canvas UI aligned with BeefTV's compact interaction model", () => {
+        const toolbar = source("components/canvas/canvas-node-toolbar.tsx");
+        const toolbarSections = source("components/canvas/canvas-video-toolbar-tools.ts");
+        const videoSettings = source("components/video-settings-panel.tsx");
+        const videoSettingsPopover = source("components/canvas/canvas-video-settings-popover.tsx");
+        const createMenu = source("components/canvas/canvas-create-menu.tsx");
+        const addNodeDefinitions = source("lib/canvas/tool-registry/definitions/add-node-menu-tools.tsx");
+
+        expect(toolbar).toContain("resolveVideoToolbarSections");
+        expect(toolbar).toContain('label: "画质提升"');
+        expect(toolbar).toContain('label="视频后期"');
+        expect(toolbar).toContain('label="视频设置"');
+        expect(toolbar).not.toContain("videoAudioTool");
+        expect(toolbarSections).toContain('"extractAudio"');
+        expect(toolbarSections).toContain('VIDEO_POST_PRODUCTION_IDS = ["subtitles", "timeline"]');
+        expect(videoSettingsPopover).toContain("showTitle={false}");
+        expect(videoSettings).not.toContain("DimensionValue");
+        expect(videoSettings).toContain("视频时长");
+        expect(videoSettings).toContain("grid-cols-3");
+        expect(createMenu).toContain("showSearch = false");
+        expect(addNodeDefinitions.indexOf("CanvasNodeType.Image")).toBeLessThan(addNodeDefinitions.indexOf("CanvasNodeType.Video"));
+        expect(addNodeDefinitions.indexOf("CanvasNodeType.Video")).toBeLessThan(addNodeDefinitions.indexOf("CanvasNodeType.Text"));
+        expect(addNodeDefinitions.indexOf("CanvasNodeType.Text")).toBeLessThan(addNodeDefinitions.indexOf("CanvasNodeType.Audio"));
+        expect(addNodeDefinitions.indexOf("CanvasNodeType.Audio")).toBeLessThan(addNodeDefinitions.indexOf('id: "director"'));
+        expect(addNodeDefinitions.indexOf('id: "director"')).toBeLessThan(addNodeDefinitions.indexOf("CanvasNodeType.Script"));
+        expect(addNodeDefinitions).not.toContain('label: "智能剪辑"');
+    });
+
+    test("keeps direct-channel model configuration out of ordinary product navigation", () => {
+        const sidebar = source("components/layout/workspace-sidebar-nav.tsx");
+        const topBar = source("components/layout/workspace-top-bar.tsx");
+        const accountCard = source("components/layout/workspace-account-card.tsx");
+        const accountBlock = source("components/layout/workspace-account-block.tsx");
+        const commandPalette = source("components/layout/workspace-command-palette.tsx");
+
+        expect(sidebar).not.toContain('title: "模型配置"');
+        expect(topBar).not.toContain("模型配置");
+        expect(accountCard).toContain('to="/settings?section=assistant"');
+        expect(accountBlock).toContain('to="/settings?section=assistant"');
+        expect(commandPalette).toContain('toolEntry("settings", "/settings?section=assistant")');
+    });
+
     test("keeps video model-first selection and automatic mode routing", () => {
         const picker = source("components/model-picker.tsx");
         const selection = source("lib/model-selection.ts");

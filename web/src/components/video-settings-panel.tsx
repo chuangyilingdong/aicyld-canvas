@@ -6,7 +6,7 @@ import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceDuration, normalizeSeedanceRatio, normalizeSeedanceResolution, seedanceRatioOptions } from "@/lib/seedance-video";
 import { isVolcengineArkVideoProtocol } from "@/lib/model-protocols";
 import { type CanvasTheme } from "@/lib/canvas-theme";
-import { formatVideoResolutionLabel, isVideoResolutionMatch, normalizeVideoDuration, sortVideoResolutionOptions, videoDimensionsForRatioAndResolution, VIDEO_DURATION_MIN } from "@/lib/video-generation-options";
+import { formatVideoResolutionLabel, isVideoResolutionMatch, normalizeVideoDuration, sortVideoResolutionOptions, VIDEO_DURATION_MIN } from "@/lib/video-generation-options";
 import { contiguousDurationRange, modelCapabilityConfigFor, normalizeVideoValue, resolveVideoRatioValue, resolveVideoResolutionValue, videoDurationOptions, videoSupportsTaskTypeConstraints, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 
@@ -42,7 +42,6 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const seconds = normalizeVideoValue(profile, { seconds: config.videoSeconds }).seconds;
     const resolution = resolveVideoResolutionValue(profile, config.vquality);
     const ratio = resolveVideoRatioValue(profile, config.size);
-    const dimensions = videoDimensionsForRatioAndResolution(ratio, resolution);
     const ratioOptions = taskConstraints?.ratioLabel ? ["adaptive"] : profile.ratios;
     const sizeSupported = ratioOptions.length > 1 || Boolean(taskConstraints?.ratioLabel);
     const configuredResolutions = sortVideoResolutionOptions(profile.resolutions).map((value) => ({ value, label: formatVideoResolutionLabel(value) }));
@@ -72,7 +71,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                     </SettingGroup>
                 ) : null}
                 {sizeSupported ? (
-                    <SettingGroup title={taskConstraints?.ratioLabel ? "比例" : "尺寸"} color={theme.node.muted}>
+                    <SettingGroup title="尺寸" color={theme.node.muted}>
                         {taskConstraints?.ratioLabel ? (
                             <div className="rounded-md px-2.5 py-2" style={{ background: theme.toolbar.itemHover }}>
                                 <p className="text-[length:var(--fs-body)] font-medium">{taskConstraints.ratioLabel}</p>
@@ -80,13 +79,6 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             </div>
                         ) : <>
                         {taskConstraints?.ratioHelp ? <p className="text-[length:var(--fs-caption)] leading-relaxed" style={{ color: theme.node.muted }}>{taskConstraints.ratioHelp}</p> : null}
-                        {dimensions ? (
-                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
-                                <DimensionValue prefix="W" value={dimensions.width} theme={theme} />
-                                <span className="text-xs opacity-45">×</span>
-                                <DimensionValue prefix="H" value={dimensions.height} theme={theme} />
-                            </div>
-                        ) : null}
                         <div className="grid grid-cols-3 gap-1.5">
                             {ratioOptions.map((value) => (
                                 <button
@@ -105,9 +97,9 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </>}
                     </SettingGroup>
                 ) : null}
-                {profile.durationSupported !== false ? <SettingGroup title="秒数" color={theme.node.muted}>
-                    {taskConstraints?.durationLocked ? <p className="text-sm">随原视频</p> : <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />}
-                </SettingGroup> : null}
+                {profile.durationSupported !== false ? (taskConstraints?.durationLocked
+                    ? <DurationLockedControl theme={theme} />
+                    : <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />) : null}
                 {profile.generateAudio.supported || profile.watermark.supported || draftSupported || returnLastFrameSupported ? (
                     <SettingGroup title="输出" color={theme.node.muted}>
                         <div className="grid grid-cols-2 gap-3 rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
@@ -141,9 +133,7 @@ function JiMengVideoSettingsPanel({ config, profile, onConfigChange, theme, show
                         ))}
                     </div>
                 </SettingGroup> : null}
-                <SettingGroup title="秒数" color={theme.node.muted}>
-                    <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
-                </SettingGroup>
+                <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
             </div>
         </ImageSettingsTheme>
     );
@@ -187,8 +177,8 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                         })}
                     </div>
                 </SettingGroup>
-                {(profile.ratios.length > 1 || Boolean(taskConstraints?.ratioLabel)) ? <SettingGroup title="比例" color={theme.node.muted}>
-                    <div className="grid grid-cols-4 gap-1.5">
+                {(profile.ratios.length > 1 || Boolean(taskConstraints?.ratioLabel)) ? <SettingGroup title="尺寸" color={theme.node.muted}>
+                    <div className="grid grid-cols-3 gap-1.5">
                         {(taskConstraints?.ratioLabel ? ["adaptive"] : profile.ratios).map((value) => {
                             const item = { value, label: taskConstraints?.ratioLabel || videoRatioLabel(value) };
                             return (
@@ -210,9 +200,9 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                         })}
                     </div>
                 </SettingGroup> : null}
-                <SettingGroup title="时长" color={theme.node.muted}>
-                    {taskConstraints?.durationLocked ? <p className="text-sm">随原视频</p> : <VideoDurationControl profile={profile} value={duration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />}
-                </SettingGroup>
+                {taskConstraints?.durationLocked
+                    ? <DurationLockedControl theme={theme} />
+                    : <VideoDurationControl profile={profile} value={duration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />}
                 <SettingGroup title="输出" color={theme.node.muted}>
                     <div className="grid grid-cols-2 gap-3 rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
                         {profile.generateAudio.supported ? <SwitchRow label="生成声音" checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
@@ -292,18 +282,7 @@ function SettingGroup({ title, color, children }: { title: string; color: string
     );
 }
 
-function DimensionValue({ prefix, value, theme }: { prefix: string; value: number; theme: CanvasTheme }) {
-    return (
-        <div className="flex h-8 overflow-hidden rounded-md text-[var(--fs-label)]" style={{ background: theme.toolbar.itemHover, color: theme.node.text }}>
-            <span className="grid w-7 place-items-center" style={{ color: theme.node.muted }}>
-                {prefix}
-            </span>
-            <span className="min-w-0 flex-1 px-2 leading-8 tabular-nums">{value}</span>
-        </div>
-    );
-}
-
-function DurationInput({ value, min, max, theme, onChange, continuous = false }: { value: number; min: number; max?: number; theme: CanvasTheme; onChange: (value: number) => void; continuous?: boolean }) {
+function DurationInput({ value, min, max, theme, onChange, continuous = false, inline = false }: { value: number; min: number; max?: number; theme: CanvasTheme; onChange: (value: number) => void; continuous?: boolean; inline?: boolean }) {
     const commit = (input: HTMLInputElement) => {
         const parsed = Number(input.value);
         const candidate = continuous ? (input.value.trim() && Number.isFinite(parsed) ? parsed : value || min) : parsed || value || min;
@@ -313,7 +292,7 @@ function DurationInput({ value, min, max, theme, onChange, continuous = false }:
     };
 
     return (
-        <label className="flex h-8 w-20 shrink-0 items-center overflow-hidden rounded-md border text-[var(--fs-label)]" style={{ background: theme.toolbar.itemHover, borderColor: theme.toolbar.border, color: theme.node.text }}>
+        <label className={inline ? "flex h-6 w-14 shrink-0 items-center justify-end overflow-hidden text-[var(--fs-label)]" : "flex h-8 w-20 shrink-0 items-center overflow-hidden rounded-md border text-[var(--fs-label)]"} style={inline ? { color: theme.node.text } : { background: theme.toolbar.itemHover, borderColor: theme.toolbar.border, color: theme.node.text }}>
             <input
                 key={`${min}-${value}`}
                 type="number"
@@ -323,14 +302,14 @@ function DurationInput({ value, min, max, theme, onChange, continuous = false }:
                 max={max}
                 defaultValue={value}
                 aria-label="视频时长（秒）"
-                className="min-w-0 flex-1 bg-transparent pl-2 text-right outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="min-w-0 flex-1 bg-transparent pl-1 text-right tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 onBlur={(event) => commit(event.currentTarget)}
                 onKeyDown={(event) => {
                     if (event.key === "Enter") event.currentTarget.blur();
                 }}
                 onMouseDown={(event) => event.stopPropagation()}
             />
-            <span className="shrink-0 px-1.5" style={{ color: theme.node.muted }}>
+            <span className="shrink-0 px-1" style={{ color: theme.node.muted }}>
                 秒
             </span>
         </label>
@@ -384,12 +363,15 @@ function VideoDurationControl({ profile, value, theme, disabled, onChange }: { p
         );
     }
     return (
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))` }}>
-            {options.map((option) => (
-                <OptionPill key={option} selected={normalizedNumber(value) === option} disabled={disabled?.(option)} theme={theme} onClick={() => onChange(option)}>
-                    {option === -1 ? "自动" : `${option}s`}
-                </OptionPill>
-            ))}
+        <div className="space-y-1.5">
+            <DurationLabel theme={theme} value={normalizedNumber(value) === -1 ? "自动" : `${normalizedNumber(value)} 秒`} />
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))` }}>
+                {options.map((option) => (
+                    <OptionPill key={option} selected={normalizedNumber(value) === option} disabled={disabled?.(option)} theme={theme} onClick={() => onChange(option)}>
+                        {option === -1 ? "自动" : `${option}s`}
+                    </OptionPill>
+                ))}
+            </div>
         </div>
     );
 }
@@ -407,28 +389,40 @@ function DurationRangeControl({ value, min, max, step, theme, autoSelected, onCh
 }) {
     return (
         <div className="space-y-1.5">
-            <div className="flex min-w-0 items-center gap-2">
-                <input
-                    type="range"
-                    min={min}
-                    max={max}
-                    step={step}
-                    value={value}
-                    aria-label="视频时长（秒）"
-                    className="video-duration-range h-8 min-w-0 flex-1"
-                    style={{ accentColor: theme.accent.primary }}
-                    onChange={(event) => onChange(Number(event.target.value))}
-                    onMouseDown={(event) => event.stopPropagation()}
-                />
-                <DurationInput value={value} min={min} max={max} theme={theme} onChange={onChange} continuous={continuous} />
-                {onAuto ? <OptionPill selected={autoSelected === true} theme={theme} onClick={onAuto}>自动</OptionPill> : null}
+            <div className="flex min-h-6 min-w-0 items-center justify-between gap-2">
+                <DurationLabel theme={theme} />
+                <div className="flex items-center gap-1">
+                    {onAuto ? <OptionPill selected={autoSelected === true} theme={theme} onClick={onAuto}>自动</OptionPill> : null}
+                    <DurationInput inline value={value} min={min} max={max} theme={theme} onChange={onChange} continuous={continuous} />
+                </div>
             </div>
-            <div className="flex justify-between px-0.5 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
-                <span>{min}s</span>
-                <span>{max}s</span>
-            </div>
+            <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={value}
+                aria-label="视频时长（秒）"
+                className="video-duration-range h-5 w-full cursor-pointer"
+                style={{ accentColor: theme.accent.primary }}
+                onChange={(event) => onChange(Number(event.target.value))}
+                onMouseDown={(event) => event.stopPropagation()}
+            />
         </div>
     );
+}
+
+function DurationLabel({ theme, value }: { theme: CanvasTheme; value?: string }) {
+    return (
+        <div className="flex min-h-6 items-center justify-between gap-2">
+            <span style={{ color: theme.node.muted }}>视频时长</span>
+            {value ? <span className="tabular-nums" style={{ color: theme.node.text }}>{value}</span> : null}
+        </div>
+    );
+}
+
+function DurationLockedControl({ theme }: { theme: CanvasTheme }) {
+    return <DurationLabel theme={theme} value="随原视频" />;
 }
 
 function normalizeDurationValue(value: number, fallback: number, min: number, max: number, step: number) {

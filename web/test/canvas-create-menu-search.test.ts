@@ -19,18 +19,19 @@ describe("LibTV add-node menu search", () => {
         expect(source).toContain("if (!command.disabledReason) command.onClick()");
     });
 
-    test("uses the LibTV compact list and exposes the resource-history entry", () => {
+    test("uses the BeefTV compact list and exposes the resource-history entry", () => {
         expect(toolbarSource).toContain('<CanvasCreateMenu commands={commands} layout="list" />');
         expect(toolbarSource).toContain("w-[232px]");
-        expect(definitions).toContain('label: "智能剪辑"');
+        expect(definitions).toContain("nodeCommand(CanvasNodeType.Script");
+        expect(definitions).toContain('label: "生成配置"');
         expect(definitions).toContain('label: "从生成历史选择"');
         expect(definitions).toContain('label: "上传"');
+        expect(definitions).not.toContain('label: "智能剪辑"');
     });
 
-    test("carries a developing command's disabled state into the right-click menu", () => {
-        expect(definitions).toContain("CANVAS_DEVELOPING_LABEL");
-        expect(definitions).toContain("getCanvasNodeCreationDisabledReason");
+    test("keeps disabled propagation available without exposing unfinished creation nodes", () => {
         expect(contextMenuSource).toContain("disabledReason: command.disabledReason");
+        expect(definitions).not.toContain("CANVAS_DEVELOPING_LABEL");
     });
 
 });

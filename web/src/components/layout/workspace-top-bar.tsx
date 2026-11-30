@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen, Settings2 } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, useLocation } from "react-router";
 
 import { WorkspaceTopBarExtensionSlot } from "@/components/layout/workspace-top-bar-extension";
@@ -28,9 +28,6 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                 <span className="truncate font-medium text-foreground">{pageTitle}</span>
             </nav> : <span className="app-workspace-topbar-spacer" />}
             <WorkspaceTopBarExtensionSlot />
-            <div className="app-workspace-topbar-actions">
-                <Link to="/settings?section=channels" className="app-workspace-topbar-utility"><Settings2 /><span>模型配置</span></Link>
-            </div>
         </header>
     );
 }

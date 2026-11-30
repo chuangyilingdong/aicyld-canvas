@@ -44,7 +44,7 @@ export function WorkspaceAccountBlock({ onNavigate }: { onNavigate: () => void }
                     className="absolute bottom-[calc(100%+6px)] left-0 z-50 w-full overflow-hidden rounded-xl border border-foreground/10 bg-[var(--surface,#fff)] shadow-lg backdrop-blur"
                 >
                     <Link
-                        to="/settings"
+                        to="/settings?section=assistant"
                         role="menuitem"
                         className="flex items-center gap-2 px-3 py-2 text-[13px] text-foreground/80 transition-colors hover:bg-foreground/5"
                         onClick={() => { setOpen(false); onNavigate(); }}

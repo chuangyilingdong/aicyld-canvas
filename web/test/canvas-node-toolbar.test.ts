@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildImageToolbarTools } from "@/components/canvas/canvas-image-toolbar-tools";
+import { resolveVideoToolbarSections } from "@/components/canvas/canvas-video-toolbar-tools";
 import { resolveNodeToolbarPlacement, resolveToolbarTools, type ToolContext, type ToolbarHandlers } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
@@ -94,6 +95,35 @@ describe("canvas node toolbar model", () => {
         expect(groups.get("node-lock")).toBe("more");
     });
 
+    test("mirrors BeefTV's wide and compact video toolbar sections", () => {
+        const presets: string[] = [];
+        const calls: string[] = [];
+        const ids = ["trimRegenerate", "cropVideo", "extractAudio", "subtitleErase", "subtitles", "timeline", "extractFrames", "uploadVideo", "video-aspect-ratio", "node-lock", "info"];
+        const registryToolbarTools = ids.map((id, index) => ({
+            id,
+            label: id,
+            icon: null,
+            group: "process" as const,
+            order: index,
+            onClick: () => calls.push(id),
+        }));
+        const wide = resolveVideoToolbarSections({ containerWidth: 1080, registryToolbarTools, onExtractVideoFrames: (preset) => presets.push(preset) });
+        expect(wide.videoCompact).toBe(false);
+        expect(wide.inlineKeyframeTools.map((tool) => tool.id)).toEqual(["keyframe-current", "keyframe-first", "keyframe-last"]);
+        expect(wide.videoProcessingTools.map((tool) => tool.id)).toEqual(["trimRegenerate", "cropVideo", "extractAudio", "subtitleErase"]);
+        expect(wide.videoPostProductionTools.map((tool) => tool.id)).toEqual(["subtitles", "timeline"]);
+        expect(wide.videoSettingsTools.map((tool) => tool.id)).toEqual(["uploadVideo", "video-aspect-ratio", "node-lock", "info"]);
+
+        const compact = resolveVideoToolbarSections({ containerWidth: 580, registryToolbarTools, onExtractVideoFrames: (preset) => presets.push(preset) });
+        expect(compact.videoCompact).toBe(true);
+        expect(compact.inlineKeyframeTools).toEqual([]);
+        expect(compact.videoProcessingTools.slice(0, 3).map((tool) => tool.id)).toEqual(["keyframe-current", "keyframe-first", "keyframe-last"]);
+        expect(compact.videoProcessingTools.some((tool) => tool.id === "subtitles" || tool.id === "timeline")).toBe(false);
+        compact.videoProcessingTools.find((tool) => tool.id === "keyframe-last")?.onClick();
+        expect(presets).toEqual(["last"]);
+        expect(calls).toEqual([]);
+    });
+
     test("does not expose the desktop-only depth capture action on web", () => {
         const node: CanvasNodeData = { id: "video", type: CanvasNodeType.Video, title: "视频", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { content: "video.mp4" } };
         const ctx = createNodeContext(node);
@@ -178,7 +208,7 @@ describe("canvas node toolbar model", () => {
         };
 
         expect(displayLabel("subtitles")).toBe("字幕");
-        expect(displayLabel("timeline")).toBe("进入剪辑");
+        expect(displayLabel("timeline")).toBe("剪辑");
         expect(displayLabel("extractFrames")).toBe("关键帧截取");
         expect(displayLabel("extractAudio")).toBe("音视频分离");
     });
@@ -189,7 +219,7 @@ describe("canvas node toolbar model", () => {
         const received: CanvasNodeData[] = [];
         ctx.handlers = { onNodeTimeline: (target) => received.push(target) } as ToolbarHandlers;
         const timeline = resolveToolbarTools("node-hover", ctx, null).find((tool) => tool.id === "timeline");
-        expect(timeline?.displayLabel).toBe("进入剪辑");
+        expect(timeline?.displayLabel).toBe("剪辑");
         expect(resolveNodeToolbarPlacement(timeline!, ctx).group).toBe("workspace");
         timeline?.run(ctx);
         expect(received).toEqual([node]);
