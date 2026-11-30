@@ -29,6 +29,11 @@ function runningHubToolMode(model: RunningHubToolModel): UpscaleMode {
     return isRunningHubImageEnhanceEndpoint(model.endpoint) ? "generative" : "precision";
 }
 
+export function upscaleEstimateOutput(estimate: UpscaleEstimate | undefined) {
+    const output = estimate?.output;
+    return output && Number.isFinite(output.width) && Number.isFinite(output.height) ? output : undefined;
+}
+
 export const getUpscaleCapabilities = (signal?: AbortSignal) => http.get<UpscaleCapabilities>("/media-upscale/capabilities", { timeout: UPSCALE_CAPABILITIES_TIMEOUT_MS, signal }).then(mergeRunningHubUpscaleCapabilities);
 
 export function mergeRunningHubUpscaleCapabilities(capabilities: UpscaleCapabilities): UpscaleCapabilities {

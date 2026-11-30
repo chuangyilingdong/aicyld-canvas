@@ -16,6 +16,7 @@ import {
     resolveUpscaleCapabilityModel,
     RUNNINGHUB_VIDEO_UPSCALER_ENDPOINT,
     selectedUpscaleModelOption,
+    upscaleEstimateOutput,
     type UpscaleCapabilities,
     type UpscaleEstimate,
     type UpscaleModelOption,
@@ -215,7 +216,7 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
                 <div>{`预计先扣 ¥${reservation.toFixed(2)}${quotedCount < inputs.length ? "（部分素材）" : ""}`}</div>
                 <div>{activeBillingSummary || "账单核对完成后按实际费用结算，多扣的退回"}</div>
             </> : "提交前获取费用"}</div> : null}
-            {Object.keys(estimates).length ? <details><summary className="cursor-pointer" style={{ color: theme.node.muted }}>超分后的分辨率</summary><div className="mt-2 space-y-1">{inputs.map(input => { const estimate = estimates[input.id]; return estimate ? <div key={input.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{input.title}</span><span className="shrink-0 tabular-nums">{estimate.output.width} × {estimate.output.height}</span></div> : null; })}</div></details> : null}
+            {Object.keys(estimates).length ? <details><summary className="cursor-pointer" style={{ color: theme.node.muted }}>超分后的分辨率</summary><div className="mt-2 space-y-1">{inputs.map(input => { const estimate = estimates[input.id]; const output = upscaleEstimateOutput(estimate); return estimate ? <div key={input.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{input.title}</span>{output ? <span className="shrink-0 tabular-nums">{output.width} × {output.height}</span> : null}</div> : null; })}</div></details> : null}
             <div className="space-y-3">
                 {!officialConnected && !capabilities?.runningHubModels?.length && !capabilities?.runningHubVideoModels?.length ? <p role="status" style={{ color: theme.node.muted }}>暂无可用超分模型，请连接官方算力或启用 RunningHub 媒体工具模型。</p> : capabilities && !hasAvailableMode ? <p role="status" style={{ color: theme.node.muted }}>暂无可用超分模型，请刷新模型目录或更换输入素材类型。</p> : null}
             </div>

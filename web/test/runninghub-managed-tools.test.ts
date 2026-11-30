@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mergeRunningHubUpscaleCapabilities, selectedUpscaleModelOption } from "@/services/api/media-upscale";
+import { mergeRunningHubUpscaleCapabilities, selectedUpscaleModelOption, upscaleEstimateOutput, type UpscaleEstimate } from "@/services/api/media-upscale";
 import { createDefaultUpscaleSettings, upscaleParamsForNode } from "@/lib/canvas/canvas-upscale";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
@@ -77,6 +77,22 @@ describe("RunningHub canvas media tools", () => {
         expect(generativeCapability).toMatchObject({ mediaType: "image", mode: "generative", scales: [2], fixedScale: 2 });
         expect(videoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/rh-upscale/enhance-frame", channelId: "rh-cn", channelModelKey: "rh-upscale" });
         expect(legacyVideoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/video-upscaler", channelId: "rh-cn", channelModelKey: "rh-video-upscale", billingMode: "per_request" });
+    });
+
+    test("video estimates without output geometry do not crash resolution details", () => {
+        const videoEstimate = {
+            mediaType: "video",
+            source: { width: 1920, height: 1080 },
+            reservation: 9.8,
+            currency: "CNY",
+            generationSubmitted: false,
+            cloudProcessing: true,
+        } as unknown as UpscaleEstimate;
+        expect(upscaleEstimateOutput(videoEstimate)).toBeUndefined();
+        expect(upscaleEstimateOutput({
+            ...videoEstimate,
+            output: { width: 3840, height: 2160 },
+        })).toEqual({ width: 3840, height: 2160 });
     });
 
     test("preserves the official channel when normalizing upscale parameters", () => {
