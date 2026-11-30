@@ -61,6 +61,23 @@ describe("RunningHub canvas media tools", () => {
         expect(legacyVideoOption).toMatchObject({ provider: "runninghub", endpoint: "rhart-video/video-upscaler", channelId: "rh-cn", channelModelKey: "rh-video-upscale", billingMode: "per_request" });
     });
 
+    test("preserves the official channel when normalizing upscale parameters", () => {
+        const node = {
+            id: "image-source",
+            type: CanvasNodeType.Image,
+            title: "source",
+            position: { x: 0, y: 0 },
+            width: 640,
+            height: 360,
+        } as CanvasNodeData;
+        expect(upscaleParamsForNode(createDefaultUpscaleSettings(), node, "resource-1")).toMatchObject({
+            resourceId: "resource-1",
+            channelId: "beefapi",
+            model: "Standard V2",
+            scale: 2,
+        });
+    });
+
     test("freezes the selected RunningHub channel and model in batch parameters", () => {
         const node = {
             id: "video-source",

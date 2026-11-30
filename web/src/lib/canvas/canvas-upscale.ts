@@ -27,12 +27,12 @@ export function getUpscaleInputNodes(processorId: string, nodes: CanvasNodeData[
 export function upscaleParamsForNode(settings: CanvasUpscaleSettings, node: CanvasNodeData, resourceId: string): UpscaleParams {
     const config = node.type === CanvasNodeType.Video ? settings.video : settings.image;
     return {
+        ...config,
         resourceId,
         channelId: config.channelId || settings.channelId,
         channelModelKey: config.channelModelKey,
         provider: config.provider,
         scale: config.mode === "transparent" ? 4 : settings.scale,
-        ...config,
     };
 }
 export function getUpscaleOutputPosition(processor: CanvasNodeData, index: number, nodes: CanvasNodeData[] = [], bounds = { width: 320, height: 320 }) {
