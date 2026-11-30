@@ -108,6 +108,11 @@ func (s *AssistantScope) Allows(op *operations.Op, params json.RawMessage) error
 			return nil
 		}
 		return denied("只能读取当前画布或已在界面里引用的画布")
+	case "canvas.ui.control":
+		if args.CanvasID == s.CanvasID {
+			return nil
+		}
+		return denied("只能控制当前画布界面")
 	case "canvas.generation.propose":
 		// 写只允许落在当前画布：跨画布写即便带上合法 canvasId 也必须拒绝。
 		if args.CanvasID == s.CanvasID {

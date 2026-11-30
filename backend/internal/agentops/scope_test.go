@@ -26,6 +26,8 @@ func TestAssistantScopeAllowsOnlyVerifiedResources(t *testing.T) {
 		{"当前画布可读", "canvas.get", `{"canvasId":"canvas-a"}`, false},
 		{"显式引用的画布可读", "canvas.get", `{"canvasId":"canvas-b"}`, false},
 		{"未引用的画布不可读", "canvas.get", `{"canvasId":"canvas-c"}`, true},
+		{"当前画布界面可控制", "canvas.ui.control", `{"canvasId":"canvas-a","action":"fit_view"}`, false},
+		{"额外画布界面不可控制", "canvas.ui.control", `{"canvasId":"canvas-b","action":"fit_view"}`, true},
 		{"当前画布可写", "canvas.nodes.create", `{"canvasId":"canvas-a"}`, false},
 		{"额外画布不可写", "canvas.nodes.create", `{"canvasId":"canvas-b"}`, true},
 		{"当前分镜可追加", "canvas.script.rows.append", `{"canvasId":"canvas-a"}`, false},
