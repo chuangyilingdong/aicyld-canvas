@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runtimeModules } from '../scripts/package-agent-host.mjs';
+import { copyAgentHostSourceFiles, runtimeModules } from '../scripts/package-agent-host.mjs';
 
 const agentDir = path.dirname(fileURLToPath(import.meta.url));
 const packaged = new Set(['server.mjs', ...runtimeModules, 'package.json', 'bun.lock']);
@@ -21,6 +22,16 @@ function resolveLocal(file, specifier) {
   return path.relative(agentDir, target).replaceAll('\\', '/');
 }
 
+test('agent-host release staging creates nested runtime directories', () => {
+  const destination = mkdtempSync(path.join(tmpdir(), 'beeftv-package-test-'));
+  try {
+    copyAgentHostSourceFiles(agentDir, destination);
+    expect(existsSync(path.join(destination, 'server.mjs'))).toBe(true);
+    expect(existsSync(path.join(destination, 'extensions/pi-creative-media/compaction.mjs'))).toBe(true);
+  } finally {
+    rmSync(destination, { recursive: true, force: true });
+  }
+});
 test('agent-host release package includes the full server import closure', () => {
   const seen = new Set();
   const visit = (file) => {

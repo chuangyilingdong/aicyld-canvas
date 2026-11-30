@@ -41,6 +41,13 @@ export function verifyRuntime(runtime, target) {
   return node;
 }
 
+export function copyAgentHostSourceFiles(source, destination) {
+  for (const name of sourceFiles) {
+    const target = path.join(destination, name);
+    mkdirSync(path.dirname(target), { recursive: true });
+    cpSync(path.join(source, name), target, { recursive: true });
+  }
+}
 export function packageAgentHost({ runtime, target, destination, source = path.join(root, 'agent-host') }) {
   const node = verifyRuntime(runtime, target);
   if (!destination) throw new Error('agent-host destination is required');
@@ -49,7 +56,7 @@ export function packageAgentHost({ runtime, target, destination, source = path.j
   }
   const stage = mkdtempSync(path.join(tmpdir(), 'beeftv agent host '));
   try {
-    for (const name of sourceFiles) cpSync(path.join(source, name), path.join(stage, name));
+    copyAgentHostSourceFiles(source, stage);
     // Install from the committed lock into a clean tree, never from developer node_modules.
     run(process.execPath, ['install', '--production', '--frozen-lockfile', '--backend', 'copyfile', '--os', targets[target][0], '--cpu', targets[target][1]], stage);
     const nodeRelative = target.startsWith('windows/') ? 'runtime/node.exe' : 'runtime/bin/node';
