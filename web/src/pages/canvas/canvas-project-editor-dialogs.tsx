@@ -25,7 +25,7 @@ import { CanvasScriptEditor } from "@/components/canvas/canvas-script-node";
 import { CanvasStylePickerModal } from "@/components/canvas/canvas-style-picker-modal";
 import { CanvasSubtitleDialog } from "@/components/canvas/canvas-subtitle-dialog";
 import { CanvasTextEditorModal } from "@/components/canvas/canvas-text-editor-modal";
-import { CanvasTimelineDialog } from "@/components/canvas/canvas-timeline-dialog";
+import { CanvasTimelineDialog, type ExternalTimelineSeekRequest } from "@/components/canvas/canvas-timeline-dialog";
 import { CanvasVersionCompareModal } from "@/components/canvas/canvas-version-compare-modal";
 import { CanvasVideoFrameDialog } from "@/components/canvas/canvas-video-frame-dialog";
 import { CanvasVideoSubtitleEraseDialog } from "@/components/canvas/video-subtitle-erase-dialog";
@@ -73,6 +73,8 @@ export type CanvasProjectEditorDialogsProps = {
     };
     timeline: {
         project: TimelineProject | null;
+        seekRequest?: ExternalTimelineSeekRequest | null;
+        onConsumeSeekRequest?: (seq: number) => void;
         onSave: (next: TimelineProject) => void | Promise<void>;
         onUpdate: (next: TimelineProject) => void;
         onOpenAssetLibrary: () => void;
@@ -193,6 +195,8 @@ export function CanvasProjectEditorDialogs({
                     open={Boolean(timelineNode)}
                     nodes={nodes}
                     timeline={timeline.project}
+                    seekRequest={timeline.seekRequest}
+                    onConsumeSeekRequest={timeline.onConsumeSeekRequest}
                     onClose={() => dialogs.setTimelineNodeId(null)}
                     onOpenSubtitleDialog={nodeId => { dialogs.setTimelineNodeId(null); dialogs.setSubtitleNodeId(nodeId); }}
                     onSave={timeline.onSave}

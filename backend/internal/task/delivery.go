@@ -271,8 +271,30 @@ func OutputSettled(output CanonicalOutput) bool {
 	return strings.TrimSpace(output.MaterializedAssetID) != "" || terminalMaterializeError(output.MaterializationErrorCode)
 }
 
+// ExpectsMediaOutput identifies task types whose successful result must contain
+// at least one durable media output. This is based on task type, never model name.
+func ExpectsMediaOutput(taskType string) bool {
+	taskType = strings.TrimSpace(taskType)
+	switch {
+	case strings.HasPrefix(taskType, "canvas_image"),
+		strings.HasPrefix(taskType, "canvas_video"),
+		strings.HasPrefix(taskType, "canvas_audio"),
+		strings.HasPrefix(taskType, "video_"):
+		return true
+	}
+	switch taskType {
+	case "upscale", model.TaskTypeTimelineRender, model.TaskTypeDepthCapture, model.TaskTypeCanvasMediaTransform:
+		return true
+	default:
+		return false
+	}
+}
+
 func DeliveryComplete(resultJSON string, stored []CanonicalOutput, taskType string) bool {
-	expected := CanonicalOutputs(resultJSON, taskType)
+	expected, unusable := InspectResultJSON(resultJSON, taskType)
+	if unusable != "" {
+		return recordedUnsupportedResult(stored)
+	}
 	if len(expected) == 0 {
 		return true
 	}
@@ -296,6 +318,15 @@ func terminalMaterializeError(code string) bool {
 	default:
 		return false
 	}
+}
+
+func recordedUnsupportedResult(stored []CanonicalOutput) bool {
+	for _, output := range stored {
+		if output.MaterializationErrorCode == MaterializeErrorUnsupportedShape {
+			return true
+		}
+	}
+	return false
 }
 
 func PersistableArtifactURL(ref string) bool {
@@ -336,6 +367,9 @@ func InspectResultJSON(resultJSON string, taskType string) (outputs []CanonicalO
 		if _, ok := payload[key]; ok {
 			return nil, "unusable_" + key
 		}
+	}
+	if ExpectsMediaOutput(taskType) {
+		return nil, "missing_media_outputs"
 	}
 	return nil, ""
 }

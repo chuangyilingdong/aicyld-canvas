@@ -30,11 +30,19 @@ const TRACK_ROW_HEIGHT = 52;
 const SNAP_THRESHOLD_PX = 8;
 const BASE_PX_PER_SECOND = 96;
 
+export type ExternalTimelineSeekRequest = {
+    seq: number;
+    timeMs: number;
+    play?: boolean;
+};
+
 type CanvasTimelineDialogProps = {
     node: CanvasNodeData;
     open: boolean;
     nodes: CanvasNodeData[];
     timeline: TimelineProject | null;
+    seekRequest?: ExternalTimelineSeekRequest | null;
+    onConsumeSeekRequest?: (seq: number) => void;
     onClose: () => void;
     onOpenSubtitleDialog?: (nodeId: string) => void;
     onSave: (timeline: TimelineProject) => void | Promise<void>;
@@ -77,6 +85,8 @@ export function CanvasTimelineDialog({
     open,
     nodes,
     timeline,
+    seekRequest,
+    onConsumeSeekRequest,
     onClose,
     onOpenSubtitleDialog,
     onSave,
@@ -136,6 +146,14 @@ export function CanvasTimelineDialog({
         const triggerClip = next.clips.find((clip) => clip.nodeId === node.id);
         if (triggerClip) setPlayheadMs(triggerClip.startMs);
     }, [open, node.id, nodes, timeline]);
+
+    useEffect(() => {
+        if (!open || !seekRequest) return;
+        const durationMs = Math.max(1_000, draft.durationMs);
+        setPlayheadMs(Math.max(0, Math.min(seekRequest.timeMs, durationMs)));
+        if (seekRequest.play !== undefined) setPreviewPlaying(seekRequest.play);
+        onConsumeSeekRequest?.(seekRequest.seq);
+    }, [draft.durationMs, onConsumeSeekRequest, open, seekRequest]);
 
     const pxPerMs = (BASE_PX_PER_SECOND / 1_000) * zoomLevel;
     const durationMs = Math.max(1_000, draft.durationMs);

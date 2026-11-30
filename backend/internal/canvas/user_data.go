@@ -268,6 +268,17 @@ func (s *Service) UserCanvasProject(userID string, id string) (json.RawMessage, 
 	return canvasProjectPayload(*project)
 }
 
+// UserCanvasProjectRevision returns only the persisted revision used by the
+// canvas SSE stream. It avoids parsing the full document for every reconnect
+// and revision check.
+func (s *Service) UserCanvasProjectRevision(userID string, id string) (int64, error) {
+	project, err := s.repo.CanvasProjectForUser(userID, id)
+	if err != nil {
+		return 0, err
+	}
+	return project.Revision, nil
+}
+
 func (s *Service) UpsertUserCanvasProject(userID string, raw json.RawMessage) (UserDataSummary, error) {
 	return s.upsertUserCanvasProjectWithHistory(userID, raw, "automatic")
 }

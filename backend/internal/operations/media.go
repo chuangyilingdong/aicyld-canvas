@@ -122,8 +122,10 @@ func registerMediaOps(r *Registry) {
 	for _, id := range []string{"media.overview", "media.inspect", "media.check"} {
 		operation := id
 		required := `["canvasId"]`
+		versionProp := ""
 		if operation != "media.overview" {
 			required = `["canvasId","expectedVersion"]`
+			versionProp = `,"expectedVersion":{"type":"string","minLength":1}`
 		}
 		properties := ""
 		if operation == "media.overview" {
@@ -132,7 +134,7 @@ func registerMediaOps(r *Registry) {
 			properties = `,"imageCrop":` + mediaImageCropSchema
 		}
 		r.Register(Op{AssistantCanvas: true, ID: operation, Summary: summaries[operation], ReadOnly: true, Scope: ScopeCanvas,
-			Params:  json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeId":{"type":"string"},"assetId":{"type":"string"},"resourceId":{"type":"string"},"expectedVersion":{"type":"string","minLength":1},"startMs":{"type":"integer"},"endMs":{"type":"integer"},"mode":{"type":"string","description":"frames静态截图（不能判断连续运动或声音）；video连续；audio声音","enum":["frames","video","audio"]}%s},"required":%s}`, properties, required)),
+			Params:  json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeId":{"type":"string"},"assetId":{"type":"string"},"resourceId":{"type":"string"}%s,"startMs":{"type":"integer"},"endMs":{"type":"integer"},"mode":{"type":"string","description":"frames静态截图（不能判断连续运动或声音）；video连续；audio声音","enum":["frames","video","audio"]}%s},"required":%s}`, versionProp, properties, required)),
 			Handler: func(ctx *Context, raw json.RawMessage) (any, error) { return runMedia(ctx, operation, raw) }})
 	}
 }
@@ -233,7 +235,7 @@ func ReferencedMediaResourceIDs(raw json.RawMessage) ([]string, error) {
 	return result, nil
 }
 
-const maxMediaSourceBytes int64 = 256 << 20
+const maxMediaSourceBytes int64 = 1 << 30
 const maxMediaPartBytes int64 = 8 << 20
 
 type contextReader struct {
@@ -280,7 +282,7 @@ func runMedia(opCtx *Context, operation string, raw json.RawMessage) (any, error
 		return nil, mapDomainError(err)
 	}
 	if resource == nil || resource.Size > maxMediaSourceBytes {
-		return nil, PreconditionFailed("media_too_large", "当前媒体检查支持 256 MiB 以内的素材", nil)
+		return nil, PreconditionFailed("media_too_large", "当前媒体检查支持 1 GiB 以内的素材", nil)
 	}
 	isImage := strings.HasPrefix(resource.MimeType, "image/") || strings.EqualFold(resource.Kind, "image")
 	genericMime := resource.MimeType == "" || resource.MimeType == "application/octet-stream"
@@ -327,7 +329,7 @@ func runMedia(opCtx *Context, operation string, raw json.RawMessage) (any, error
 		return nil, PreconditionFailed("media_read_failed", "媒体读取失败", nil)
 	}
 	if n > maxMediaSourceBytes {
-		return nil, PreconditionFailed("media_too_large", "当前媒体检查支持 256 MiB 以内的素材", nil)
+		return nil, PreconditionFailed("media_too_large", "当前媒体检查支持 1 GiB 以内的素材", nil)
 	}
 	// Uploaded playlists may point at unrelated local files or network URLs.
 	// Accept self-contained binary containers only before invoking any decoder.

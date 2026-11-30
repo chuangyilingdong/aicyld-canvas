@@ -37,7 +37,7 @@ func TestRecoveryScanIndexesCoverSchedulers(t *testing.T) {
 			t.Fatalf("missing %s on %s", name, table)
 		}
 	}
-	if CurrentSchemaVersion != 51 {
-		t.Fatalf("schema version = %d, want 51", CurrentSchemaVersion)
+	if CurrentSchemaVersion != 52 {
+		t.Fatalf("schema version = %d, want 52", CurrentSchemaVersion)
 	}
 }

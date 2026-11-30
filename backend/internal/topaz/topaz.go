@@ -15,6 +15,7 @@ type Request struct {
 	Mode                string  `json:"mode"`
 	Model               string  `json:"model"`
 	Scale               float64 `json:"scale"`
+	TargetShortEdge     int     `json:"targetShortEdge,omitempty"`
 	EnhancementModel    string  `json:"enhancementModel,omitempty"`
 	OutputFormat        string  `json:"outputFormat,omitempty"`
 	EnhancementStrength string  `json:"enhancementStrength,omitempty"`

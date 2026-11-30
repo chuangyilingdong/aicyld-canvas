@@ -20,7 +20,7 @@ func TestTypedNilAuthorizerDoesNotFilterOwnerCatalog(t *testing.T) {
 	RegisterDefaultOps(registry)
 
 	listed := registry.List(Caller{Kind: CallerManual, Scope: scope})
-	if len(listed) != 44 {
+	if len(listed) != 50 {
 		t.Fatalf("带类型的空范围不应收窄 owner 目录，得到 %d: %v", len(listed), descriptorIDs(listed))
 	}
 	if !containsOp(listed, "conversation.message.attach") {
@@ -39,7 +39,7 @@ func TestTypedNilAuthorizerDoesNotFilterOwnerCatalog(t *testing.T) {
 	}
 
 	external := registry.List(ExternalCaller(false))
-	if len(external) != 44 {
+	if len(external) != 50 {
 		t.Fatalf("外部调用方应看到完整目录 %d: %v", len(external), descriptorIDs(external))
 	}
 	for _, descriptor := range external {
@@ -50,11 +50,14 @@ func TestTypedNilAuthorizerDoesNotFilterOwnerCatalog(t *testing.T) {
 			t.Fatal("付费提议必须是只读操作")
 		}
 	}
-	for _, id := range []string{"task.wait", "canvas.nodes.get", "canvas.nodes.configure", "agent.guide"} {
+	for _, id := range []string{"canvas.nodes.get", "canvas.nodes.configure", "agent.guide"} {
 		op := registry.ops[id]
 		if op == nil || !op.ExternalOnly || op.AssistantVisible("full-access") || op.AssistantVisible("canvas") {
 			t.Fatalf("external-only policy mismatch for %s: %#v", id, op)
 		}
+	}
+	if op := registry.ops["task.wait"]; op == nil || !op.AssistantVisible("canvas") || op.ExternalOnly {
+		t.Fatalf("task.wait must support the assistant ToolPark runtime: %#v", op)
 	}
 }
 

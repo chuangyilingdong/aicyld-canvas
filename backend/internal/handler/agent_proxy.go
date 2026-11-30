@@ -69,7 +69,7 @@ func newTurnID() string {
 // 页面只发业务消息，宿主凭据由后端注入；宿主不可用时返回明确状态而不是空回复。
 func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops.ClientRegistry, ui *uiSessionStore, host *assistantruntime.Host) {
 	client := assistantChatClient(assistantChatHeaderTimeout)
-	registerAssistantRuntimeRoutes(r, svc)
+	registerAssistantRuntimeRoutes(r, svc, host)
 
 	guard := func(c *gin.Context, requireWrite bool) bool {
 		// 与 /agent-ops 完全相同的来源校验：Host/RemoteAddr/Origin 都必须是本机且同源。

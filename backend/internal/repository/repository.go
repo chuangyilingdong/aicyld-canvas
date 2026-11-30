@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"infinite-canvas/backend/internal/model"
@@ -43,8 +44,21 @@ var ErrCanvasRevisionConflict = errors.New("canvas revision changed")
 var ErrAssetExpectedStatusMismatch = errors.New("asset expected status mismatch")
 
 type Repository struct {
-	db            *gorm.DB
-	singleProcess bool
+	db             *gorm.DB
+	singleProcess  bool
+	canvasChanged  *canvasChangedNotifier
+	txCanvasEvents *[]canvasChangeEvent
+}
+
+type canvasChangedNotifier struct {
+	mu sync.RWMutex
+	fn func(userID, canvasID string, revision int64)
+}
+
+type canvasChangeEvent struct {
+	userID   string
+	canvasID string
+	revision int64
 }
 
 func (r *Repository) SetSingleProcess(enabled bool) {
@@ -68,7 +82,7 @@ func (r *Repository) DB() *gorm.DB {
 // WithTx 返回绑定到同一事务的仓储，使领域写入与操作记录一起提交。
 // 这是操作层幂等能成立的前提：不做内存去重，也不用第二个数据库假装满足。
 func (r *Repository) WithTx(tx *gorm.DB) *Repository {
-	return &Repository{db: tx, singleProcess: r.SingleProcess()}
+	return &Repository{db: tx, singleProcess: r.SingleProcess(), canvasChanged: r.canvasChanged, txCanvasEvents: r.txCanvasEvents}
 }
 
 // HoldsTransaction reports that this repository is already bound to a GORM
@@ -82,6 +96,38 @@ func (r *Repository) HoldsTransaction() bool {
 	return ok
 }
 
+func (r *Repository) SetOnCanvasChanged(fn func(userID, canvasID string, revision int64)) {
+	if r == nil || r.canvasChanged == nil {
+		return
+	}
+	r.canvasChanged.mu.Lock()
+	r.canvasChanged.fn = fn
+	r.canvasChanged.mu.Unlock()
+}
+
+func (r *Repository) notifyCanvasChanged(userID, canvasID string, revision int64) {
+	if r == nil || r.canvasChanged == nil || revision <= 0 {
+		return
+	}
+	if r.txCanvasEvents != nil {
+		*r.txCanvasEvents = append(*r.txCanvasEvents, canvasChangeEvent{userID: userID, canvasID: canvasID, revision: revision})
+		return
+	}
+	r.dispatchCanvasChanged(userID, canvasID, revision)
+}
+
+func (r *Repository) dispatchCanvasChanged(userID, canvasID string, revision int64) {
+	if r == nil || r.canvasChanged == nil || revision <= 0 {
+		return
+	}
+	r.canvasChanged.mu.RLock()
+	fn := r.canvasChanged.fn
+	r.canvasChanged.mu.RUnlock()
+	if fn != nil {
+		fn(userID, canvasID, revision)
+	}
+}
+
 type UserStorageUsage struct {
 	AssetCount   int64 `json:"assetCount"`
 	AssetBytes   int64 `json:"assetBytes"`
@@ -93,20 +139,33 @@ type UserStorageUsage struct {
 }
 
 func New(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+	return &Repository{db: db, canvasChanged: &canvasChangedNotifier{}}
 }
 
 func (r *Repository) WithContext(ctx context.Context) *Repository {
-	return &Repository{db: r.db.WithContext(ctx), singleProcess: r.SingleProcess()}
+	return &Repository{db: r.db.WithContext(ctx), singleProcess: r.SingleProcess(), canvasChanged: r.canvasChanged, txCanvasEvents: r.txCanvasEvents}
 }
 
 func (r *Repository) Transaction(fn func(*Repository) error) error {
 	if r == nil || r.db == nil {
 		return errors.New("repository is not initialized")
 	}
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		return fn(r.WithTx(tx))
+	outermost := r.txCanvasEvents == nil
+	buffered := []canvasChangeEvent{}
+	txRepo := r.WithTx(r.db)
+	if outermost {
+		txRepo.txCanvasEvents = &buffered
+	}
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		txRepo.db = tx
+		return fn(txRepo)
 	})
+	if err == nil && outermost {
+		for _, event := range buffered {
+			r.dispatchCanvasChanged(event.userID, event.canvasID, event.revision)
+		}
+	}
+	return err
 }
 
 func (r *Repository) Dialect() string {
@@ -1124,6 +1183,9 @@ func (r *Repository) UpsertCanvasProject(project *model.CanvasProject) error {
 			return ErrCanvasRevisionConflict
 		}
 		project.Revision = 1
+		if !r.HoldsTransaction() || r.txCanvasEvents != nil {
+			r.notifyCanvasChanged(project.UserID, project.ID, project.Revision)
+		}
 		return nil
 	}
 	// The revision predicate and increment must be in the same SQL statement.
@@ -1138,6 +1200,9 @@ func (r *Repository) UpsertCanvasProject(project *model.CanvasProject) error {
 		return ErrCanvasRevisionConflict
 	}
 	project.Revision = expected + 1
+	if !r.HoldsTransaction() || r.txCanvasEvents != nil {
+		r.notifyCanvasChanged(project.UserID, project.ID, project.Revision)
+	}
 	return nil
 }
 

@@ -28,15 +28,24 @@ type SubtitleEraseCapabilities struct {
 }
 
 type SubtitleEraseInput struct {
-	Model           string
-	SourceURL       string
-	EraseMethod     string
-	SubtitleModel   string
-	Region          *SubtitleEraseRegion
-	Width           int
-	Height          int
-	DurationSeconds float64
-	EstimateOnly    bool
+	Model            string
+	SourceURL        string
+	EraseType        string
+	EraseMethod      string
+	SubtitleModel    string
+	WatermarkModel   string
+	PrivacyModel     string
+	PrivacyTargets   []string
+	Region           *SubtitleEraseRegion
+	OCRExtract       bool
+	SubtitleLang     string
+	SubtitleFormat   string
+	Translate        bool
+	TranslateDstLang string
+	Width            int
+	Height           int
+	DurationSeconds  float64
+	EstimateOnly     bool
 }
 
 type SubtitleEraseEstimate struct {
@@ -78,11 +87,38 @@ func SubtitleEraseBody(input SubtitleEraseInput) map[string]any {
 	if input.Model != "" {
 		body["model"] = input.Model
 	}
+	if input.EraseType != "" {
+		body["erase_type"] = input.EraseType
+	}
+	if input.WatermarkModel != "" {
+		body["watermark_model"] = input.WatermarkModel
+	}
+	if input.PrivacyModel != "" {
+		body["privacy_model"] = input.PrivacyModel
+	}
+	if len(input.PrivacyTargets) > 0 {
+		body["privacy_targets"] = input.PrivacyTargets
+	}
 	if input.SourceURL != "" {
 		body["video_url"] = input.SourceURL
 	}
 	if input.Region != nil {
 		body["region"] = input.Region
+	}
+	if input.OCRExtract {
+		body["ocr_extract"] = true
+	}
+	if input.SubtitleLang != "" {
+		body["subtitle_lang"] = input.SubtitleLang
+	}
+	if input.SubtitleFormat != "" {
+		body["subtitle_format"] = input.SubtitleFormat
+	}
+	if input.Translate {
+		body["translate"] = true
+	}
+	if input.TranslateDstLang != "" {
+		body["translate_dst_lang"] = input.TranslateDstLang
 	}
 	if input.EstimateOnly {
 		if input.Width > 0 && input.Height > 0 {

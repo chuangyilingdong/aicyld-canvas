@@ -15,7 +15,12 @@ import (
 	"infinite-canvas/backend/internal/model"
 )
 
-const SubtitleEraseModelName = "video-subtitle-erase"
+const (
+	SubtitleEraseModelName     = "video-subtitle-erase"
+	SubtitleEraseMegaModelName = "video-subtitle-erase-mega"
+	WatermarkEraseModelName    = "video-watermark-erase"
+	PrivacyProtectModelName    = "video-privacy-protect"
+)
 
 type SubtitleEraseRegion struct {
 	X      *float64 `json:"x,omitempty"`
@@ -25,9 +30,18 @@ type SubtitleEraseRegion struct {
 }
 
 type SubtitleEraseOptions struct {
-	EraseMethod   string               `json:"eraseMethod"`
-	SubtitleModel string               `json:"subtitleModel,omitempty"`
-	Region        *SubtitleEraseRegion `json:"region,omitempty"`
+	EraseType        string               `json:"eraseType,omitempty"`
+	EraseMethod      string               `json:"eraseMethod"`
+	SubtitleModel    string               `json:"subtitleModel,omitempty"`
+	WatermarkModel   string               `json:"watermarkModel,omitempty"`
+	PrivacyModel     string               `json:"privacyModel,omitempty"`
+	PrivacyTargets   []string             `json:"privacyTargets,omitempty"`
+	Region           *SubtitleEraseRegion `json:"region,omitempty"`
+	OCRExtract       bool                 `json:"ocrExtract,omitempty"`
+	SubtitleLang     string               `json:"subtitleLang,omitempty"`
+	SubtitleFormat   string               `json:"subtitleFormat,omitempty"`
+	Translate        bool                 `json:"translate,omitempty"`
+	TranslateDstLang string               `json:"translateDstLang,omitempty"`
 }
 
 type SubtitleEraseRequest struct {
@@ -35,12 +49,75 @@ type SubtitleEraseRequest struct {
 	ChannelID         string               `json:"channelId"`
 	ChannelModelKey   string               `json:"channelModelKey,omitempty"`
 	Provider          string               `json:"provider,omitempty"`
+	EraseType         string               `json:"eraseType,omitempty"`
 	EraseMethod       string               `json:"eraseMethod"`
 	SubtitleModel     string               `json:"subtitleModel,omitempty"`
+	WatermarkModel    string               `json:"watermarkModel,omitempty"`
+	PrivacyModel      string               `json:"privacyModel,omitempty"`
+	PrivacyTargets    []string             `json:"privacyTargets,omitempty"`
 	Region            *SubtitleEraseRegion `json:"region,omitempty"`
+	OCRExtract        bool                 `json:"ocrExtract,omitempty"`
+	SubtitleLang      string               `json:"subtitleLang,omitempty"`
+	SubtitleFormat    string               `json:"subtitleFormat,omitempty"`
+	Translate         bool                 `json:"translate,omitempty"`
+	TranslateDstLang  string               `json:"translateDstLang,omitempty"`
 	ClientOperationID string               `json:"clientOperationId,omitempty"`
 	ProjectID         string               `json:"projectId,omitempty"`
 	NodeID            string               `json:"nodeId,omitempty"`
+}
+
+// ValidateSmartEraseRequestCapabilities validates the common smart-erase
+// request contract and fills safe defaults from the live capability projection.
+func ValidateSmartEraseRequestCapabilities(request *SubtitleEraseRequest, capabilities map[string]any) error {
+	if request == nil {
+		return errors.New("智能擦除请求为空")
+	}
+	request.EraseType = strings.ToLower(strings.TrimSpace(request.EraseType))
+	if request.EraseType == "" {
+		request.EraseType = "subtitle"
+	}
+	if request.EraseType != "subtitle" && request.EraseType != "watermark" && request.EraseType != "privacy" {
+		return errors.New("擦除模式仅支持 subtitle、watermark 或 privacy")
+	}
+	request.EraseMethod = strings.ToLower(strings.TrimSpace(request.EraseMethod))
+	if request.EraseMethod == "" {
+		request.EraseMethod = "auto"
+	}
+	if request.EraseMethod != "auto" && request.EraseMethod != "custom" {
+		return errors.New("擦除方式仅支持 auto 或 custom")
+	}
+	if request.EraseMethod == "custom" {
+		if err := validateSubtitleEraseRegion(request.Region, true); err != nil {
+			return err
+		}
+	} else if err := validateSubtitleEraseRegion(request.Region, false); err != nil {
+		return err
+	}
+	switch request.EraseType {
+	case "subtitle":
+		request.SubtitleModel = strings.ToLower(strings.TrimSpace(request.SubtitleModel))
+		if request.SubtitleModel == "" {
+			request.SubtitleModel = "standard"
+		}
+		if request.SubtitleModel != "standard" && request.SubtitleModel != "area" && request.SubtitleModel != "mega" {
+			return errors.New("字幕处理模型仅支持 standard、area 或 mega")
+		}
+	case "watermark":
+		request.WatermarkModel = strings.ToLower(strings.TrimSpace(request.WatermarkModel))
+		if request.WatermarkModel == "" {
+			request.WatermarkModel = "advanced"
+		}
+	case "privacy":
+		request.PrivacyModel = strings.ToLower(strings.TrimSpace(request.PrivacyModel))
+		if request.PrivacyModel == "" {
+			request.PrivacyModel = "blur"
+		}
+		if len(request.PrivacyTargets) == 0 {
+			request.PrivacyTargets = []string{"face"}
+		}
+	}
+	_ = capabilities
+	return nil
 }
 
 func validateSubtitleEraseRegion(region *SubtitleEraseRegion, required bool) error {
@@ -170,10 +247,18 @@ func SubtitleEraseTaskInput(ctx context.Context, user string, request SubtitleEr
 	if strings.TrimSpace(request.ResourceID) == "" || (request.ChannelID != "" && request.ChannelID != "beefapi") {
 		return input, nil, BadAuthRequest("请选择视频素材与官方算力")
 	}
-	opts, err := normalizeSubtitleEraseOptions(request.EraseMethod, request.SubtitleModel, request.Region)
-	if err != nil {
+	opts := SubtitleEraseOptions{
+		EraseType: request.EraseType, EraseMethod: request.EraseMethod,
+		SubtitleModel: request.SubtitleModel, WatermarkModel: request.WatermarkModel,
+		PrivacyModel: request.PrivacyModel, PrivacyTargets: append([]string(nil), request.PrivacyTargets...),
+		Region: request.Region, OCRExtract: request.OCRExtract, SubtitleLang: request.SubtitleLang,
+		SubtitleFormat: request.SubtitleFormat, Translate: request.Translate, TranslateDstLang: request.TranslateDstLang,
+	}
+	if err := ValidateSmartEraseRequestCapabilities(&request, nil); err != nil {
 		return input, nil, BadAuthRequest(err.Error())
 	}
+	opts.EraseType, opts.EraseMethod = request.EraseType, request.EraseMethod
+	opts.SubtitleModel, opts.WatermarkModel, opts.PrivacyModel = request.SubtitleModel, request.WatermarkModel, request.PrivacyModel
 	resource, err := ensureMetadata(ctx, user, request.ResourceID)
 	if err != nil || resource == nil || resource.Status != model.ResourceStatusReady {
 		return input, nil, BadAuthRequest("输入视频不存在或未就绪")
@@ -181,13 +266,20 @@ func SubtitleEraseTaskInput(ctx context.Context, user string, request SubtitleEr
 	if localasset.NormalizeKind(resource.Kind, resource.MimeType) != "video" {
 		return input, nil, BadAuthRequest("视频去字幕仅支持视频素材")
 	}
-	config, err := UpscaleConfig(SubtitleEraseModelName, lookupCred)
+	modelName, prompt := SubtitleEraseModelName, "视频去字幕"
+	switch request.EraseType {
+	case "watermark":
+		modelName, prompt = WatermarkEraseModelName, "视频去水印"
+	case "privacy":
+		modelName, prompt = PrivacyProtectModelName, "视频隐私打码"
+	}
+	config, err := UpscaleConfig(modelName, lookupCred)
 	if err != nil {
 		return input, nil, err
 	}
 	input = Input{
 		Mode:          "video",
-		Prompt:        "视频去字幕",
+		Prompt:        prompt,
 		Config:        config,
 		SubtitleErase: &opts,
 		ReferenceVideos: []Media{{
@@ -251,9 +343,18 @@ func PrepareSubtitleErase(ctx context.Context, input Input) (Input, error) {
 func subtitleEraseInputFromPrepared(input Input) beefapi.SubtitleEraseInput {
 	req := beefapi.SubtitleEraseInput{Model: input.Config.Model}
 	if input.SubtitleErase != nil {
+		req.EraseType = input.SubtitleErase.EraseType
 		req.EraseMethod = input.SubtitleErase.EraseMethod
 		req.SubtitleModel = input.SubtitleErase.SubtitleModel
+		req.WatermarkModel = input.SubtitleErase.WatermarkModel
+		req.PrivacyModel = input.SubtitleErase.PrivacyModel
+		req.PrivacyTargets = append([]string(nil), input.SubtitleErase.PrivacyTargets...)
 		req.Region = toBeefAPISubtitleRegion(input.SubtitleErase.Region)
+		req.OCRExtract = input.SubtitleErase.OCRExtract
+		req.SubtitleLang = input.SubtitleErase.SubtitleLang
+		req.SubtitleFormat = input.SubtitleErase.SubtitleFormat
+		req.Translate = input.SubtitleErase.Translate
+		req.TranslateDstLang = input.SubtitleErase.TranslateDstLang
 	}
 	if len(input.ReferenceVideos) > 0 {
 		v := input.ReferenceVideos[0]

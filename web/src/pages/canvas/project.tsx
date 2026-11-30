@@ -102,6 +102,7 @@ import { useCanvasNodeClick } from "./use-canvas-node-click";
 import { pasteCanvasAtPosition } from "./canvas-project-clipboard";
 import { useCanvasContextMenu } from "./use-canvas-context-menu";
 import { useCanvasProjectDialogs } from "./use-canvas-project-dialogs";
+import { useCanvasUiCommandBridge } from "./use-canvas-ui-command-bridge";
 import { useCanvasResourceHandoff } from "./use-canvas-resource-handoff";
 import { useCanvasPerformanceTelemetry } from "./use-canvas-performance-telemetry";
 import { useCanvasChromeReady } from "@/hooks/use-canvas-chrome-ready";
@@ -392,6 +393,7 @@ function InfiniteCanvasPage() {
         versions.close();
         assistant.setOpen(true);
     }, [assistant, exitFocusMode, versions]);
+    const closeAssistant = useCallback(() => assistant.setOpen(false), [assistant]);
     const [assistantSelectionRequest, setAssistantSelectionRequest] = useState(0);
     const askAssistantWithSelection = useCallback(() => {
         openAssistant();
@@ -709,6 +711,19 @@ function InfiniteCanvasPage() {
         upscaleNodeId,
         clearDeletedNodes: clearDeletedMediaToolNodes,
     } = mediaTools;
+
+    const canvasUiCommandBridge = useCanvasUiCommandBridge(projectId, {
+        readOnly,
+        nodesRef,
+        selectedNodeIdsRef,
+        pageUi,
+        viewportController: { focusCanvasNode, fitCanvasContent, fitCanvasSelection, setZoomScale },
+        dialogs,
+        mediaTools,
+        openAssistant,
+        closeAssistant,
+        workflowsRef,
+    });
 
     const bindUpscaleTask = useCallback((task: GenerationTask, nodeId: string) => bindGenerationTask(nodeId, task), [bindGenerationTask]);
     const { startUpscaleBatch } = useCanvasUpscaleBatch({
@@ -1415,6 +1430,15 @@ function InfiniteCanvasPage() {
                                 onDuplicateProject={projectMenu.duplicateCurrentProject}
                                 versionsOpen={versions.open}
                                 onToggleVersions={toggleVersions}
+                                onOpenTimeline={readOnly ? undefined : () => {
+                                    const video = nodesRef.current.find((node) => node.type === CanvasNodeType.Video);
+                                    if (!video) {
+                                        message.info("当前画布还没有视频节点，请先生成或上传视频");
+                                        return;
+                                    }
+                                    setTimelineNodeId(video.id);
+                                }}
+                                timelineOpen={Boolean(dialogs.timelineNodeId)}
                                 onOpenWorkflows={readOnly ? undefined : () => workflowsRef.current?.toggleLibrary()}
                                 workflowsOpen={workflowLibraryOpen}
                                 assistantOpen={rightPanel === "assistant"}
@@ -1987,6 +2011,8 @@ function InfiniteCanvasPage() {
                             imports={{ onApplyLibTV: applyLibTVImport, onApplyTapNow: applyTapNowImport }}
                             timeline={{
                                 project: currentProject?.timeline || null,
+                                seekRequest: canvasUiCommandBridge.timelineSeekRequest,
+                                onConsumeSeekRequest: canvasUiCommandBridge.consumeTimelineSeekRequest,
                                 onSave: next => persistCanvasTimeline(projectId, next),
                                 onUpdate: next => updateProject(projectId, { timeline: next }),
                                 onOpenAssetLibrary: openTimelineAssetLibrary,

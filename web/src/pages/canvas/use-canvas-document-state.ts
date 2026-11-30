@@ -3,7 +3,6 @@ import { stampCanvasNodeChanges } from "@/lib/canvas/canvas-node-timestamps";
 import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import { refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
 import { notifyExternalCanvasEvent, subscribeCanvasEventsStream } from "@/services/canvas-external-writes";
-import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData } from "@/types/canvas";
 import { persistCanvasNodeFailure } from "@/lib/canvas/canvas-node-failure-state";
 import { useCanvasNodeContent } from "./use-canvas-node-content";
@@ -92,7 +91,7 @@ export function useCanvasDocumentState(projectId: string) {
         });
     }, [nodes]);
     useEffect(() => {
-        if (!projectId || !isLocalWorkspaceMode()) return;
+        if (!projectId) return;
         let disposed = false;
         // Both event and timer refresh the repository. The lifecycle's single
         // revision-aware subscription merges it into the editor document.

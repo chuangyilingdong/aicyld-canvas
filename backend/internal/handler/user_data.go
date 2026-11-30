@@ -19,6 +19,7 @@ import (
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/localapp"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/operations"
 	localplayback "infinite-canvas/backend/internal/playback"
 	"infinite-canvas/backend/internal/prompts"
 
@@ -64,17 +65,24 @@ type userDataWorkflows interface {
 	localapp.AssetPort
 }
 
-func RegisterUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasData *canvas.Service, promptsDomain *prompts.Service, library *asset.Library, resources *asset.Service, playbackRuntime *localplayback.Service, usage userDataUsage, canvasWrites canvasLibraryWrites, workflows userDataWorkflows) {
-	registerUserDataRoutes(r, owners, canvasData, promptsDomain, library, resources, playbackRuntime, usage, canvasWrites, workflows)
+func RegisterUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasData *canvas.Service, promptsDomain *prompts.Service, library *asset.Library, resources *asset.Service, playbackRuntime *localplayback.Service, usage userDataUsage, canvasWrites canvasLibraryWrites, workflows userDataWorkflows, uiBridges ...*operations.CanvasUIBridge) {
+	registerUserDataRoutes(r, owners, canvasData, promptsDomain, library, resources, playbackRuntime, usage, canvasWrites, workflows, firstCanvasUIBridge(uiBridges))
 }
 
 // RegisterDesktopUserDataRoutes keeps hosted object-storage controls out of
 // the native app while retaining local resource and workspace CRUD.
-func RegisterDesktopUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasData *canvas.Service, promptsDomain *prompts.Service, library *asset.Library, resources *asset.Service, playbackRuntime *localplayback.Service, usage userDataUsage, canvasWrites canvasLibraryWrites, workflows userDataWorkflows) {
-	registerUserDataRoutes(r, owners, canvasData, promptsDomain, library, resources, playbackRuntime, usage, canvasWrites, workflows)
+func RegisterDesktopUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasData *canvas.Service, promptsDomain *prompts.Service, library *asset.Library, resources *asset.Service, playbackRuntime *localplayback.Service, usage userDataUsage, canvasWrites canvasLibraryWrites, workflows userDataWorkflows, uiBridges ...*operations.CanvasUIBridge) {
+	registerUserDataRoutes(r, owners, canvasData, promptsDomain, library, resources, playbackRuntime, usage, canvasWrites, workflows, firstCanvasUIBridge(uiBridges))
 }
 
-func registerUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasData *canvas.Service, promptDomain *prompts.Service, library *asset.Library, resources *asset.Service, playback *localplayback.Service, usage userDataUsage, canvasWrites canvasLibraryWrites, workflows userDataWorkflows) {
+func firstCanvasUIBridge(bridges []*operations.CanvasUIBridge) *operations.CanvasUIBridge {
+	if len(bridges) == 0 {
+		return nil
+	}
+	return bridges[0]
+}
+
+func registerUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasData *canvas.Service, promptDomain *prompts.Service, library *asset.Library, resources *asset.Service, playback *localplayback.Service, usage userDataUsage, canvasWrites canvasLibraryWrites, workflows userDataWorkflows, uiBridge *operations.CanvasUIBridge) {
 	registerCanvasLibraryRoutes(r, owners, canvasData, canvasWrites)
 	registerCanvasWorkflowRoutes(r, workflows)
 	r.POST("/assets/batch", func(c *gin.Context) {
@@ -685,55 +693,7 @@ func registerUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasDa
 		}
 		ok(c, gin.H{"project": project})
 	})
-	r.GET("/canvas-projects/:id/events", func(c *gin.Context) {
-		user, err := currentUser(c, owners)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		project, err := canvasData.UserCanvasProject(user.ID, c.Param("id"))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		var initial struct {
-			Revision int64 `json:"revision"`
-		}
-		_ = json.Unmarshal(project, &initial)
-		c.Header("Content-Type", "text/event-stream")
-		c.Header("Cache-Control", "no-cache")
-		c.Header("Connection", "keep-alive")
-		c.Header("X-Accel-Buffering", "no")
-		flusher, ok := c.Writer.(http.Flusher)
-		if !ok {
-			return
-		}
-		_, _ = fmt.Fprintf(c.Writer, "event: ready\ndata: {\"revision\":%d}\n\n", initial.Revision)
-		flusher.Flush()
-		last := initial.Revision
-		ticker := time.NewTicker(250 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-c.Request.Context().Done():
-				return
-			case <-ticker.C:
-				latest, readErr := canvasData.UserCanvasProject(user.ID, c.Param("id"))
-				if readErr != nil {
-					return
-				}
-				var state struct {
-					Revision int64 `json:"revision"`
-				}
-				if json.Unmarshal(latest, &state) != nil || state.Revision <= last {
-					continue
-				}
-				last = state.Revision
-				_, _ = fmt.Fprintf(c.Writer, "event: canvas.updated\ndata: {\"revision\":%d}\n\n", last)
-				flusher.Flush()
-			}
-		}
-	})
+	r.GET("/canvas-projects/:id/events", canvasEventsSSEHandler(owners, canvasData, uiBridge))
 	r.GET("/canvas-projects/:id/history", func(c *gin.Context) {
 		user, err := currentUser(c, owners)
 		if err != nil {

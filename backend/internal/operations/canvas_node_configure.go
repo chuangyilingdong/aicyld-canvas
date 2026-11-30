@@ -2,6 +2,7 @@ package operations
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -264,6 +265,32 @@ func validateDraftValue(name, value string) error {
 	case "size", "quality", "vquality", "audioVoice", "videoEditOperation":
 		if strings.TrimSpace(value) == "" {
 			return invalid()
+		}
+	}
+	return nil
+}
+
+func validateVideoFrameNodeBindings(doc map[string]any, selfNodeID string, patch map[string]any) error {
+	for _, key := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+		rawValue, exists := patch[key]
+		if !exists {
+			continue
+		}
+		refID := strings.TrimSpace(fmt.Sprint(rawValue))
+		patch[key] = refID
+		if refID == "" {
+			continue
+		}
+		if refID == selfNodeID {
+			return InvalidArg("invalid_frame_node", key+" 不能指向视频节点自身")
+		}
+		refNode := findDocNode(doc, refID)
+		if refNode == nil {
+			return NotFound("frame_node_not_found", key+" 指向的参考节点不在当前画布: "+refID)
+		}
+		refType, _ := refNode["type"].(string)
+		if refType != "image" && refType != "drawing" {
+			return InvalidArg("frame_node_kind_mismatch", key+" 只能绑定图片或绘图节点")
 		}
 	}
 	return nil

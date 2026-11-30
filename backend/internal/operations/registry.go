@@ -20,12 +20,31 @@ const (
 
 // Context 是一次操作执行时可用的上下文。Domain 已经绑在当前事务上。
 type Context struct {
-	OperationID string
-	TurnID      string
-	Context     context.Context
-	UserID      string
-	Caller      Caller
-	Domain      Domain
+	OperationID    string
+	TurnID         string
+	Context        context.Context
+	UserID         string
+	Caller         Caller
+	Domain         Domain
+	Store          *Store
+	Tx             *gorm.DB
+	Binder         DomainBinder
+	MediaDeriver   MediaDeriver
+	MediaProcessor MediaProcessor
+	CanvasUIBridge *CanvasUIBridge
+}
+
+func (c *Context) DB() *gorm.DB {
+	if c == nil {
+		return nil
+	}
+	if c.Tx != nil {
+		return c.Tx
+	}
+	if c.Store != nil {
+		return c.Store.db
+	}
+	return nil
 }
 
 // Handler 实现一个操作；返回值必须是可 JSON 序列化的业务结果。
@@ -37,6 +56,7 @@ type ReplayProjection func(ctx *Context, params json.RawMessage, stored any) (an
 // Op 是操作的唯一定义，手工 UI、CLI、MCP 与内置助手都由它派生。
 type Op struct {
 	ID                string
+	Category          string
 	Summary           string
 	ReadOnly          bool
 	Scope             Scope
@@ -45,31 +65,59 @@ type Op struct {
 	ProjectReplay     ReplayProjection
 	AssistantCanvas   bool
 	AssistantProposal bool
+	AssistantOnly     bool
+	FullAccessOnly    bool
+	NoTurnCanvas      bool
 	ExternalOnly      bool
+	SubmitsGeneration bool
 	ReplaySafe        bool
 	ReplayUnsafe      bool // A read can still incur an external model charge.
 }
 
 // Descriptor 是给客户端做能力发现用的稳定描述。
 type Descriptor struct {
-	ID             string          `json:"id"`
-	Summary        string          `json:"summary"`
-	ReadOnly       bool            `json:"readOnly"`
-	Scope          Scope           `json:"scope"`
-	Params         json.RawMessage `json:"params"`
-	AssistantModes []string        `json:"assistantModes"`
-	Replay         string          `json:"replay"`
+	ID                string          `json:"id"`
+	Category          string          `json:"category,omitempty"`
+	Summary           string          `json:"summary"`
+	ReadOnly          bool            `json:"readOnly"`
+	Scope             Scope           `json:"scope"`
+	Params            json.RawMessage `json:"params"`
+	AssistantModes    []string        `json:"assistantModes"`
+	Replay            string          `json:"replay"`
+	SubmitsGeneration bool            `json:"submitsGeneration,omitempty"`
+	NoTurnCanvas      bool            `json:"noTurnCanvas,omitempty"`
 }
 
 // Registry 持有全部操作定义；写操作必须在事务里执行，保证与操作记录同提交。
 type Registry struct {
-	binder DomainBinder
-	store  *Store
-	ops    map[string]*Op
+	binder         DomainBinder
+	store          *Store
+	ops            map[string]*Op
+	mediaDeriver   MediaDeriver
+	mediaProcessor MediaProcessor
+	canvasUIBridge *CanvasUIBridge
 }
 
 func NewRegistry(binder DomainBinder, store *Store) *Registry {
 	return &Registry{binder: binder, store: store, ops: map[string]*Op{}}
+}
+
+func (r *Registry) SetCanvasUIBridge(bridge *CanvasUIBridge) {
+	if r != nil {
+		r.canvasUIBridge = bridge
+	}
+}
+
+func (r *Registry) SetMediaDeriver(deriver MediaDeriver) {
+	if r != nil {
+		r.mediaDeriver = deriver
+	}
+}
+
+func (r *Registry) SetMediaProcessor(processor MediaProcessor) {
+	if r != nil {
+		r.mediaProcessor = processor
+	}
 }
 
 func (r *Registry) Register(op Op) {
@@ -89,6 +137,9 @@ func (r *Registry) List(caller Caller) []Descriptor {
 	}
 	out := make([]Descriptor, 0, len(r.ops))
 	for _, op := range r.ops {
+		if op.AssistantOnly && caller.Kind != CallerAssistant {
+			continue
+		}
 		if caller.ReadOnly && !op.ReadOnly {
 			continue
 		}
@@ -120,12 +171,19 @@ func (op *Op) Descriptor() Descriptor {
 	if (op.ReadOnly || op.ReplaySafe) && !op.ReplayUnsafe {
 		replay = "safe"
 	}
-	return Descriptor{ID: op.ID, Summary: op.Summary, ReadOnly: op.ReadOnly, Scope: op.Scope, Params: op.writeAwareParams(), AssistantModes: op.assistantModes(), Replay: replay}
+	category := strings.TrimSpace(op.Category)
+	if category == "" {
+		category = CategoryForOp(op.ID)
+	}
+	return Descriptor{ID: op.ID, Category: category, Summary: op.Summary, ReadOnly: op.ReadOnly, Scope: op.Scope, Params: op.writeAwareParams(), AssistantModes: op.assistantModes(), Replay: replay, SubmitsGeneration: op.SubmitsGeneration, NoTurnCanvas: op.NoTurnCanvas}
 }
 
 func (op *Op) assistantModes() []string {
 	if op.ExternalOnly {
 		return []string{}
+	}
+	if op.FullAccessOnly {
+		return []string{"full-access"}
 	}
 	modes := []string{}
 	if op.Scope != ScopeConversation {
@@ -324,7 +382,11 @@ func (r *Registry) Execute(req Request) (Result, error) {
 		if trackCanvasWrite {
 			beforeCanvasRaw, _ = domain.UserCanvasProject(req.UserID, target.CanvasID)
 		}
-		execCtx := &Context{Context: runCtx, UserID: req.UserID, Caller: caller, Domain: domain, OperationID: opID, TurnID: req.TurnID}
+		execCtx := &Context{
+			Context: runCtx, UserID: req.UserID, Caller: caller, Domain: domain, OperationID: opID, TurnID: req.TurnID,
+			Store: r.store, Binder: r.binder, MediaDeriver: r.mediaDeriver, MediaProcessor: r.mediaProcessor,
+			CanvasUIBridge: r.canvasUIBridge,
+		}
 		value, runErr := op.Handler(execCtx, params)
 		if runErr != nil {
 			return nil, AsError(runErr)

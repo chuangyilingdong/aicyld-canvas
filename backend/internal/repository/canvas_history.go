@@ -81,6 +81,7 @@ func (r *Repository) ReadyResourceIDs(ids []string) ([]string, error) {
 // Snapshot creation, reference protection and retention commit with the content.
 func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapshot *model.CanvasSnapshot, resourceIDs, restoredResourceIDs []string, cutoff time.Time, limit int, force bool) error {
 	next := *project
+	notify := !r.HoldsTransaction()
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		if err := requireLiveCanvasLibraryFolder(tx, next.UserID, next.LibraryFolderID); err != nil {
 			return err
@@ -136,6 +137,9 @@ func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapsh
 	})
 	if err == nil {
 		*project = next
+		if notify || r.txCanvasEvents != nil {
+			r.notifyCanvasChanged(next.UserID, next.ID, next.Revision)
+		}
 	}
 	return err
 }
@@ -145,6 +149,7 @@ func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapsh
 // leave the application believing that only half of the publication committed.
 func (r *Repository) SaveAssetsAndCanvasWithSnapshot(items []model.Asset, project *model.CanvasProject, snapshot *model.CanvasSnapshot, resourceIDs, restoredResourceIDs []string, cutoff time.Time, limit int, force bool) error {
 	next := *project
+	notify := !r.HoldsTransaction()
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		scoped := New(tx)
 		for index := range items {
@@ -156,6 +161,9 @@ func (r *Repository) SaveAssetsAndCanvasWithSnapshot(items []model.Asset, projec
 	})
 	if err == nil {
 		*project = next
+		if notify || r.txCanvasEvents != nil {
+			r.notifyCanvasChanged(next.UserID, next.ID, next.Revision)
+		}
 	}
 	return err
 }

@@ -78,6 +78,30 @@ MiniMax speech 的 OpenAI 音频兼容目录通过 `audioOptions` 提供官方�
 | `/creation-conversations/*` | `/create` 页面对话的提交事实：按对话 CAS 读写、导入与墓碑删除 |
 | `/ops`, `/ops/:op` | 统一操作层：CLI、MCP 与内置 pi 会话共用同一组操作与校验 |
 | `/ops/clients*`, `/assistant/*` | 外部客户端登记、内置创作助手（同源代理）与宿主生命周期 |
+
+## 画布实时事件与界面控制
+
+`GET /canvas-projects/:id/events` 是画布事件 SSE。连接建立后先返回 `ready` 和当前 revision；事务提交后的画布写入推送 `canvas.updated`，界面控制指令推送瞬态事件 `canvas.ui_command`。服务端每 15 秒发送 keepalive，并保留 5 秒 revision 安全复核，正常更新不依赖轮询整份画布。
+
+浏览器原生 `EventSource` 通过 `streamClient` 查询参数声明窗口身份，流式 `fetch` 客户端使用 `X-Canvas-Stream-Client`。同一 owner 使用同一客户端身份重连时，新流会替换并关闭旧流；不同标签页仍各自接收事件。前端把画布更新和界面指令复用到同一条连接，隐藏标签页不会执行界面指令。
+
+`canvas.ui.control` 是只读操作，只控制当前打开画布的视图：聚焦或选中节点、适配内容、设置缩放、打开或关闭面板、打开时间线及跳转播放头。该操作不会修改画布文档，也不产生计费；没有活动界面连接时返回 `published:false` 和 `activeClients:0`。
+
+## 长程助手运行时与本片预算
+
+内置 Pi 宿主使用 Durable ToolPark 等待真实业务任务。`task.wait` 在服务端观察最多 8 个任务的终态、资源保存和画布绑定；等待期间返回 parked 状态，不重复提交付费任务。宿主登记 `/assistant/runtime/task-waits` 后，任务可结算时会通过 `/signals` 冷唤醒对应 durable task；停止、取消和重启会清理等待订阅。运行时会话同时支持 followUp 交接和主动上下文压缩，压缩后的技能指针仍指向固定版本。
+
+`GET /assistant/mandates/active`、`POST /assistant/mandates` 和 `POST /assistant/mandates/:id/revoke` 管理每画布/每会话的制作预算包。预算单位为积分，与主站积分账本一致；预算包记录已用、预留和剩余积分，并限制可用图片、视频、音频、审片、转写、超分和智能擦除等付费类型。预算预占使用 SQLite 事务和条件更新，重复调用通过稳定 `callId` 幂等，预算耗尽、撤销或过期后付费操作立即停止。
+
+## MCP 能力域与官方技能
+
+内置 Pi 与外部 MCP 共享 7 个能力域：`canvas`、`storyboard`、`generate`、`media`、`timeline`、`library`、`workspace`。默认只直接暴露高频核心工具，其余操作和底层业务接口通过 `tool_search` / `beeftv.discover` / `beeftv.call` 按需发现，避免把所有 schema 一次塞入模型上下文。
+
+`agent.guide` 返回主画布技能及 5 个随一键接入管理的官方技能：`beeftv-canvas`、`beeftv-climax-first`、`beeftv-h3-prompt`、`beeftv-media-review`、`beeftv-timeline-deliver`。插件市场中的 `plugins/beeftv-skills` 保留同一份可编辑原文，嵌入副本和插件文件必须逐字节一致。
+
+画布媒体链路支持本地 FFmpeg 抽帧、音画分离和原生时间线渲染；浏览器 wasm 只作为本地执行器不可用时的兜底。媒体工具单文件输入上限对齐 1 GiB，1–2 GiB 结果通过磁盘流式下载和音轨补回处理，避免把大视频整体读入内存。模型协议插件按包增量升级，保留 AICYLD 自有的 RunningHub、MiniMax、Suno 和文本渠道插件。
+
+视频报价把参考视频和输出视频按合并 Token 结算。短参考视频仍按最低时长保底计量，因此带参考视频的报价不会低于同一请求的无参考报价；生成确认页和账单事实必须展示这一口径，不能把参考视频标成免费。
 | `/health/*`, `/system/version` | 启动、就绪与版本诊断 |
 
 ### v2.0.1 新增合同

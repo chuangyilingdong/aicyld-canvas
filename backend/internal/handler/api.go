@@ -6,6 +6,7 @@ import (
 	"infinite-canvas/backend/internal/agentops"
 	"infinite-canvas/backend/internal/app"
 	"infinite-canvas/backend/internal/eagle"
+	"infinite-canvas/backend/internal/operations"
 
 	"github.com/gin-gonic/gin"
 )
@@ -68,7 +69,15 @@ func registerDesktopCanvasAPI(api *gin.RouterGroup, svc *app.Service, dependenci
 	RegisterPointsRoutes(api, svc)
 	RegisterRunningHubRoutes(api, svc, false)
 	RegisterDesktopSkillRoutes(api, svc, svc.SkillsDomain())
-	RegisterDesktopUserDataRoutes(api, svc, svc.CanvasService(), svc.PromptService(), svc.AssetLibraryService(), svc.ResourceService(), svc.PlaybackService(), svc, svc, svc)
+	canvasUIBridge := operations.NewCanvasUIBridge()
+	if notifier, ok := any(svc).(interface {
+		SetOnCanvasChanged(func(userID, canvasID string, revision int64))
+	}); ok {
+		notifier.SetOnCanvasChanged(func(userID, canvasID string, revision int64) {
+			canvasUIBridge.PublishRevision(userID, canvasID, revision)
+		})
+	}
+	RegisterDesktopUserDataRoutes(api, svc, svc.CanvasService(), svc.PromptService(), svc.AssetLibraryService(), svc.ResourceService(), svc.PlaybackService(), svc, svc, svc, canvasUIBridge)
 	// 登记表在进程内单实例（避免每请求新建导致并发丢记录）。
 	// 凭据落盘属于组合根职责：路由注册不产生文件副作用。
 	clients := agentops.NewClientRegistry(svc.DataDir())
@@ -76,13 +85,21 @@ func registerDesktopCanvasAPI(api *gin.RouterGroup, svc *app.Service, dependenci
 	uiSessions := newUISessionStore()
 	// 统一操作层：CLI、MCP 与内置 pi 共用同一组操作与校验，连同一个运行中的工作区。
 	if db := svc.Database(); db != nil {
-		RegisterAgentOpsRoutes(api, svc, agentops.NewStore(db), clients, uiSessions)
+		opsRegistry := RegisterAgentOpsRoutes(api, svc, agentops.NewStore(db), clients, uiSessions)
+		opsRegistry.SetCanvasUIBridge(canvasUIBridge)
+		if resourceDomain := svc.ResourceService(); resourceDomain != nil {
+			opsRegistry.SetMediaDeriver(resourceDomain)
+		}
+		if processor, ok := any(svc).(operations.MediaProcessor); ok {
+			opsRegistry.SetMediaProcessor(processor)
+		}
 	}
 	RegisterAgentUISessionRoutes(api, svc, uiSessions, dependencies.DesktopTrust)
 	// 外部 Agent 凭据的签发与吊销：只有受信任的桌面界面能进，外部客户端拿不到桌面启动令牌。
 	RegisterAgentClientRoutes(api, svc, clients, dependencies.DesktopTrust)
 	RegisterExternalGuardrailRoutes(api, svc, dependencies.DesktopTrust)
 	RegisterAgentProxyRoutes(api, svc, clients, uiSessions, dependencies.AssistantHost)
+	registerAssistantMandateRoutes(api, svc)
 	// 宿主生命周期：配置当前文本模型与启动命令，显式启停；未配置时返回明确未就绪。
 	RegisterAgentHostLifecycleRoutes(api, svc, dependencies.AssistantHost)
 	RegisterChunkedUploadRoutes(api, svc, false)

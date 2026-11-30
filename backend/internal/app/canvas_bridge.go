@@ -50,6 +50,14 @@ func newCanvasHostWithRepo(service *Service, repo *repository.Repository) canvas
 }
 
 func (s *Service) CanvasService() *canvas.Service { return s.canvasDomain() }
+
+func (s *Service) SetOnCanvasChanged(fn func(userID, canvasID string, revision int64)) {
+	if s == nil || s.repo == nil {
+		return
+	}
+	s.repo.SetOnCanvasChanged(fn)
+}
+
 func (s *Service) canvasDomain() *canvas.Service {
 	if s == nil {
 		return canvas.New(nil, nil)
