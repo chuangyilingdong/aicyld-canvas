@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 
@@ -182,6 +183,21 @@ func runningHubManagedToolBillingFacts(operation string, config generation.Confi
 	}
 }
 
+func managedToolQuoteGeometry(resource *model.Resource, mediaType string, scale float64) (map[string]any, string) {
+	if resource == nil || resource.Width <= 0 || resource.Height <= 0 || scale <= 0 {
+		return nil, ""
+	}
+	width := int(math.Round(float64(resource.Width) * scale))
+	height := int(math.Round(float64(resource.Height) * scale))
+	output := map[string]any{"width": width, "height": height}
+	targetResolution := fmt.Sprintf("%dx%d", width, height)
+	if mediaType == "video" {
+		output["durationMs"] = resource.DurationMs
+		targetResolution = runningHubUpscaleTargetResolution(resource, int(scale))
+	}
+	return output, targetResolution
+}
+
 func managedToolQuoteResponse(quote *billing.BillingQuote, resource *model.Resource, mediaType string, scale float64) map[string]any {
 	if quote == nil {
 		return nil
@@ -194,10 +210,9 @@ func managedToolQuoteResponse(quote *billing.BillingQuote, resource *model.Resou
 		"billingMode": "runninghub_managed_tool", "billingSummary": "预计先扣 " + fmt.Sprintf("%d 积分（¥%.2f）", quote.Points, chargeYuan),
 		"generationSubmitted": false, "cloudProcessing": true,
 	}
-	if mediaType == "image" {
-		result["output"] = map[string]any{
-			"width": int(float64(resource.Width) * scale), "height": int(float64(resource.Height) * scale),
-		}
+	if output, targetResolution := managedToolQuoteGeometry(resource, mediaType, scale); output != nil {
+		result["output"] = output
+		result["targetResolution"] = targetResolution
 	}
 	return result
 }
@@ -392,12 +407,17 @@ func buildManagedToolTaskPayload(input generation.Input, operation, clientOperat
 
 func runningHubToolPointQuote(ctx context.Context, s *Service, userID string, facts billing.ManagedToolFacts, resource *model.Resource, mediaType string, scale float64) (map[string]any, error) {
 	if s.billing == nil || !s.billing.Enabled() {
-		return map[string]any{
+		result := map[string]any{
 			"mediaType":   mediaType,
 			"source":      map[string]any{"width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs},
 			"reservation": 0, "currency": "CNY", "points": 0, "estimatedCostCny": 0,
-			"generationSubmitted": false, "cloudProcessing": true,
-		}, nil
+			"billingMode": "runninghub_managed_tool", "generationSubmitted": false, "cloudProcessing": true,
+		}
+		if output, targetResolution := managedToolQuoteGeometry(resource, mediaType, scale); output != nil {
+			result["output"] = output
+			result["targetResolution"] = targetResolution
+		}
+		return result, nil
 	}
 	quote, err := s.billing.QuoteManagedTool(ctx, userID, facts)
 	if err != nil {

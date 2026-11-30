@@ -54,6 +54,7 @@ import { SvgNodeContent } from "./nodes/svg-node";
 import { ArtCritiqueNodeContent } from "./nodes/ai-art-critique-node";
 import { MediaConversionNodeContent } from "./nodes/media-conversion-node";
 import { UpscaleNodeContent } from "./nodes/upscale-node";
+import { CanvasNodeErrorBoundary } from "./canvas-node-error-boundary";
 import { MEDIA_CONVERSION_NODE_TYPE } from "@/lib/media-conversion/contracts";
 import { CanvasHistoryStackFrame } from "./canvas-node-history-stack";
 
@@ -87,7 +88,11 @@ export type CanvasNodeContentProps = {
 
 export function CanvasNodeContent(props: CanvasNodeContentProps) {
     const operation = useOperationProgress(state => canvasNodeOperation(state.entries, props.projectId, props.node.id, props.node.metadata?.taskId));
-    if (props.node.type === CanvasNodeType.Upscale) return <UpscaleNodeContent node={props.node} theme={props.theme} />;
+    if (props.node.type === CanvasNodeType.Upscale) return (
+        <CanvasNodeErrorBoundary key={props.node.id} nodeId={props.node.id} nodeLabel="超分节点" theme={props.theme}>
+            <UpscaleNodeContent node={props.node} theme={props.theme} />
+        </CanvasNodeErrorBoundary>
+    );
     if (props.node.metadata?.fileUpload) return <CanvasFileUploadContent node={props.node} theme={props.theme} reduceMotion={props.reduceMediaEffects} />;
     if (operation) return <CanvasNodeGenerationProgress node={props.node} theme={props.theme} operation={operation} onOpenTaskDetails={props.onOpenTaskDetails} onCancelTask={props.onCancelTask} />;
     const hasCustomContent = usesCanvasCustomNodeContent(props.node, props.isEditingContent);

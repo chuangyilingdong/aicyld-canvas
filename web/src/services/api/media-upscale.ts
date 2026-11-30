@@ -7,8 +7,9 @@ export type RunningHubToolModel = { id: string; label: string; endpoint: string;
 export type UpscaleParams = { resourceId: string; channelId: string; channelModelKey?: string; provider?: "beefapi" | "runninghub"; mode: UpscaleMode; model: string; scale: number; enhancementModel?: "max" | "high" | "medium" | "low"; outputFormat?: string; enhancementStrength?: "low" | "medium" | "high" };
 export type UpscaleCapability = { mediaType: "image" | "video"; mode: UpscaleMode; models: string[]; modelOptions?: UpscaleModelOption[]; scales: number[]; outputFormats: string[]; fixedScale?: number };
 export type UpscaleCapabilities = { modes: UpscaleCapability[]; cloudProcessing: boolean; maxVideoDurationMs: number; runningHubModels?: RunningHubToolModel[]; runningHubVideoModels?: RunningHubToolModel[] };
-export type UpscaleEstimate = { mediaType: "image" | "video"; source: { width: number; height: number; durationMs?: number }; output: { width: number; height: number; durationMs?: number }; reservation: number; currency: "CNY"; billingMode?: string; generationSubmitted: false; cloudProcessing: boolean };
+export type UpscaleEstimate = { mediaType: "image" | "video"; source?: { width: number; height: number; durationMs?: number }; output?: { width: number; height: number; durationMs?: number }; targetResolution?: string; reservation: number; currency: "CNY"; billingMode?: string; billingSummary?: string; points?: number; estimatedCostCny?: number; generationSubmitted: false; cloudProcessing: boolean };
 export const UPSCALE_CAPABILITIES_TIMEOUT_MS = 8_000;
+export const UPSCALE_CAPABILITIES_CACHE_TTL_MS = 45_000;
 export const UPSCALE_ESTIMATE_TIMEOUT_MS = 120_000;
 export const UPSCALE_CREATE_TIMEOUT_MS = 30_000;
 export const UPSCALE_RECOVER_TIMEOUT_MS = 60_000;
@@ -34,7 +35,56 @@ export function upscaleEstimateOutput(estimate: UpscaleEstimate | undefined) {
     return output && Number.isFinite(output.width) && Number.isFinite(output.height) ? output : undefined;
 }
 
-export const getUpscaleCapabilities = (signal?: AbortSignal) => http.get<UpscaleCapabilities>("/media-upscale/capabilities", { timeout: UPSCALE_CAPABILITIES_TIMEOUT_MS, signal }).then(mergeRunningHubUpscaleCapabilities);
+type UpscaleCapabilitiesCacheEntry = { value: UpscaleCapabilities; expiresAt: number };
+let upscaleCapabilitiesCache: UpscaleCapabilitiesCacheEntry | undefined;
+let upscaleCapabilitiesRequest: Promise<UpscaleCapabilities> | undefined;
+let upscaleCapabilitiesGeneration = 0;
+
+function abortError() {
+    const error = new Error("请求已取消");
+    error.name = "AbortError";
+    return error;
+}
+
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal) {
+    if (!signal) return promise;
+    if (signal.aborted) return Promise.reject(abortError());
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => {
+            signal.removeEventListener("abort", onAbort);
+            reject(abortError());
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        promise.then(
+            value => { signal.removeEventListener("abort", onAbort); resolve(value); },
+            error => { signal.removeEventListener("abort", onAbort); reject(error); },
+        );
+    });
+}
+
+export function clearUpscaleCapabilitiesCache() {
+    upscaleCapabilitiesGeneration += 1;
+    upscaleCapabilitiesCache = undefined;
+    upscaleCapabilitiesRequest = undefined;
+}
+
+export const getUpscaleCapabilities = (signal?: AbortSignal) => {
+    const now = Date.now();
+    if (upscaleCapabilitiesCache && upscaleCapabilitiesCache.expiresAt > now) return untilAborted(Promise.resolve(upscaleCapabilitiesCache.value), signal);
+    if (!upscaleCapabilitiesRequest) {
+        const generation = upscaleCapabilitiesGeneration;
+        upscaleCapabilitiesRequest = http.get<UpscaleCapabilities>("/media-upscale/capabilities", { timeout: UPSCALE_CAPABILITIES_TIMEOUT_MS })
+            .then(mergeRunningHubUpscaleCapabilities)
+            .then(value => {
+                if (generation === upscaleCapabilitiesGeneration) upscaleCapabilitiesCache = { value, expiresAt: Date.now() + UPSCALE_CAPABILITIES_CACHE_TTL_MS };
+                return value;
+            })
+            .finally(() => {
+                if (generation === upscaleCapabilitiesGeneration) upscaleCapabilitiesRequest = undefined;
+            });
+    }
+    return untilAborted(upscaleCapabilitiesRequest, signal);
+};
 
 export function mergeRunningHubUpscaleCapabilities(capabilities: UpscaleCapabilities): UpscaleCapabilities {
     const runningHubModes: UpscaleCapability[] = [];
@@ -93,7 +143,7 @@ export function selectedUpscaleModelOption(
         : (capability?.models || []).map(id => ({ id, label: id }));
     return options.find(option => option.id === selectedId) || options[0];
 }
-export const estimateUpscale = (params: UpscaleParams) => http.post<UpscaleEstimate>("/media-upscale/estimate", params, { timeout: UPSCALE_ESTIMATE_TIMEOUT_MS }).then(quote => {
+export const estimateUpscale = (params: UpscaleParams, signal?: AbortSignal) => http.post<UpscaleEstimate>("/media-upscale/estimate", params, { timeout: UPSCALE_ESTIMATE_TIMEOUT_MS, signal }).then(quote => {
     if (quote.currency !== "CNY" || !Number.isFinite(quote.reservation) || quote.reservation <= 0 || quote.generationSubmitted !== false) throw new Error("超分费用未能确认，请重新获取");
     return quote;
 });

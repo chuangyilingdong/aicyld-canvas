@@ -61,6 +61,12 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
         : "查询原批次";
     const channelId = officialConnected ? "beefapi" : (settings.channelId || "");
     const patch = (change: Partial<typeof settings>) => actions.updateMetadata?.(node.id, { upscale: { ...settings, channelId, ...change } });
+    const savedSettingsKey = JSON.stringify(baseSettings);
+    const normalizedSettingsKey = JSON.stringify({ ...settings, channelId });
+    useEffect(() => {
+        if (!capabilities || !actions.updateMetadata || normalizedSettingsKey === savedSettingsKey) return;
+        actions.updateMetadata(node.id, { upscale: { ...settings, channelId } });
+    }, [actions, capabilities, node.id, normalizedSettingsKey, savedSettingsKey, settings, channelId]);
     useEffect(() => {
         const controller = new AbortController();
         void getUpscaleCapabilities(controller.signal).then(value => {
@@ -96,9 +102,10 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
     const estimateKey = JSON.stringify({ channelId, settings });
     useEffect(() => {
         let active = true;
+        const controller = new AbortController();
         setEstimates({});
         setNotice("");
-        if (!capabilities || !inputs.length) return;
+        if (!capabilities || !inputs.length) return () => controller.abort();
         const timer = window.setTimeout(() => {
             setEstimating(true);
             void Promise.all(inputs.map(async input => {
@@ -123,11 +130,11 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
                     scale,
                     ...(mediaType === "image" ? { outputFormat: settings.image.outputFormat || capability.outputFormats[0], enhancementStrength: settings.image.enhancementStrength } : {}),
                     ...(mediaType === "video" && isRunningHub ? { enhancementModel: settings.video.enhancementModel || "max" } : {}),
-                });
+                }, controller.signal);
                 return [input.id, value] as const;
-            })).then(values => { if (active) setEstimates(Object.fromEntries(values.filter(value => value !== null))); }).catch(cause => { if (active) setNotice(cause instanceof Error ? cause.message : "估价暂不可用，提交前将重新校验"); }).finally(() => { if (active) setEstimating(false); });
+            })).then(values => { if (active && !controller.signal.aborted) setEstimates(Object.fromEntries(values.filter(value => value !== null))); }).catch(cause => { if (active && !controller.signal.aborted) setNotice(cause instanceof Error ? cause.message : "估价暂不可用，提交前将重新校验"); }).finally(() => { if (active) setEstimating(false); });
         }, 350);
-        return () => { active = false; window.clearTimeout(timer); setEstimating(false); };
+        return () => { active = false; controller.abort(); window.clearTimeout(timer); setEstimating(false); };
         // Inputs are identified by their stable media references rather than the graph array identity.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [inputKey, estimateKey, capabilities]);
@@ -216,7 +223,7 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
                 <div>{`预计先扣 ¥${reservation.toFixed(2)}${quotedCount < inputs.length ? "（部分素材）" : ""}`}</div>
                 <div>{activeBillingSummary || "账单核对完成后按实际费用结算，多扣的退回"}</div>
             </> : "提交前获取费用"}</div> : null}
-            {Object.keys(estimates).length ? <details><summary className="cursor-pointer" style={{ color: theme.node.muted }}>超分后的分辨率</summary><div className="mt-2 space-y-1">{inputs.map(input => { const estimate = estimates[input.id]; const output = upscaleEstimateOutput(estimate); return estimate ? <div key={input.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{input.title}</span>{output ? <span className="shrink-0 tabular-nums">{output.width} × {output.height}</span> : null}</div> : null; })}</div></details> : null}
+            {Object.keys(estimates).length ? <details><summary className="cursor-pointer" style={{ color: theme.node.muted }}>超分后的分辨率</summary><div className="mt-2 space-y-1">{inputs.map(input => { const estimate = estimates[input.id]; const output = upscaleEstimateOutput(estimate); const target = output ? `${output.width} × ${output.height}` : estimate?.targetResolution; return estimate ? <div key={input.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{input.title}</span>{target ? <span className="shrink-0 tabular-nums">{target}</span> : null}</div> : null; })}</div></details> : null}
             <div className="space-y-3">
                 {!officialConnected && !capabilities?.runningHubModels?.length && !capabilities?.runningHubVideoModels?.length ? <p role="status" style={{ color: theme.node.muted }}>暂无可用超分模型，请连接官方算力或启用 RunningHub 媒体工具模型。</p> : capabilities && !hasAvailableMode ? <p role="status" style={{ color: theme.node.muted }}>暂无可用超分模型，请刷新模型目录或更换输入素材类型。</p> : null}
             </div>

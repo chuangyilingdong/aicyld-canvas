@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"infinite-canvas/backend/internal/billing"
 	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/platformchannels"
@@ -340,5 +341,24 @@ func TestRunningHubManagedToolBillingFactsUseOwnedResourceAndFrozenRequest(t *te
 		ID: "foreign-task", UserID: "other-user", Operation: runningHubToolSubtitleOperation, InputJSON: string(raw),
 	}); err == nil {
 		t.Fatal("a foreign user's source resource was accepted for managed-tool billing")
+	}
+}
+
+func TestRunningHubManagedToolQuoteIncludesVideoOutputGeometry(t *testing.T) {
+	resource := &model.Resource{Width: 1920, Height: 1080, DurationMs: 15_250}
+	quote := &billing.BillingQuote{
+		Points: 98, EstimatedCostCNY: 4.90,
+		Breakdown: map[string]any{"pointValueYuan": 0.05},
+	}
+	response := managedToolQuoteResponse(quote, resource, "video", 2)
+	output, ok := response["output"].(map[string]any)
+	if !ok || output["width"] != 3840 || output["height"] != 2160 || output["durationMs"] != int64(15_250) {
+		t.Fatalf("video quote output = %#v", response["output"])
+	}
+	if response["targetResolution"] != "4k" {
+		t.Fatalf("target resolution = %#v", response["targetResolution"])
+	}
+	if response["points"] != 98 || response["reservation"] != 4.9 || response["billingMode"] != "runninghub_managed_tool" {
+		t.Fatalf("video quote billing contract = %#v", response)
 	}
 }
