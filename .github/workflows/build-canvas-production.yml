@@ -211,7 +211,12 @@ jobs:
           set -euo pipefail
           export BEEFTV_NODE_RUNTIME="$(dirname "$(dirname "$(command -v node)")")"
           node --version
-          bun scripts/package-agent-host.mjs linux/amd64 out/agent-host
+          if ! bun scripts/package-agent-host.mjs linux/amd64 out/agent-host 2>&1 | tee /tmp/agent-package.log; then
+            while IFS= read -r line; do
+              echo "::error title=Agent Host package report::$line"
+            done < <(tail -n 20 /tmp/agent-package.log)
+            exit 1
+          fi
           tar -czf out/agent-host.tar.gz -C out/agent-host .
           tar -tzf out/agent-host.tar.gz > out/agent-host.list
           grep -Fq './runtime/bin/node' out/agent-host.list
