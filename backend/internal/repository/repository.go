@@ -307,6 +307,17 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 	return &task, nil
 }
 
+func (r *Repository) TasksByBillingHoldIDs(userID string, holdIDs []string) ([]model.Task, error) {
+	if len(holdIDs) == 0 {
+		return []model.Task{}, nil
+	}
+	var tasks []model.Task
+	err := r.db.Select("id", "user_id", "project_id", "type", "status", "operation", "model", "prompt", "billing_hold_id", "created_at").
+		Where("user_id = ? AND billing_hold_id IN ?", userID, holdIDs).
+		Find(&tasks).Error
+	return tasks, err
+}
+
 func (r *Repository) ActiveTaskCountForUser(userID string) (int64, error) {
 	var count int64
 	err := r.db.Model(&model.Task{}).Where("user_id = ? AND status IN ?", userID, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Count(&count).Error
@@ -1167,6 +1178,15 @@ func (r *Repository) CanvasProjectForUser(userID string, id string) (*model.Canv
 	return &project, nil
 }
 
+func (r *Repository) CanvasProjectTitlesByIDs(userID string, ids []string) ([]model.CanvasProject, error) {
+	if len(ids) == 0 {
+		return []model.CanvasProject{}, nil
+	}
+	var projects []model.CanvasProject
+	err := r.db.Select("id", "title").Where("user_id = ? AND id IN ?", userID, ids).Find(&projects).Error
+	return projects, err
+}
+
 func (r *Repository) UpsertCanvasProject(project *model.CanvasProject) error {
 	expected := project.Revision
 	if expected < 0 {
@@ -1237,6 +1257,15 @@ func (r *Repository) DeleteCanvasProject(userID string, id string) error {
 func (r *Repository) Projects(userID string) ([]model.Project, error) {
 	var projects []model.Project
 	err := r.db.Where("user_id = ?", userID).Order("updated_at desc").Find(&projects).Error
+	return projects, err
+}
+
+func (r *Repository) ProjectNamesByIDs(userID string, ids []string) ([]model.Project, error) {
+	if len(ids) == 0 {
+		return []model.Project{}, nil
+	}
+	var projects []model.Project
+	err := r.db.Select("id", "name").Where("user_id = ? AND id IN ?", userID, ids).Find(&projects).Error
 	return projects, err
 }
 

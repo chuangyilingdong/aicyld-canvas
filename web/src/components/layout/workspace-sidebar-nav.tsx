@@ -55,6 +55,7 @@ function buildNav(features: FeatureAvailability): { groups: WorkspaceNavGroup[];
                 { ...toolItem("canvas", "/projects"), title: "项目" },
                 { ...toolItem("assets", "/assets"), title: "资产" },
                 { ...toolItem("skills", "/skills"), title: "技能" },
+                { ...toolItem("wallet", "/points"), title: "积分明细" },
                 ...(showStorageSettings ? [{ id: "settings:storage", title: "存储设置", icon: HardDrive, to: "/settings?section=storage" }] : []),
                 { id: "agents", title: "灵动TV MCP", icon: Plug, to: "/agents" },
                 { id: "settings:assistant", title: "助手设置", icon: Bot, to: "/settings?section=assistant" },

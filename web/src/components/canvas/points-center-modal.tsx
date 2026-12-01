@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useNavigate } from "react-router";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Button } from "antd";
 import { CheckCircle2, ChevronRight, Coins, CreditCard, ExternalLink, LoaderCircle, Plus, RefreshCw, WalletCards, X } from "lucide-react";
@@ -74,6 +75,7 @@ export function PointsCenterModal({
     onBalanceChange?: () => void;
 }) {
     const theme = canvasThemes[useActiveTheme()];
+    const navigate = useNavigate();
     const [tab, setTab] = useState<PointsTab>(initialTab);
     const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>("earn");
     const [wallet, setWallet] = useState<PointsWallet | null>(null);
@@ -211,6 +213,11 @@ export function PointsCenterModal({
         onClose();
     };
 
+    const openDetailsPage = () => {
+        close();
+        navigate("/points");
+    };
+
     return (
         <AppModal
             open={open}
@@ -251,7 +258,7 @@ export function PointsCenterModal({
                 </div>
 
                 <div className="points-center-tabs" role="tablist" aria-label="积分中心导航">
-                    <button type="button" role="tab" aria-selected={tab === "detail"} className={tab === "detail" ? "is-active" : ""} onClick={() => { setTab("detail"); setSelectedOption(null); setPayment(null); }}>
+                    <button type="button" role="tab" aria-selected={tab === "detail"} className={tab === "detail" ? "is-active" : ""} onClick={openDetailsPage}>
                         <WalletCards />积分明细
                     </button>
                     <button type="button" role="tab" aria-selected={tab === "recharge"} className={tab === "recharge" ? "is-active" : ""} onClick={() => { setTab("recharge"); setSelectedOption(null); setPayment(null); }}>
@@ -294,7 +301,7 @@ export function PointsCenterModal({
                         <CheckCircle2 />
                         <h3>充值成功</h3>
                         <p>积分已到账，可以继续在画布中创作。</p>
-                        <Button type="primary" onClick={() => { setPaid(false); setTab("detail"); }}>查看积分明细</Button>
+                        <Button type="primary" onClick={openDetailsPage}>查看积分明细</Button>
                     </div>
                 ) : (
                     <section className="points-center-recharge" aria-label="积分充值">

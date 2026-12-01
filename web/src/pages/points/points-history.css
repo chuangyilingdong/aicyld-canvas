@@ -1,0 +1,198 @@
+.points-history-page {
+    background: var(--user-page-bg);
+}
+.points-history-shell {
+    width: min(1680px, calc(100% - 64px));
+    margin: 0 auto;
+}
+.points-history-page-icon {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border: 1px solid var(--user-border);
+    border-radius: 12px;
+    background: var(--user-surface);
+    color: var(--user-ink);
+}
+.points-history-page-icon svg { width: 18px; height: 18px; }
+.points-history-balance-pill {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--user-border);
+    border-radius: 999px;
+    background: var(--user-surface);
+    padding: 3px 9px;
+    color: var(--user-ink-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.points-history-account {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.35fr) repeat(3, minmax(150px, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+}
+.points-history-balance-card,
+.points-history-summary-card {
+    display: grid;
+    min-height: 108px;
+    align-content: center;
+    gap: 4px;
+    border: 1px solid var(--user-border);
+    border-radius: 18px;
+    background: var(--user-surface);
+    padding: 18px 20px;
+}
+.points-history-balance-card span,
+.points-history-summary-card span { color: var(--user-ink-muted); font-size: 12px; }
+.points-history-balance-card strong { color: var(--user-ink); font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.points-history-balance-card small { color: var(--user-ink-soft); font-size: 12px; }
+.points-history-summary-card strong { font-size: 23px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.points-history-summary-card.is-earn strong { color: #27965a; }
+.points-history-summary-card.is-spend strong { color: #d55353; }
+.points-history-summary-card.is-expire strong { color: var(--user-ink-muted); }
+.points-history-panel {
+    margin-top: 16px;
+    border: 1px solid var(--user-border);
+    border-radius: 18px;
+    background: var(--user-surface);
+    padding: 16px;
+}
+.points-history-filter-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.points-history-filter-tabs {
+    display: inline-flex;
+    gap: 4px;
+    border-radius: 11px;
+    background: var(--user-surface-muted);
+    padding: 4px;
+}
+.points-history-filter-tabs button {
+    min-width: 76px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--user-ink-muted);
+    font-size: 13px;
+    font-weight: 560;
+    cursor: pointer;
+}
+.points-history-filter-tabs button.is-active {
+    background: var(--user-surface);
+    color: var(--user-ink);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--user-ink) 9%, transparent);
+}
+.points-history-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--user-ink-muted);
+    font-size: 12px;
+    cursor: pointer;
+}
+.points-history-refresh svg { width: 14px; height: 14px; }
+.points-history-filters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(150px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+    border-top: 1px solid var(--user-border);
+    padding-top: 14px;
+}
+.points-history-field { display: grid; min-width: 0; gap: 6px; }
+.points-history-field > span { display: inline-flex; align-items: center; gap: 5px; color: var(--user-ink-muted); font-size: 11px; }
+.points-history-field > span svg { width: 13px; height: 13px; }
+.points-history-field .ant-select { width: 100%; }
+.points-history-field input[type="date"],
+.points-history-field .ant-input,
+.points-history-field .ant-select-selector {
+    min-height: 34px !important;
+    border-color: var(--user-border) !important;
+    border-radius: 9px !important;
+    background: var(--user-surface) !important;
+    color: var(--user-ink) !important;
+    font-size: 13px !important;
+}
+.points-history-field input[type="date"] { padding: 0 10px; }
+.points-history-id-field { grid-column: span 2; }
+.points-history-filter-actions { display: flex; align-items: end; gap: 6px; padding-bottom: 1px; }
+.points-history-error {
+    margin-top: 12px;
+    border: 1px solid color-mix(in srgb, #d55353 28%, var(--user-border));
+    border-radius: 10px;
+    background: color-mix(in srgb, #d55353 7%, transparent);
+    padding: 9px 12px;
+    color: #c94747;
+    font-size: 12px;
+}
+.points-history-table-wrap { min-width: 0; margin-top: 12px; overflow-x: auto; }
+.points-history-table { width: 100%; min-width: 1020px; border-collapse: collapse; table-layout: fixed; }
+.points-history-table th {
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--user-border);
+    padding: 10px 8px;
+    color: var(--user-ink-muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+}
+.points-history-table td {
+    box-sizing: border-box;
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
+    padding: 13px 8px;
+    color: var(--user-ink);
+    font-size: 12px;
+    vertical-align: middle;
+}
+.points-history-table tbody tr:hover { background: var(--user-surface-muted); }
+.points-history-table th:nth-child(1), .points-history-table td:nth-child(1) { width: 106px; }
+.points-history-table th:nth-child(2), .points-history-table td:nth-child(2) { width: 118px; }
+.points-history-table th:nth-child(3), .points-history-table td:nth-child(3) { width: 82px; }
+.points-history-table th:nth-child(4), .points-history-table td:nth-child(4) { width: 140px; }
+.points-history-table th:nth-child(5), .points-history-table td:nth-child(5) { width: 110px; }
+.points-history-table th:nth-child(6), .points-history-table td:nth-child(6) { width: 204px; }
+.points-history-table th:nth-child(7), .points-history-table td:nth-child(7) { width: 160px; }
+.points-history-table th:nth-child(8), .points-history-table td:nth-child(8) { width: 100px; }
+.points-history-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.points-history-name > span { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 8px; background: var(--user-surface-muted); color: var(--user-ink-muted); }
+.points-history-name svg { width: 14px; height: 14px; }
+.points-history-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
+.points-history-time { color: var(--user-ink-muted) !important; font-variant-numeric: tabular-nums; }
+.points-history-type { display: inline-flex; border-radius: 999px; background: var(--user-surface-muted); padding: 4px 8px; color: var(--user-ink-muted); font-size: 11px; }
+.points-history-model, .points-history-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.points-history-detail { display: -webkit-box; overflow: hidden; margin: 0; color: var(--user-ink-muted); line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.points-history-task-id { display: block; overflow: hidden; color: var(--user-ink-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.points-history-amount { text-align: right !important; font-size: 13px !important; font-weight: 650; font-variant-numeric: tabular-nums; }
+.points-history-amount.is-positive { color: #27965a !important; }
+.points-history-amount.is-negative { color: #d55353 !important; }
+.points-history-table th.is-amount { text-align: right; }
+.points-history-empty { display: flex; min-height: 180px; align-items: center; justify-content: center; gap: 8px; color: var(--user-ink-muted); font-size: 13px; }
+.points-history-empty svg { width: 16px; height: 16px; }
+.is-spinning { animation: points-history-spin .9s linear infinite; }
+@keyframes points-history-spin { to { transform: rotate(360deg); } }
+@media (max-width: 1180px) {
+    .points-history-shell { width: calc(100% - 32px); }
+    .points-history-account { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .points-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+    .points-history-shell { width: calc(100% - 20px); }
+    .points-history-account { grid-template-columns: 1fr; }
+    .points-history-filters { grid-template-columns: 1fr; }
+    .points-history-id-field { grid-column: auto; }
+    .points-history-filter-head { align-items: flex-start; flex-direction: column; }
+    .points-history-filter-tabs { width: 100%; }
+    .points-history-filter-tabs button { flex: 1; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .points-history-page *, .points-history-page *::before, .points-history-page *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

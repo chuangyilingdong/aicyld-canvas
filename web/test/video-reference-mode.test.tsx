@@ -45,7 +45,7 @@ describe("resolveVideoReferenceModeState", () => {
         expect(switchedToAll.endFrameNodeId).toBeUndefined();
     });
 
-    test("模式始终可由用户选择，素材兼容性只用于提交提示", () => {
+    test("参考素材超出首尾帧能力时自动切到全能参考", () => {
         const noRefState = resolveVideoReferenceModeState({ references: [] });
         expect(noRefState.mode).toBe("frames");
         expect(noRefState.canSelectFrames).toBe(true);
@@ -55,8 +55,9 @@ describe("resolveVideoReferenceModeState", () => {
             references: makeImageRefs(5),
             metadata: { videoEditOperation: "image_to_video" },
         });
-        expect(fiveImageFrames.mode).toBe("frames");
-        expect(fiveImageFrames.canSelectFrames).toBe(true);
+        expect(fiveImageFrames.mode).toBe("all");
+        expect(fiveImageFrames.canSelectFrames).toBe(false);
+        expect(fiveImageFrames.framesDisabledReason).toContain("自动切换为全能参考");
 
         const oneImageAll = resolveVideoReferenceModeState({
             references: makeImageRefs(1),
@@ -72,8 +73,8 @@ describe("resolveVideoReferenceModeState", () => {
             ],
             metadata: { videoEditOperation: "image_to_video" },
         });
-        expect(videoRefFrames.mode).toBe("frames");
-        expect(videoRefFrames.canSelectFrames).toBe(true);
+        expect(videoRefFrames.mode).toBe("all");
+        expect(videoRefFrames.canSelectFrames).toBe(false);
 
         const noRefVideoModelState = resolveVideoReferenceModeState({
             references: makeImageRefs(1),

@@ -5,6 +5,7 @@ const workspaceRouteLoaders = {
     canvas: () => import("@/pages/canvas"),
     create: () => import("@/pages/create"),
     projectDetail: () => import("@/pages/projects/detail"),
+    points: () => import("@/pages/points"),
     skills: () => import("@/pages/skills"),
     smartFilmBatchNew: () => import("@/pages/smart-film/batch-new"),
     smartFilmBatchList: () => import("@/pages/smart-film/batch-list"),
@@ -18,6 +19,7 @@ export const loadCanvasPage = workspaceRouteLoaders.canvas;
 export const loadCanvasProjectPage = () => import("@/pages/canvas/project");
 export const loadCreatePage = workspaceRouteLoaders.create;
 export const loadProjectDetailPage = workspaceRouteLoaders.projectDetail;
+export const loadPointsPage = workspaceRouteLoaders.points;
 export const loadSkillsPage = workspaceRouteLoaders.skills;
 export const loadSmartFilmBatchNewPage = workspaceRouteLoaders.smartFilmBatchNew;
 export const loadSmartFilmBatchListPage = workspaceRouteLoaders.smartFilmBatchList;

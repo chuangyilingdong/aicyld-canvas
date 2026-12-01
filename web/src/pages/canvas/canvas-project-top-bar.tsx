@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Check, ChevronDown, ChevronUp, Clapperboard, CloudUpload, Columns2, CopyPlus, Focus, FolderKanban, Gauge, History, Home, LayoutGrid, MoreHorizontal, Pencil, Plus, Redo2, Save, Search, Sparkles, Trash2, Undo2, Upload, Workflow, X, Zap } from "lucide-react";
 import { App, Button, Dropdown, Tooltip } from "antd";
 
@@ -487,6 +487,7 @@ export function CanvasTopBar({
 
 function CanvasAccountStatus({ style }: { style: CSSProperties }) {
     const user = useUserStore((state) => state.user);
+    const navigate = useNavigate();
     const balanceQuery = useCanvasBillingBalance();
     const [pointsOpen, setPointsOpen] = useState(false);
     const [pointsTab, setPointsTab] = useState<"detail" | "recharge">("detail");
@@ -498,7 +499,7 @@ function CanvasAccountStatus({ style }: { style: CSSProperties }) {
     return (
         <div className="canvas-topbar-cluster canvas-topbar-account-cluster pointer-events-auto flex items-center gap-1.5" style={style} aria-label="账户与积分">
             <Tooltip title={balance === null ? "当前无法读取积分余额" : `当前可用积分：${balance}`} placement="bottom">
-                <button type="button" onClick={() => { setPointsTab("detail"); setPointsOpen(true); }} className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/10 bg-black/15 px-2.5 text-xs font-medium tabular-nums transition-colors hover:bg-white/10" aria-label={`查看积分，当前 ${balanceLabel} 积分`}>
+                <button type="button" onClick={() => navigate("/points")} className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/10 bg-black/15 px-2.5 text-xs font-medium tabular-nums transition-colors hover:bg-white/10" aria-label={`查看积分，当前 ${balanceLabel} 积分`}>
                     <Zap className="size-3.5" strokeWidth={2.2} />
                     <span>{balanceLabel}</span>
                 </button>

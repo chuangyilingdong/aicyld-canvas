@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { buildPointsLedgerQuery, dateRangeForPreset, ledgerModelLabel, ledgerSourceLabel, taskTypeLabel } from "../src/pages/points/points-history";
+import { normalizeCanvasQuoteInput } from "../src/hooks/use-canvas-generation-quote";
 
 function source(path: string) {
     return readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
@@ -14,6 +16,34 @@ function rootScriptSource(path: string) {
 }
 
 describe("release regression source contracts", () => {
+    test("keeps the points history page queryable across one year and task dimensions", () => {
+        const range = dateRangeForPreset("365d", new Date(2026, 11, 1));
+        expect(range.from).toBe("2025-12-02");
+        expect(range.to).toBe("2026-12-01");
+        const query = buildPointsLedgerQuery({
+            filter: "spend", page: 3, pageSize: 50,
+            from: " 2026-01-01 ", to: "2026-12-01", category: "video",
+            modelKey: "rh-wan-3-t2v", projectId: "canvas-1", taskId: " task-9 ",
+        });
+        expect(query).toMatchObject({
+            filter: "spend", limit: 50, offset: 100, from: "2026-01-01", to: "2026-12-01",
+            category: "video", modelKey: "rh-wan-3-t2v", projectId: "canvas-1", taskId: "task-9",
+        });
+        expect(taskTypeLabel({ taskType: "canvas_video", operation: "generate.video" })).toBe("视频生成");
+        expect(taskTypeLabel({ taskType: "media_upscale", operation: "upscale" })).toBe("高清放大");
+        expect(ledgerModelLabel({ modelDisplayName: "万相 3.0", modelKey: "rh-wan-3-t2v" })).toBe("万相 3.0");
+        expect(ledgerSourceLabel("canvas_generate")).toBe("画布生成");
+    });
+
+    test("keeps prompt text out of non-text generation quote requests", () => {
+        const input = { type: "canvas_video", operation: "reference_to_video", prompt: "长提示词 A", model: "rh-magi-2", input: { prompt: "长提示词 A", referenceImages: [{ id: "img-1" }] } };
+        const normalized = normalizeCanvasQuoteInput(input as any);
+        expect(normalized?.prompt).toBe("生成");
+        expect((normalized?.input as any)?.prompt).toBe("生成");
+        expect((normalized?.input as any)?.referenceImages).toEqual([{ id: "img-1" }]);
+        expect(normalizeCanvasQuoteInput({ ...input, type: "canvas_text" } as any)?.prompt).toBe("长提示词 A");
+    });
+
     test("keeps global styles independent of removed production packages", () => {
         expect(source("styles/globals.css")).not.toContain('@import "shadcn/tailwind.css"');
     });

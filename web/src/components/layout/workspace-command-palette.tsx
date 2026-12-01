@@ -31,6 +31,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
             toolEntry("projects", "/projects"),
             toolEntry("assets", "/assets"),
             toolEntry("skills", "/skills"),
+            toolEntry("wallet", "/points"),
             toolEntry("settings", "/settings?section=assistant"),
         ];
     }, []);

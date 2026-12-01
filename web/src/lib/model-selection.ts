@@ -579,10 +579,16 @@ export function inferVideoOperation(input: ModelInputSummary) {
 }
 
 export function resolveVideoOperation(input: ModelInputSummary, storedOperation?: string) {
-    // 用户的模式选择始终优先。素材是否满足该模式只在提交时校验，
-    // 连接或断开素材都不能静默改写用户已经选好的模式。
-    if (storedOperation) return storedOperation;
-    return inferVideoOperation(input);
+    const inferred = inferVideoOperation(input);
+    if (!storedOperation) return inferred;
+    const totalReferences = input.imageCount + input.characterCount + input.videoCount + input.audioCount;
+    // 文生视频一旦接入素材就不能继续保留；图生/首尾帧在素材超出其能力时
+    // 也必须跳到能承载这些素材的模式，否则报价和提交会把参考图当作文生视频。
+    if (storedOperation === "text_to_video" && totalReferences > 0) return inferred;
+    if ((storedOperation === "image_to_video" || storedOperation === "first_last_frame")
+        && totalReferences > 0
+        && videoOperationInputError(input, storedOperation)) return inferred;
+    return storedOperation;
 }
 
 export function videoOperationInputError(input: ModelInputSummary, operation: string) {

@@ -96,6 +96,13 @@ describe("video model-first selection regression", () => {
         expect(resolveVideoOperation(input(4))).toBe("reference_to_video");
     });
 
+    test("auto-corrects stale text or frame modes when references are connected", () => {
+        expect(resolveVideoOperation(input(1), "text_to_video")).toBe("image_to_video");
+        expect(resolveVideoOperation(input(2), "text_to_video")).toBe("first_last_frame");
+        expect(resolveVideoOperation(input(4), "text_to_video")).toBe("reference_to_video");
+        expect(resolveVideoOperation(input(4), "image_to_video")).toBe("reference_to_video");
+    });
+
     test("validates whole-film images as references instead of first and last frames", () => {
         const multi = encodeChannelModel("managed", "rh-minimax-h3-multi");
         const requirements = { capability: "video" as const, input: input(2), videoOperation: "reference_to_video" };

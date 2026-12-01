@@ -128,8 +128,8 @@ export function resolveVideoReferenceModeState({
         && videoCount === 0
         && audioCount <= allowedFrameAudios;
     const hasReference = visualCount + videoCount + audioCount > 0;
-    // 用户先选模式，提交时再校验素材。只有模型本身不支持时才不能选。
-    const canSelectFrames = framesSupported;
+    const shouldAutoSelectAll = hasReference && !frameReferencesCompatible && referenceVideoSupported;
+    const canSelectFrames = framesSupported && (frameReferencesCompatible || !hasReference);
     const canSelectAll = !h3Style && referenceVideoSupported;
     const framesDisabledReason = canSelectFrames
         ? undefined
@@ -150,7 +150,9 @@ export function resolveVideoReferenceModeState({
         : metadata?.videoEditOperation === "image_to_video" || metadata?.videoEditOperation === "first_last_frame"
           ? "frames"
           : undefined;
-    const mode: "frames" | "all" = selectedMode === "all" && canSelectAll
+    const mode: "frames" | "all" = shouldAutoSelectAll
+        ? "all"
+        : selectedMode === "all" && canSelectAll
         ? "all"
         : selectedMode === "frames" && canSelectFrames
           ? "frames"

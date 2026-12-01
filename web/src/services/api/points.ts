@@ -13,12 +13,26 @@ export type PointsLedgerItem = {
     id: string;
     source: string;
     amount: number;
+    refId?: string | null;
     pool?: string;
     note?: string | null;
     createdAt: string;
     orderAmountYuan?: number | null;
     orderPayMethod?: string | null;
     payChannel?: string | null;
+    taskId?: string | null;
+    projectId?: string | null;
+    projectName?: string | null;
+    modelKey?: string | null;
+    modelDisplayName?: string | null;
+    modelCategory?: string | null;
+    operation?: string | null;
+    billingStatus?: string | null;
+    taskType?: string | null;
+    taskStatus?: string | null;
+    taskOperation?: string | null;
+    taskModel?: string | null;
+    taskDetail?: string | null;
 };
 
 export type PointsSummary = {
@@ -59,10 +73,24 @@ export function getPointsWallet() {
     return http.get<PointsWallet>("/points/wallet");
 }
 
-export function getPointsLedger(params: { filter: "earn" | "spend" | "expire"; limit?: number; offset?: number }) {
+export type PointsLedgerQuery = {
+    filter: "earn" | "spend" | "expire";
+    limit?: number;
+    offset?: number;
+    from?: string;
+    to?: string;
+    category?: string;
+    modelKey?: string;
+    projectId?: string;
+    taskId?: string;
+};
+
+export function getPointsLedger(params: PointsLedgerQuery) {
     const query = new URLSearchParams({ filter: params.filter });
-    if (params.limit != null) query.set("limit", String(params.limit));
-    if (params.offset != null) query.set("offset", String(params.offset));
+    for (const key of ["limit", "offset", "from", "to", "category", "modelKey", "projectId", "taskId"] as const) {
+        const value = params[key];
+        if (value != null && String(value).trim() !== "") query.set(key, String(value).trim());
+    }
     return http.get<{ items: PointsLedgerItem[]; total: number }>(`/points/ledger?${query.toString()}`);
 }
 

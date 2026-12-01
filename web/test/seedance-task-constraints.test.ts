@@ -32,7 +32,7 @@ test("explicit video mode survives reference inference", () => {
     expect(resolveVideoOperation({ ...input, videoCount: 1 }, "extend")).toBe("extend");
     expect(resolveVideoOperation({ ...input, videoCount: 1 })).toBe("reference_to_video");
     expect(resolveVideoOperation({ textCount: 0, imageCount: 0, characterCount: 0, videoCount: 0, audioCount: 0 }, "reference_to_video")).toBe("reference_to_video");
-    expect(resolveVideoOperation({ textCount: 0, imageCount: 5, characterCount: 0, videoCount: 0, audioCount: 0 }, "image_to_video")).toBe("image_to_video");
+    expect(resolveVideoOperation({ textCount: 0, imageCount: 5, characterCount: 0, videoCount: 0, audioCount: 0 }, "image_to_video")).toBe("reference_to_video");
 });
 
 test("temporary unavailable error inside failed task is actionable", () => {

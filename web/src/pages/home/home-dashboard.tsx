@@ -15,22 +15,21 @@ function formatDate(value: string) {
 export function HomeDashboard({ projects, loading, error, onRetry }: { projects: CanvasLibrarySummary[]; loading: boolean; error: boolean; onRetry: () => void }) {
     const navigate = useNavigate();
     const balanceQuery = useCanvasBillingBalance();
-    const [pointsOpen, setPointsOpen] = useState(false);
-    const [pointsTab, setPointsTab] = useState<"detail" | "recharge">("detail");
+    const [rechargeOpen, setRechargeOpen] = useState(false);
     const points = balanceQuery.data?.enabled ? balanceQuery.data.balance.toLocaleString("zh-CN") : balanceQuery.isPending ? "—" : "--";
     return (
         <main className="beeftv-home" aria-label="灵动TV 首页">
             <header className="beeftv-home-account-bar" aria-label="账户与积分">
-                <button type="button" className="beeftv-home-credit" onClick={() => { setPointsTab("detail"); setPointsOpen(true); }} aria-label={`查看积分，当前 ${points} 积分`} title="查看积分明细">
+                <button type="button" className="beeftv-home-credit" onClick={() => navigate("/points")} aria-label={`查看积分，当前 ${points} 积分`} title="查看积分明细">
                     <span className="beeftv-home-credit-icon"><Coins /></span>
                     <span>积分</span>
                     <strong>{points}</strong>
                 </button>
-                <button type="button" className="beeftv-home-recharge" onClick={() => { setPointsTab("recharge"); setPointsOpen(true); }} aria-label="充值积分" title="充值积分">
+                <button type="button" className="beeftv-home-recharge" onClick={() => setRechargeOpen(true)} aria-label="充值积分" title="充值积分">
                     <Plus />充值
                 </button>
             </header>
-            <PointsCenterModal open={pointsOpen} initialTab={pointsTab} onClose={() => setPointsOpen(false)} onBalanceChange={() => void balanceQuery.refetch()} />
+            <PointsCenterModal open={rechargeOpen} initialTab="recharge" onClose={() => setRechargeOpen(false)} onBalanceChange={() => void balanceQuery.refetch()} />
             <section className="beeftv-home-hero" aria-label="新建画布">
                 <span className="beeftv-home-dot-base" aria-hidden />
                 <span className="beeftv-home-dot-flow" aria-hidden />
