@@ -15,6 +15,10 @@ function rootScriptSource(path: string) {
     return readFileSync(new URL(`../../scripts/${path}`, import.meta.url), "utf8");
 }
 
+function rootSource(path: string) {
+    return readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+}
+
 describe("release regression source contracts", () => {
     test("keeps the points history page queryable across one year and task dimensions", () => {
         const range = dateRangeForPreset("365d", new Date(2026, 11, 1));
@@ -42,6 +46,22 @@ describe("release regression source contracts", () => {
         expect((normalized?.input as any)?.prompt).toBe("生成");
         expect((normalized?.input as any)?.referenceImages).toEqual([{ id: "img-1" }]);
         expect(normalizeCanvasQuoteInput({ ...input, type: "canvas_text" } as any)?.prompt).toBe("长提示词 A");
+    });
+
+    test("keeps host skill-context mutations bound to the active turn", () => {
+        const server = rootSource("agent-host/server.mjs");
+        expect(server).toContain("readContext:async (entry,turnId) => ops.opsRequest('GET'");
+        expect(server).toContain("undefined,undefined,turnId)");
+        expect(server).toContain("changeContext:async (entry,change,turnId) => ops.opsRequest('POST'");
+        expect(server).toContain("},undefined,turnId)");
+    });
+
+    test("keeps invalid video modes out of live RunningHub price previews", () => {
+        const panel = source("components/canvas/canvas-node-prompt-panel.tsx");
+        expect(panel).toContain('mode === "video" && videoSubmissionError');
+        expect(panel).toContain('if (mode === "text" || (mode === "video" && videoSubmissionError)');
+        expect(panel).toContain('submitAttempted || Boolean(videoSubmissionError)');
+        expect(panel).toContain('Boolean(mode === "video" && videoSubmissionError)');
     });
 
     test("keeps global styles independent of removed production packages", () => {

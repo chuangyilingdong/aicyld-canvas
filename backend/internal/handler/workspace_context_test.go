@@ -116,4 +116,9 @@ func TestAssistantTurnIDFromRequestReadsRuntimeQuery(t *testing.T) {
 	if got := assistantTurnIDFromRequest(pathRequest); got != "turn-path" {
 		t.Fatalf("turn id = %q, want path turn id", got)
 	}
+	headerRequest := httptest.NewRequest(http.MethodPost, "/api/assistant/runtime/canvases/canvas-1/skill-context", nil)
+	headerRequest.Header.Set(assistantTurnHeader, "turn-header")
+	if got := assistantTurnIDFromRequest(headerRequest); got != "turn-header" {
+		t.Fatalf("turn id = %q, want header turn id", got)
+	}
 }

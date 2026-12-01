@@ -180,41 +180,6 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
           )
         : undefined;
     const promptRequired = mode !== "video" || isVideoPromptRequired(config, config.model, effectiveVideoOperation || "");
-    const billingQuoteInput = useMemo(() => {
-        if (mode === "text" || (!prompt.trim() && promptRequired)) return null;
-        try {
-            return buildCanvasGenerationQuoteInput({
-                projectId,
-                mode,
-                prompt: prompt.trim(),
-                config: billingQuotePlan.quoteConfig,
-                metadata: {
-                    sourceNodeId: node.id,
-                    ...(node.metadata?.videoEditOperation ? { videoEditOperation: node.metadata.videoEditOperation } : {}),
-                },
-            }, billingQuoteReferences);
-        } catch {
-            return null;
-        }
-    }, [billingQuotePlan.quoteConfig, billingQuoteReferences, mode, node.id, node.metadata?.videoEditOperation, projectId, prompt, promptRequired]);
-    const billingQuoteQuery = useCanvasGenerationQuote(billingQuoteInput);
-    const billingBalanceQuery = useCanvasBillingBalance({ enabled: mode !== "text" });
-    const availableBillingBalance = billingBalanceQuery.data?.enabled ? billingBalanceQuery.data.balance : billingQuoteQuery.quote?.balance;
-    const estimatedBillingPoints = billingQuoteQuery.quote?.enabled ? totalGenerationQuotePoints(billingQuoteQuery.quote.points, billingQuotePlan.taskCount) : 0;
-    const billingPending = Boolean(billingQuoteInput) && (billingQuoteQuery.loading || (billingQuoteQuery.quote === undefined && !billingQuoteQuery.error));
-    const insufficientBillingPoints = Boolean(mode !== "text" && billingQuoteQuery.quote?.enabled && estimatedBillingPoints > 0 && typeof availableBillingBalance === "number" && availableBillingBalance < estimatedBillingPoints);
-    const billingQuoteUnavailable = Boolean(mode !== "text" && billingQuoteInput && billingQuoteQuery.error);
-    const billingQuoteErrorMessage = billingQuoteUnavailable
-        ? billingQuoteQuery.error instanceof Error && billingQuoteQuery.error.message.trim()
-            ? billingQuoteQuery.error.message.trim()
-            : "暂时无法读取价格，请稍后重试"
-        : "";
-
-    const promptOptimizerProvider = useMemo(() => {
-        if (!promptOptimizerEnabled || !promptOptimizerInstallation || !promptOptimizerPlugin.createPromptOptimizer) return null;
-        return promptOptimizerPlugin.createPromptOptimizer(createPluginHostContext(promptOptimizerPlugin, promptOptimizerInstallation, globalConfig));
-    }, [globalConfig, promptOptimizerEnabled, promptOptimizerInstallation]);
-    const priceChannel = resolveModelChannel(config, config.model);
     const activeReferenceCount = activeReferences.length;
     const videoFrameOptions = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind === "image").map((item) => ({ nodeId: item.nodeId, label: item.label, title: item.title, previewUrl: item.previewUrl })), [resolvedMentionReferences]);
     const h3Model = isH3Model(config.model);
@@ -256,7 +221,45 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     }, [resolvedMentionReferences, videoModeState, videoProfile]);
     const videoOperationError = effectiveVideoOperation ? videoOperationInputError(videoInputSummary, effectiveVideoOperation) : "";
     const videoSubmissionError = videoModeWarning || (videoModeState ? "" : videoOperationError);
-    const visibleVideoSubmissionError = submitAttempted ? videoSubmissionError : "";
+    // 当前模式缺少必要素材时先做本地校验，不能把无效请求送去 RunningHub 报价；
+    // 否则上游会返回 imageUrls/videoUrls/audioUrls 必填之类的模糊错误。
+    const visibleVideoSubmissionError = submitAttempted || Boolean(videoSubmissionError) ? videoSubmissionError : "";
+
+    const billingQuoteInput = useMemo(() => {
+        if (mode === "text" || (mode === "video" && videoSubmissionError) || (!prompt.trim() && promptRequired)) return null;
+        try {
+            return buildCanvasGenerationQuoteInput({
+                projectId,
+                mode,
+                prompt: prompt.trim(),
+                config: billingQuotePlan.quoteConfig,
+                metadata: {
+                    sourceNodeId: node.id,
+                    ...(node.metadata?.videoEditOperation ? { videoEditOperation: node.metadata.videoEditOperation } : {}),
+                },
+            }, billingQuoteReferences);
+        } catch {
+            return null;
+        }
+    }, [billingQuotePlan.quoteConfig, billingQuoteReferences, mode, node.id, node.metadata?.videoEditOperation, projectId, prompt, promptRequired, videoSubmissionError]);
+    const billingQuoteQuery = useCanvasGenerationQuote(billingQuoteInput);
+    const billingBalanceQuery = useCanvasBillingBalance({ enabled: mode !== "text" });
+    const availableBillingBalance = billingBalanceQuery.data?.enabled ? billingBalanceQuery.data.balance : billingQuoteQuery.quote?.balance;
+    const estimatedBillingPoints = billingQuoteQuery.quote?.enabled ? totalGenerationQuotePoints(billingQuoteQuery.quote.points, billingQuotePlan.taskCount) : 0;
+    const billingPending = Boolean(billingQuoteInput) && (billingQuoteQuery.loading || (billingQuoteQuery.quote === undefined && !billingQuoteQuery.error));
+    const insufficientBillingPoints = Boolean(mode !== "text" && billingQuoteQuery.quote?.enabled && estimatedBillingPoints > 0 && typeof availableBillingBalance === "number" && availableBillingBalance < estimatedBillingPoints);
+    const billingQuoteUnavailable = Boolean(mode !== "text" && billingQuoteInput && billingQuoteQuery.error);
+    const billingQuoteErrorMessage = billingQuoteUnavailable
+        ? billingQuoteQuery.error instanceof Error && billingQuoteQuery.error.message.trim()
+            ? billingQuoteQuery.error.message.trim()
+            : "暂时无法读取价格，请稍后重试"
+        : "";
+
+    const promptOptimizerProvider = useMemo(() => {
+        if (!promptOptimizerEnabled || !promptOptimizerInstallation || !promptOptimizerPlugin.createPromptOptimizer) return null;
+        return promptOptimizerPlugin.createPromptOptimizer(createPluginHostContext(promptOptimizerPlugin, promptOptimizerInstallation, globalConfig));
+    }, [globalConfig, promptOptimizerEnabled, promptOptimizerInstallation]);
+    const priceChannel = resolveModelChannel(config, config.model);
     const videoReferenceInputs = useMemo(() => activeReferences.flatMap((reference) => reference.kind === "skill" ? [] : [{ nodeId: reference.nodeId, type: reference.kind, title: reference.title }]), [activeReferences]);
     const h3SelectedFrames = [node.metadata?.videoStartFrameNodeId, node.metadata?.videoEndFrameNodeId, node.metadata?.videoMiddleFrameNodeId];
     const hasH3ReferenceOrder = isH3ReferenceOrderModel(config.model) && videoReferenceInputs.some((input) => ["image", "character", "video", "audio"].includes(input.type) && !h3SelectedFrames.includes(input.nodeId));
@@ -505,9 +508,11 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const renderBillingCost = () => {
         if (mode === "text") return null;
         const hasPrompt = Boolean(prompt.trim()) || !promptRequired;
-        const billingCostUnavailable = !hasPrompt || billingQuoteUnavailable || (billingQuoteQuery.quote !== undefined && !billingQuoteQuery.quote?.enabled);
+        const billingCostUnavailable = !hasPrompt || Boolean(mode === "video" && videoSubmissionError) || billingQuoteUnavailable || (billingQuoteQuery.quote !== undefined && !billingQuoteQuery.quote?.enabled);
         const label = billingPending ? "…" : billingCostUnavailable ? "—" : String(estimatedBillingPoints);
-        const detail = !hasPrompt
+        const detail = videoSubmissionError
+            ? videoSubmissionError
+            : !hasPrompt
             ? "输入提示词后显示预计消耗"
             : billingQuoteUnavailable
                 ? billingQuoteErrorMessage
