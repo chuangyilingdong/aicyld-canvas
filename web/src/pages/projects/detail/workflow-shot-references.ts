@@ -246,25 +246,37 @@ export function autoMentionShotAssetReferences(
     return value;
 }
 
-export function ensureShotAssetMentionPrompt(prompt: string, references: Array<Pick<CanvasResourceReference, "assetId" | "kind" | "label" | "title">>) {
-    const value = stripManagedShotAssetReferenceBlocks(prompt);
+export function ensureShotAssetMentionPrompt(prompt: string, references: Array<Pick<CanvasResourceReference, "assetId" | "kind" | "label" | "title" | "category">>) {
+    const value = stripManagedShotAssetReferenceBlocks(stripStandaloneAssetMentionLines(prompt));
     if (!value) return "";
     const anchored = autoMentionShotAssetReferences(value, references);
     const mentionedAssetIds = new Set(Array.from(anchored.matchAll(/@\[asset:([^\]]+)\]/g), (match) => match[1]));
     const missing = references.filter((reference): reference is typeof reference & { assetId: string } => Boolean(reference.assetId && !mentionedAssetIds.has(reference.assetId)));
     if (!missing.length) return anchored;
-    const groups = new Map<string, { title: string; assetIds: string[] }>();
+    const groups = new Map<string, { title: string; kind: string; assetIds: string[] }>();
     missing.forEach((reference) => {
         const title = (reference.title || reference.label).trim();
-        const key = `${reference.kind}:${title.toLocaleLowerCase()}`;
-        const group = groups.get(key) || { title, assetIds: [] };
+        const referenceType = reference.category || reference.kind;
+        const key = `${referenceType}:${title.toLocaleLowerCase()}`;
+        const group = groups.get(key) || { title, kind: referenceType, assetIds: [] };
         group.assetIds.push(reference.assetId);
         groups.set(key, group);
-    });
-    const lines = Array.from(groups.values()).map((group) => `- ${group.title}：${group.assetIds.map((assetId) => `@[asset:${assetId}]`).join(" ")}`);
-    return `${anchored}\n\n【资产引用】\n${lines.join("\n")}`;
+    });    const contextSentences = Array.from(groups.values()).map((group) => {
+        const tokens = group.assetIds.map((assetId) => `@[asset:${assetId}]`).join(" ");
+        if (group.kind === "character") return `人物 ${tokens}（${group.title}）作为画面主体参与指定动作，保持人物身份、服装与造型一致。`;
+        if (group.kind === "environment" || group.kind === "scene") return `场景 ${tokens}（${group.title}）作为画面空间环境，保持空间结构、材质、光线和色彩一致。`;
+        return `画面中的 ${tokens}（${group.title}）作为关键道具参与指定动作，保持结构、颜色、材质和标志一致。`;
+    });    if (!anchored.trim()) return contextSentences.join("\n");
+    return `${contextSentences.join("\n")}\n${anchored}`;
 }
-
+function stripStandaloneAssetMentionLines(prompt: string) {
+    const kept: string[] = [];
+    for (const line of prompt.split(/\r?\n/)) {
+        if (/^\s*(?:@\[asset:[^\]]+\]\s*)+$/u.test(line)) continue;
+        kept.push(line);
+    }
+    return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 export function compileShotAssetReferencePrompt(references: ShotPromptAssetReference[]) {
     if (!references.length) return "";
     const groups = new Map<string, { title: string; category: string; imageIndices: number[]; audioIndices: number[]; voiceDescriptions: Set<string>; dialogues: Set<string> }>();

@@ -87,7 +87,7 @@ export function useSmartFilmWholeFilm(detail: ProjectDetail, projectId: string, 
         [detail, shots],
     );
     const generatedSmartFilmPromptPlan = useMemo(() => {
-        if (!shots.length) return { plan: undefined, error: "" };
+        if (!shots.length || readyStoryboardCount !== shots.length) return { plan: undefined, error: "" };
         const profile = modelCapabilityConfigFor(effectiveConfig, smartFilmModel).video;
         try {
             const plan = buildSmartFilmWholeFilmPrompt(
@@ -101,7 +101,7 @@ export function useSmartFilmWholeFilm(detail: ProjectDetail, projectId: string, 
         } catch (error) {
             return { plan: undefined, error: error instanceof Error ? error.message : "整片提示词生成失败" };
         }
-    }, [detail, shots, effectiveConfig, smartFilmBatchQuery.data, smartFilmModel]);
+    }, [detail, shots, readyStoryboardCount, effectiveConfig, smartFilmBatchQuery.data, smartFilmModel]);
     useEffect(() => {
         setSmartFilmPromptOverride((current) => current && current !== generatedSmartFilmPromptPlan.plan?.taskPrompt ? "" : current);
     }, [generatedSmartFilmPromptPlan.plan?.taskPrompt]);
@@ -127,6 +127,13 @@ export function useSmartFilmWholeFilm(detail: ProjectDetail, projectId: string, 
         videoSeconds: String(smartFilmBatchQuery.data?.config.targetDurationSeconds || ""),
     };
     const smartFilmModelError = smartFilmModel && smartFilmPromptPlan.plan ? modelCompatibilityError(effectiveConfig, smartFilmModel, modelRequirements) : "";
+    useEffect(() => {
+        if (!smartFilmPromptPlan.plan) return;
+        const compatible = resolveCompatibleModel(effectiveConfig, smartFilmModel, modelRequirements);
+        if (compatible && compatible !== smartFilmModel) setSelectedVideoModel(compatible);
+        // Only repair an incompatible initial/default model; explicit selections already pass through setSmartFilmModel.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [smartFilmPromptPlan.plan, smartFilmModel, referenceCount, smartFilmBatchQuery.data?.config.targetDurationSeconds, effectiveConfig]);
     const setSmartFilmModel = (model: string) => setSelectedVideoModel(resolveCompatibleModel(effectiveConfig, model, modelRequirements) || model);
     const latestSmartFilmTask = useMemo(() => {
         const merged = new Map<string, GenerationTask>();
@@ -187,6 +194,10 @@ export function useSmartFilmWholeFilm(detail: ProjectDetail, projectId: string, 
         const storyboardArtifacts = shots.map((shot) => ({ shot, artifact: currentArtifact(detail, shot.id, "storyboard") }));
         if (!storyboardArtifacts.length) {
             fail("请先等待分镜脚本生成完成");
+            return;
+        }
+        if (readyStoryboardCount !== shots.length) {
+            fail("请先生成全部分镜图，再生成整片视频");
             return;
         }
         const model = smartFilmModel;

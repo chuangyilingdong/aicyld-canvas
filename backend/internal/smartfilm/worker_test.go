@@ -358,16 +358,24 @@ func TestSanitizeAssetMentionsDropsTextOnlyReferences(t *testing.T) {
 	}
 }
 
-func TestWithAssetMentionsAppendsOnlyMissingReferences(t *testing.T) {
-	prompt := withAssetMentions("林默 @[asset:character-front] 抬眼", []string{"character-front", "character-side", "scene"})
+func TestWithAssetMentionsEmbedsOnlyMissingReferencesInContext(t *testing.T) {
+	assets := []localproject.SmartFilmStoryboardAsset{
+		{ID: "character-front", Title: "林默", Category: "character"},
+		{ID: "character-side", Title: "林默", Category: "character"},
+		{ID: "scene", Title: "雨夜街角", Category: "environment"},
+	}
+	prompt := withAssetMentions("林默 @[asset:character-front] 抬眼\n\n@[asset:character-side]\n@[asset:scene]", []string{"character-front", "character-side", "scene"}, assets)
 	if strings.Count(prompt, "@[asset:character-front]") != 1 {
 		t.Fatalf("existing mention was duplicated: %q", prompt)
 	}
-	if !strings.Contains(prompt, "@[asset:character-side]") || !strings.Contains(prompt, "@[asset:scene]") {
-		t.Fatalf("missing mentions were not appended: %q", prompt)
+	if !strings.Contains(prompt, "人物 @[asset:character-side]（林默）作为画面主体参与指定动作") || !strings.Contains(prompt, "场景 @[asset:scene]（雨夜街角）作为画面空间环境") {
+		t.Fatalf("missing mentions were not embedded in action context: %q", prompt)
 	}
-	if got := withAssetMentions(prompt, []string{"character-front", "character-side", "scene"}); got != prompt {
-		t.Fatalf("asset mention append is not idempotent: %q", got)
+	if strings.HasSuffix(prompt, "@[asset:character-side] @[asset:scene]") {
+		t.Fatalf("mentions were appended without context: %q", prompt)
+	}
+	if got := withAssetMentions(prompt, []string{"character-front", "character-side", "scene"}, assets); got != prompt {
+		t.Fatalf("asset mention embedding is not idempotent: %q", got)
 	}
 }
 

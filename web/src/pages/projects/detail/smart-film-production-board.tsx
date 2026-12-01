@@ -120,7 +120,7 @@ export function SmartFilmStoryboardBoard({ detail, batch, shots, readyCount, bus
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     <Button icon={<Sparkles className="size-4" />} loading={busy} disabled={allReady} onClick={onGenerateAll}>{allReady ? "全部分镜图已生成" : "生成缺失分镜图"}</Button>
-                    <Button type="primary" icon={<ArrowRight className="size-4" />} disabled={busy} onClick={onNext}>下一步：整片视频</Button>
+                    <Button type="primary" icon={<ArrowRight className="size-4" />} disabled={busy || !allReady} onClick={onNext}>{allReady ? "下一步：整片视频" : `补齐分镜图后继续（${readyCount}/${shots.length}）`}</Button>
                 </div>
             </header>
 
@@ -167,7 +167,10 @@ export function SmartFilmStoryboardBoard({ detail, batch, shots, readyCount, bus
                                 <div className="mt-2 rounded-lg border border-border/60 bg-foreground/[.02] px-2.5 py-2">
                                     <div className="flex items-center justify-between gap-3">
                                         <span className="text-[var(--fs-micro)] font-medium text-foreground/38">分镜画面提示词（图片）</span>
-                                        {!editingPrompt ? <Button type="text" size="small" icon={<Edit3 className="size-3.5" />} disabled={busy || taskRunning} onClick={() => beginPromptEdit(shot, imagePrompt)}>编辑</Button> : null}
+                                        <div className="flex items-center gap-1">
+                                            {!ready ? <Button type="primary" size="small" icon={<Sparkles className="size-3.5" />} loading={submitting || taskRunning} disabled={busy || (!submitting && !taskRunning && (deliveryFailed || deliveryLate))} onClick={generateImage}>生成分镜图</Button> : null}
+                                            {!editingPrompt ? <Button type="text" size="small" icon={<Edit3 className="size-3.5" />} disabled={busy || taskRunning} onClick={() => beginPromptEdit(shot, imagePrompt)}>编辑</Button> : null}
+                                        </div>
                                     </div>
                                     {editingPrompt ? (
                                         <div className="mt-2">
@@ -364,7 +367,8 @@ export function SmartFilmVideoBoard({ detail, batch, shots, promptPlan, videoMod
     const taskElapsed = taskActive && Number.isFinite(taskStartedAt) ? formatDuration(Math.max(0, taskClock - taskStartedAt)) : "";
     const taskPreviewUrl = generationTask?.previewPosterUrl || (generationTask?.previewKind === "image" ? generationTask.previewUrl : "");
     const promptDraftDirty = Boolean(promptPlan.plan && promptDraft.trim() !== promptPlan.plan.taskPrompt);
-    const canGenerate = shots.length > 0 && !taskActive && !promptPlan.error && !promptDraftDirty && Boolean(promptPlan.plan) && !promptPlan.plan?.missingInputAssets.length && !modelError;
+    const storyboardReady = shots.length > 0 && readyCount === shots.length;
+    const canGenerate = storyboardReady && !taskActive && !promptPlan.error && !promptDraftDirty && Boolean(promptPlan.plan) && !promptPlan.plan?.missingInputAssets.length && !modelError;
 
     if (!shots.length) return <StoryboardPreparingState detail={detail} batch={batch} />;
 
@@ -377,11 +381,11 @@ export function SmartFilmVideoBoard({ detail, batch, shots, promptPlan, videoMod
                         <strong className="text-sm">生成整片视频</strong>
                         <span className="text-xs text-foreground/42">分镜图可用 {readyCount}/{shots.length} · 目标 {formatDuration(targetSeconds * 1000)}</span>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-foreground/48">生成一条完整视频，已就绪的分镜图与产品、人物资产图将作为参考。逐镜说明会组装为整片提示词。</p>
+                    <p className="mt-1 text-xs leading-5 text-foreground/48">全部分镜图生成后，才会组装整片视频提示词并开放生成。整片会使用分镜图和产品、人物资产图作为参考。</p>
                     {promptPlan.error ? <p className="mt-1 text-[var(--fs-tiny)] text-rose-500">{promptPlan.error}</p> : null}
                     {promptPlan.plan?.missingInputAssets.length ? <p className="mt-1 text-[var(--fs-tiny)] text-rose-500">无法读取产品或人物参考图：{promptPlan.plan.missingInputAssets.join("、")}</p> : null}
                     {staleWholeFilm && !latestResourceId ? <p className="mt-1 text-[var(--fs-tiny)] text-amber-500">上一版整片视频已因分镜变化而过期，请重新生成后再交付。</p> : null}
-                    {modelError ? <p className="mt-1 text-[var(--fs-tiny)] text-rose-500">当前视频模型{modelError}，请选择支持本片参考图和时长的模型。</p> : null}
+                    {storyboardReady && modelError ? <p className="mt-1 text-[var(--fs-tiny)] text-rose-500">当前视频模型{modelError}，请选择支持本片参考图和时长的模型。</p> : null}
                     {generationError ? <p className="mt-1 text-[var(--fs-tiny)] text-rose-500">{generationError}</p> : null}
                     {recoveryError ? <p className="mt-1 text-[var(--fs-tiny)] text-rose-500">产物恢复失败：{recoveryError}</p> : null}
                 </div>
@@ -393,7 +397,8 @@ export function SmartFilmVideoBoard({ detail, batch, shots, promptPlan, videoMod
                 </div>
             </header>
 
-            {promptPlan.plan ? <section className="mb-4 rounded-xl border border-border/70 bg-surface p-4">
+            {!storyboardReady ? <section className="mb-4 rounded-xl border border-dashed border-border/70 bg-surface px-4 py-5 text-xs leading-5 text-foreground/48"><strong className="block text-sm text-foreground/70">等待全部分镜图生成</strong><p className="mt-1">当前已就绪 {readyCount}/{shots.length} 张。补齐并确认分镜图后，系统才会生成整片视频提示词。</p></section> : null}
+            {storyboardReady && promptPlan.plan ? <section className="mb-4 rounded-xl border border-border/70 bg-surface p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <strong className="text-sm">整片视频提示词 · 可编辑</strong>
@@ -551,7 +556,7 @@ function SmartFilmVideoShotRow({ detail, shot, index, artifact, revision, target
 
                 <div className="mt-2 flex items-center justify-between gap-2">
                     <label className="text-[var(--fs-micro)] font-medium text-foreground/48">视频提示词与动作节拍（仅本镜）</label>
-                    <span className={`text-[var(--fs-micro)] ${dirty ? "text-amber-500" : "text-foreground/30"}`}>{dirty ? "修改后点击保存" : "输入 @ 精确引用本镜资产图片"}</span>
+                    <span className={`text-[var(--fs-micro)] ${dirty ? "text-amber-500" : "text-foreground/30"}`}>{dirty ? "修改后点击保存" : "在动作句中使用 @，例如「@道具 的手抽出动作带动画面」"}</span>
                 </div>
                 <CanvasResourceMentionTextarea
                     value={prompt}

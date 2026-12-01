@@ -89,16 +89,26 @@ describe("workflow shot asset references", () => {
 
         expect(prompt).toContain("@[asset:asset-character]");
         expect(prompt.match(/@\[asset:asset-character\]/g)).toHaveLength(1);
-        expect(prompt).toContain("【资产引用】\n- 雨夜街道：@[asset:asset-scene]");
+        expect(prompt).toContain("场景 @[asset:asset-scene]（雨夜街道）作为画面空间环境");
+        expect(prompt).not.toContain("【资产引用】");
     });
 
+    test("moves standalone asset tokens into contextual action sentences", () => {
+        const context = buildShotAssetReferenceContext(detail(), "shot-1");
+        const prompt = ensureShotAssetMentionPrompt("拿着物体抬手，动作连续。\n\n@[asset:asset-scene] @[asset:asset-character]", context.mentionReferences);
+
+        expect(prompt).not.toMatch(/^\s*@\[asset:[^\]]+\](?:\s+@\[asset:[^\]]+\])*\s*$/m);
+        expect(prompt).toContain("场景 @[asset:asset-scene]（雨夜街道）作为画面空间环境");
+        expect(prompt).toContain("人物 @[asset:asset-character]（林默）作为画面主体参与指定动作");
+        expect(prompt).toContain("拿着物体抬手，动作连续。");
+    });
     test("keeps normalized editable prompts idempotent", () => {
         const context = buildShotAssetReferenceContext(detail(), "shot-1");
         const once = ensureShotAssetMentionPrompt("林默保持静止站立姿态", context.mentionReferences);
         const twice = ensureShotAssetMentionPrompt(once, context.mentionReferences);
 
         expect(twice).toBe(once);
-        expect(twice.match(/【资产引用】/g)).toHaveLength(1);
+        expect(twice).not.toContain("【资产引用】");
         expect(twice.match(/@\[asset:asset-character\]/g)).toHaveLength(1);
         expect(twice.match(/@\[asset:asset-scene\]/g)).toHaveLength(1);
     });

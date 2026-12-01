@@ -121,11 +121,12 @@ export default function SmartFilmBatchDetailPage() {
     const productionMaxTargetSeconds = productionMaxClipSeconds;
     const normalizedDraftShotCount = normalizeSmartFilmShotCount(shotCountDraft);
     const productionConfigValid =
-        productionModeDraft === "fixed"
+        Boolean(resolvedProductionVideoModel) &&
+        (productionModeDraft === "fixed"
             ? shotDurationsDraft.length === normalizedDraftShotCount && shotDurationsDraft.every((duration) => duration > 0 && duration <= productionMaxClipSeconds)
             : productionModeDraft === "smart"
               ? Number(targetDurationDraft) >= 1 && Number(targetDurationDraft) <= productionMaxTargetSeconds
-              : false;
+              : false);
     const productionDraftMatchesSaved = useMemo(() => {
         if (!batch) return false;
         const savedDurations = batch.config.shotDurationsSeconds?.length ? batch.config.shotDurationsSeconds : Array.from({ length: batch.config.shotCount || 0 }, () => batch.config.shotDurationSeconds || 0);
@@ -761,7 +762,7 @@ export default function SmartFilmBatchDetailPage() {
             />
 
             <div className="smart-film-batch-detail">
-                <section className="smart-film-batch-summary">
+                {!batch.scripts.length ? <section className="smart-film-batch-summary">
                     <div>
                         <h2>每条剧本都是独立视频</h2>
                         <p>{busy || "选择剧本后分别创建项目；系统会分析所需资产并生成可修改的资产提示词。"}</p>
@@ -789,7 +790,7 @@ export default function SmartFilmBatchDetailPage() {
                             {batchCostQuery.data?.enabled && batch.config.productionMode ? <small>含已占用 {batchCostQuery.data.committedPoints} 积分</small> : null}
                         </div>
                     </div>
-                </section>
+                </section> : null}
 
                 <SmartFilmBatchProductionConfig
                     batch={batch}

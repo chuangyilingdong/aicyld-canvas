@@ -504,8 +504,8 @@ func (w *Worker) applyStoryboard(item localproject.SmartFilmStoryboardWorkItem, 
 		}
 		description := DefaultString(rowString(row["visualPrompt"]), plot)
 		assetIDs, assetVersions, assetRoles := storyboardRowAssets(row, item.Assets)
-		imagePrompt := withAssetMentions(sanitizeAssetMentions(rowString(row["imageGenerationPrompt"]), assetIDs), assetIDs)
-		videoPrompt := withAssetMentions(sanitizeAssetMentions(rowString(row["videoMotionPrompt"]), assetIDs), assetIDs)
+		imagePrompt := withAssetMentions(sanitizeAssetMentions(rowString(row["imageGenerationPrompt"]), assetIDs), assetIDs, item.Assets)
+		videoPrompt := withAssetMentions(sanitizeAssetMentions(rowString(row["videoMotionPrompt"]), assetIDs), assetIDs, item.Assets)
 		shots = append(shots, localproject.ReplaceProjectUnitShotInput{
 			CreateProjectShotRequest: localproject.CreateProjectShotRequest{
 				UnitID: item.UnitID, Title: fmt.Sprintf("镜头 %d", index+1), Description: description,
@@ -585,7 +585,7 @@ func storyboardPrompt(item localproject.SmartFilmStoryboardWorkItem, assetsJSON 
 		"【剧情】\n" + item.ScriptContent,
 		"【项目画风】\n" + DefaultString(item.ProjectStyle, "保持视觉描述中性、可执行。"),
 		"【当前可用资产】\n" + string(assetsJSON),
-		"【执行约束】\n- " + durationRule + "\n- " + countRule + "\n- visualReference=true 表示有资产图，可作为视觉参考；visualReference=false 是仅文字设定，必须使用其 prompt/definition 理解角色、场景和道具。\n- characters 必须原样填写当前可用人物资产的 title，不得改写人物名称或使用泛称。\n- 每个镜头只绑定实际出现的角色、场景和道具；禁止把全部资产无差别塞入每个镜头。\n- assetRefs 只能使用 visualReference=true 的资产 ID；没有相关视觉资产时返回空数组。\n- 禁止把 visualReference=false 的资产写入 assetRefs，也禁止在提示词里生成对应的 @[asset:*]。\n- 如果画面点名了某个 visualReference=true 的资产，assetRefs 必须包含它，不能只写文字描述。\n- 角色与产品必须沿用资产 title 或 aliases 的语义名称；多张参考图属于同一产品时使用同一名称，不得把产品当普通场景道具忽略。\n- 人物和产品的位置、身份一一对应，不得互换；图片提示词明确写“图片N=资产名称”。\n- 用户未明确指定写实或真人风格时，必须保持输入参考图中的人物年龄、比例、服装、造型和产品结构；禁止擅自成年化、换脸、换装、改写产品外形或改成写实真人。\n- 单镜头最多 2 名主要角色、1 个主运镜、一条主要动作链、3 个 timeBeats 和 3 个 mustHave。\n- dialogue 只写本镜头实际念出的台词或简短旁白。\n- 只返回一个 JSON 对象，不要 Markdown、代码块或解释。",
+		"【执行约束】\n- " + durationRule + "\n- " + countRule + "\n- visualReference=true 表示有资产图，可作为视觉参考；visualReference=false 是仅文字设定，必须使用其 prompt/definition 理解角色、场景和道具。\n- characters 必须原样填写当前可用人物资产的 title，不得改写人物名称或使用泛称。\n- 每个镜头只绑定实际出现的角色、场景和道具；禁止把全部资产无差别塞入每个镜头。\n- assetRefs 只能使用 visualReference=true 的资产 ID；没有相关视觉资产时返回空数组。\n- 禁止把 visualReference=false 的资产写入 assetRefs，也禁止在提示词里生成对应的 @[asset:*]。\n- 如果画面点名了某个 visualReference=true 的资产，assetRefs 必须包含它，不能只写文字描述。\n- 角色与产品必须沿用资产 title 或 aliases 的语义名称；多张参考图属于同一产品时使用同一名称，不得把产品当普通场景道具忽略。\n- 人物和产品的位置、身份一一对应，不得互换；图片提示词明确写“图片N=资产名称”。\n- @[asset:*] 必须嵌入具体动作或构图句子，例如“@[asset:id] 的手抽出动作带动画面轻微晃动”，不得把多个资产 token 单独堆在提示词末尾，也不得只写资产名而不说明它在哪里、做什么。\n- 用户未明确指定写实或真人风格时，必须保持输入参考图中的人物年龄、比例、服装、造型和产品结构；禁止擅自成年化、换脸、换装、改写产品外形或改成写实真人。\n- 单镜头最多 2 名主要角色、1 个主运镜、一条主要动作链、3 个 timeBeats 和 3 个 mustHave。\n- dialogue 只写本镜头实际念出的台词或简短旁白。\n- 只返回一个 JSON 对象，不要 Markdown、代码块或解释。",
 		"【输出结构】\n" + `{"title":"string","rows":[{"shotNumber":1,"durationSeconds":5,"plotDescription":"","dialogue":"","characters":[],"narrativeIntent":"","viewerPOV":"","performanceBlocking":"","shotSize":"","emotion":"","lightingAndAtmosphere":"","audioEffects":"","camera":"","motion":"","timeBeats":"","imageGenerationPrompt":"","videoMotionPrompt":"","continuityOut":"","negativePrompt":"","mustHave":[],"optionalDetails":[],"assetRefs":[{"nodeId":"asset-id","role":"character","priority":100}]}]}`,
 	}, "\n\n")
 }
@@ -692,9 +692,26 @@ func actionBeats(row map[string]any) []map[string]any {
 	return []map[string]any{{"description": text}}
 }
 
-func withAssetMentions(prompt string, assetIDs []string) string {
+func stripStandaloneAssetMentionLines(prompt string) string {
+	lines := strings.Split(prompt, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && assetMentionPattern.MatchString(trimmed) && strings.TrimSpace(assetMentionPattern.ReplaceAllString(trimmed, "")) == "" {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+func withAssetMentions(prompt string, assetIDs []string, assets []localproject.SmartFilmStoryboardAsset) string {
+	prompt = stripStandaloneAssetMentionLines(prompt)
 	if len(assetIDs) == 0 {
 		return prompt
+	}
+	byID := make(map[string]localproject.SmartFilmStoryboardAsset, len(assets))
+	for _, asset := range assets {
+		byID[strings.TrimSpace(asset.ID)] = asset
 	}
 	mentioned := make(map[string]bool, len(assetIDs))
 	for _, match := range assetMentionPattern.FindAllStringSubmatch(prompt, -1) {
@@ -702,19 +719,56 @@ func withAssetMentions(prompt string, assetIDs []string) string {
 			mentioned[strings.TrimSpace(match[1])] = true
 		}
 	}
-	mentions := make([]string, 0, len(assetIDs))
-	for _, assetID := range assetIDs {
-		if assetID = strings.TrimSpace(assetID); assetID != "" && !mentioned[assetID] {
-			mentions = append(mentions, "@[asset:"+assetID+"]")
-		}
+	type mentionGroup struct {
+		title    string
+		category string
+		assetIDs []string
 	}
-	if len(mentions) == 0 {
+	groups := make(map[string]*mentionGroup)
+	order := make([]string, 0, len(assetIDs))
+	for _, assetID := range assetIDs {
+		assetID = strings.TrimSpace(assetID)
+		if assetID == "" || mentioned[assetID] {
+			continue
+		}
+		asset := byID[assetID]
+		title := strings.TrimSpace(asset.Title)
+		if title == "" {
+			title = "资产"
+		}
+		key := strings.ToLower(asset.Category + "\x00" + title)
+		group := groups[key]
+		if group == nil {
+			group = &mentionGroup{title: title, category: strings.TrimSpace(asset.Category)}
+			groups[key] = group
+			order = append(order, key)
+		}
+		group.assetIDs = append(group.assetIDs, assetID)
+	}
+	if len(order) == 0 {
 		return prompt
 	}
-	if strings.TrimSpace(prompt) == "" {
-		return strings.Join(mentions, " ")
+	contextLines := make([]string, 0, len(order))
+	for _, key := range order {
+		group := groups[key]
+		tokens := make([]string, 0, len(group.assetIDs))
+		for _, assetID := range group.assetIDs {
+			tokens = append(tokens, "@[asset:"+assetID+"]")
+		}
+		tokenText := strings.Join(tokens, " ")
+		switch group.category {
+		case "character":
+			contextLines = append(contextLines, "人物 "+tokenText+"（"+group.title+"）作为画面主体参与指定动作，保持人物身份、服装与造型一致。")
+		case "environment":
+			contextLines = append(contextLines, "场景 "+tokenText+"（"+group.title+"）作为画面空间环境，保持空间结构、材质、光线和色彩一致。")
+		default:
+			contextLines = append(contextLines, "画面中的 "+tokenText+"（"+group.title+"）作为关键道具参与指定动作，保持结构、颜色、材质和标志一致。")
+		}
 	}
-	return prompt + "\n\n" + strings.Join(mentions, " ")
+	if strings.TrimSpace(prompt) == "" {
+		return strings.Join(contextLines, "\n")
+	}
+	return strings.Join(contextLines, "\n") + "\n" + prompt
 }
 
 var assetMentionPattern = regexp.MustCompile(`@\[asset:([^\]]+)\]`)

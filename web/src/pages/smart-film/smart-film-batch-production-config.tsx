@@ -1,6 +1,7 @@
 import { Button, InputNumber, Select, Tag } from "antd";
 
 import type { SmartFilmBatch } from "@/services/api/smart-film-batches";
+import { friendlyModelDisplayName } from "@/lib/model-display-names";
 
 type ProductionMode = "fixed" | "smart" | "";
 
@@ -61,9 +62,11 @@ export function SmartFilmBatchProductionConfig({
     onShotDurationChange: (index: number, value: number) => void;
     onTargetDurationChange: (value: number | null) => void;
 }) {
+    const videoModelValue = batch.config.defaultVideoModel || effectiveVideoModel || "";
+    const videoModelLabel = videoModelValue ? friendlyModelDisplayName(videoModelValue) : "未配置（必填）";
     return (
         <>
-            <section className="smart-film-production-config smart-film-skill-edit">
+            {!batch.scripts.length ? <section className="smart-film-production-config smart-film-skill-edit">
                 <div className="smart-film-production-config-head">
                     <div>
                         <strong>项目制作技能</strong>
@@ -105,16 +108,16 @@ export function SmartFilmBatchProductionConfig({
                 <p className="smart-film-skill-edit-note">
                     {productionLocked ? "已有项目进入制作，技能和版本已锁定。" : batch.scripts.length ? "更换技能不会自动重写已有剧本；建议更换后重新生成剧本，再创建项目。" : "选择并应用后，后续剧本、资产、分镜和视频都会使用这一个 Skill。"}
                 </p>
-            </section>
+            </section> : null}
 
             {batch.scripts.length ? (
                 <section className="smart-film-production-config">
                     <div className="smart-film-production-config-head">
                         <div>
                             <strong>制作规格与分镜策略</strong>
-                            <span>剧本确认后再决定分镜。模型已在创建本次项目时固定，后续不再重复选择。</span>
+                            <span>剧本确认后再决定分镜。视频模型为必填项，已在创建本次项目时固定，后续不再重复选择。</span>
                         </div>
-                        <Tag bordered={false}>{productionLocked ? "已锁定" : productionSaving ? "保存中" : productionConfigValid && productionDraftMatchesSaved ? "已设置" : productionModeDraft ? "待完善" : "待设置"}</Tag>
+                        <Tag color={!videoModelValue ? "red" : undefined} bordered={false}>{!videoModelValue ? "缺少视频模型" : productionLocked ? "已锁定" : productionSaving ? "保存中" : productionConfigValid && productionDraftMatchesSaved ? "已设置" : productionModeDraft ? "待完善" : "待设置"}</Tag>
                     </div>
                     <div className="smart-film-production-mode-row">
                         <label>
@@ -167,7 +170,7 @@ export function SmartFilmBatchProductionConfig({
                         </div>
                     ) : null}
                     <div className="smart-film-production-config-foot">
-                        <span>视频模型：{batch.config.defaultVideoModel || effectiveVideoModel || "未配置"}</span>
+                        <span>视频模型（必填）：{videoModelLabel}</span>
                         <span>
                             {productionLocked
                                 ? "项目已经开始制作，制作规格不可再修改。"

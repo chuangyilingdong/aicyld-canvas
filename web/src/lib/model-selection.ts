@@ -3,6 +3,7 @@ import { normalizeVideoBoolean, normalizeVideoResolutionValue, videoResolutionCo
 import { imageSizePresets } from "@/lib/image-size-presets";
 import { sanitizeVideoPriceQuote, seedancePortraitLabel, seedancePortraitModel } from "@/lib/seedance-portrait";
 import { textMediaReferenceLimit } from "@/lib/media-review-model";
+import { friendlyModelDisplayName } from "@/lib/model-display-names";
 import { channelModelProfile, filterModelsByCapability, modelOptionName, normalizeModelOptionValue, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 
 export type ModelInputSummary = {
@@ -160,7 +161,7 @@ export function configuredModelDisplayName(config: AiConfig, value: string) {
     if (portrait) return portrait;
     const model = modelOptionName(value);
     const channel = resolveModelChannel(config, value);
-    return channelModelProfile(channel, model)?.displayName?.trim() || model;
+    return channelModelProfile(channel, model)?.displayName?.trim() || friendlyModelDisplayName(model);
 }
 
 // Shared by selection and paid submission, including retries and batch jobs.
