@@ -6,7 +6,7 @@ import (
 )
 
 // runninghub-default-channels.json is generated from the RunningHub public
-// model registry and pricing snapshot on 2026-11-19. It contains no secrets.
+// model registry and pricing snapshot on 2026-12-01. It contains no secrets.
 //
 //go:embed runninghub-default-channels.json
 var runningHubDefaultChannelsJSON []byte

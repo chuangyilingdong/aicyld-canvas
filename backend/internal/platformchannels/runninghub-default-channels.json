@@ -60,7 +60,11 @@
       "rh-speech-2.8-hd",
       "rh-speech-2.8-turbo",
       "rh-mureka-v9-bgm",
-      "rh-mureka-v9-song"
+      "rh-mureka-v9-song",
+      "rh-doubao-seed-audio-1.5-generation",
+      "rh-doubao-seed-audio-1.5-separation",
+      "rh-doubao-seed-audio-1.5-voice-over",
+      "rh-doubao-seed-audio-1.5-dubbing"
     ],
     "modelProfiles": [
       {
@@ -3332,6 +3336,169 @@
         "providerModelKey": "mureka-ai/mureka-v9/generate-song",
         "capabilityConfig": {
           "version": 1
+        }
+      },
+      {
+        "model": "rh-doubao-seed-audio-1.5-generation",
+        "displayName": "豆包 Seed Audio 1.5 · 音频生成",
+        "family": "豆包 Seed Audio 1.5",
+        "capability": "audio",
+        "protocol": "runninghub-standard-audio",
+        "providerModelKey": "bytedance/doubao-seed-audio-1.5/audio-generation",
+        "capabilityConfig": {
+          "version": 1,
+          "audio": {
+            "promptRequired": true,
+            "references": {
+              "promptMaxChars": 5000,
+              "minImages": 0,
+              "maxImages": 1,
+              "maxImageBytes": 10485760,
+              "minAudios": 0,
+              "maxAudios": 6,
+              "maxAudioBytes": 15728640,
+              "minAudioDurationSeconds": 2,
+              "maxAudioDurationSeconds": 30,
+              "maxAudioTotalDurationSeconds": 180
+            }
+          }
+        }
+      },
+      {
+        "model": "rh-doubao-seed-audio-1.5-separation",
+        "displayName": "豆包 Seed Audio 1.5 · 音频分轨",
+        "family": "豆包 Seed Audio 1.5",
+        "capability": "audio",
+        "protocol": "runninghub-standard-audio",
+        "providerModelKey": "bytedance/doubao-seed-audio-1.5/audio-separation",
+        "capabilityConfig": {
+          "version": 1,
+          "audio": {
+            "promptRequired": true,
+            "references": {
+              "promptMaxChars": 5000,
+              "minImages": 0,
+              "maxImages": 0,
+              "maxImageBytes": 0,
+              "minAudios": 1,
+              "maxAudios": 1,
+              "maxAudioBytes": 94371840,
+              "minAudioDurationSeconds": 2,
+              "maxAudioDurationSeconds": 360,
+              "maxAudioTotalDurationSeconds": 360
+            }
+          }
+        }
+      },
+      {
+        "model": "rh-doubao-seed-audio-1.5-voice-over",
+        "displayName": "豆包 Seed Audio 1.5 · 视频配音",
+        "family": "豆包 Seed Audio 1.5",
+        "capability": "video",
+        "protocol": "runninghub-standard-video",
+        "providerModelKey": "bytedance/doubao-seed-audio-1.5/video-voice-over",
+        "capabilityConfig": {
+          "version": 1,
+          "video": {
+            "references": {
+              "promptMaxChars": 5000,
+              "promptMaxUtf16Units": 0,
+              "minImages": 0,
+              "maxImages": 0,
+              "maxImageBytes": 0,
+              "maxVideos": 1,
+              "maxVideoBytes": 209715200,
+              "minVideoDurationSeconds": 4,
+              "maxVideoDurationSeconds": 360,
+              "maxVideoTotalDurationSeconds": 360,
+              "maxAudios": 6,
+              "maxAudioBytes": 15728640,
+              "minAudioDurationSeconds": 2,
+              "maxAudioDurationSeconds": 30,
+              "maxAudioTotalDurationSeconds": 180
+            },
+            "duration": {
+              "selection": "range",
+              "min": 4,
+              "max": 360,
+              "step": 1,
+              "default": 4
+            },
+            "durationSupported": false,
+            "ratios": [],
+            "defaultRatio": "",
+            "resolutions": [],
+            "defaultResolution": "",
+            "generateAudio": {
+              "supported": false,
+              "default": false
+            },
+            "watermark": {
+              "supported": false,
+              "default": false
+            },
+            "operations": [
+              "reference_to_video"
+            ],
+            "defaultOperation": "reference_to_video"
+          }
+        }
+      },
+      {
+        "model": "rh-doubao-seed-audio-1.5-dubbing",
+        "displayName": "豆包 Seed Audio 1.5 · 视频翻配",
+        "family": "豆包 Seed Audio 1.5",
+        "capability": "video",
+        "protocol": "runninghub-standard-video",
+        "providerModelKey": "bytedance/doubao-seed-audio-1.5/video-dubbing",
+        "capabilityConfig": {
+          "version": 1,
+          "video": {
+            "references": {
+              "promptMaxChars": 0,
+              "promptMaxUtf16Units": 0,
+              "minImages": 0,
+              "maxImages": 0,
+              "maxImageBytes": 0,
+              "maxVideos": 1,
+              "maxVideoBytes": 209715200,
+              "minVideoDurationSeconds": 4,
+              "maxVideoDurationSeconds": 360,
+              "maxVideoTotalDurationSeconds": 360,
+              "maxAudios": 0,
+              "maxAudioBytes": 0,
+              "minAudioDurationSeconds": 0,
+              "maxAudioDurationSeconds": 0,
+              "maxAudioTotalDurationSeconds": 0
+            },
+            "duration": {
+              "selection": "range",
+              "min": 4,
+              "max": 360,
+              "step": 1,
+              "default": 4
+            },
+            "durationSupported": false,
+            "ratios": [],
+            "defaultRatio": "",
+            "resolutions": [],
+            "defaultResolution": "",
+            "generateAudio": {
+              "supported": false,
+              "default": false
+            },
+            "watermark": {
+              "supported": false,
+              "default": false
+            },
+            "operations": [
+              "reference_to_video"
+            ],
+            "defaultOperation": "reference_to_video",
+            "optionalPromptOperations": [
+              "reference_to_video"
+            ]
+          }
         }
       },
       {

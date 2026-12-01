@@ -59,9 +59,21 @@ export function groupModelsByDisplayName(config: AiConfig, models: string[]): Di
 
 const IMAGE_OPERATION_LABEL_PATTERN = /(?:文生图|图生图|图片编辑|图改图|局部重绘|图层拆分|text[-_\s/]*to[-_\s/]*image|image[-_\s/]*to[-_\s/]*image|image[-_\s/]*edit|edit|stable[-_\s/]*token)/gi;
 
+const LEGACY_IMAGE_FAMILY_LABELS: Record<string, string> = {
+    "Lib Image 2.6 Pro · Sunburst": "GPT Image 2.6 高质量",
+    "Lib Image 2.6 Pro · Flare": "GPT Image 2.6 高速度",
+    "Lib Image 2.5 Pro · Sunburst": "GPT Image 2.5 高质量",
+    "Lib Image 2.5 Pro · Flare": "GPT Image 2.5 高速度",
+};
+
+export function normalizeImageFamilyLabel(value: string) {
+    const trimmed = value.trim();
+    return LEGACY_IMAGE_FAMILY_LABELS[trimmed] || trimmed;
+}
+
 export function imageModelFamilyLabel(config: AiConfig, value: string) {
     const channel = resolveModelChannel(config, value);
-    const configuredFamily = channel.modelProfiles?.find((item) => item.model === modelOptionName(value))?.family?.trim();
+    const configuredFamily = normalizeImageFamilyLabel(channel.modelProfiles?.find((item) => item.model === modelOptionName(value))?.family || "");
     if (configuredFamily) return configuredFamily;
     const displayName = configuredModelDisplayName(config, value);
     const family = displayName
@@ -71,10 +83,10 @@ export function imageModelFamilyLabel(config: AiConfig, value: string) {
         .replace(/[\s/|·_-]+$/g, "")
         .trim();
     const comparable = family.toLowerCase();
-    if (comparable.includes("gpt-image-2.6/sunburst")) return "Lib Image 2.6 Pro · Sunburst";
-    if (comparable.includes("gpt-image-2.6/flare")) return "Lib Image 2.6 Pro · Flare";
-    if (comparable.includes("gpt-image-2.5/sunburst")) return "Lib Image 2.5 Pro · Sunburst";
-    if (comparable.includes("gpt-image-2.5/flare")) return "Lib Image 2.5 Pro · Flare";
+    if (comparable.includes("gpt-image-2.6/sunburst")) return "GPT Image 2.6 高质量";
+    if (comparable.includes("gpt-image-2.6/flare")) return "GPT Image 2.6 高速度";
+    if (comparable.includes("gpt-image-2.5/sunburst")) return "GPT Image 2.5 高质量";
+    if (comparable.includes("gpt-image-2.5/flare")) return "GPT Image 2.5 高速度";
     if (comparable.includes("seedream-v5-pro")) return "Seedream 5 Pro";
     if (comparable.includes("seedream-v5.5-layer")) return "Seedream 5.5 图层拆分";
     if (comparable.includes("seedream-v5.5")) return "Seedream 5.5";
@@ -186,7 +198,7 @@ export function portraitGenerationError(config: AiConfig, model: string, resolut
  * 只有三种能力来源可以限制用户：服务端目录带版本号的声明、部署方配置的系统渠道、用户在「能力与参数」里亲手改过的值。
  * 设置页自动补出的默认能力只用来填充界面选项，不代表上游的真实上限，因此不能置灰模型或裁掉参考素材。
  */
-export function hasDeclaredModelCapability(config: AiConfig, model: string, capability: "image" | "video") {
+export function hasDeclaredModelCapability(config: AiConfig, model: string, capability: "image" | "video" | "audio") {
     const channel = resolveModelChannel(config, model);
     const profile = channelModelProfile(channel, modelOptionName(model));
     if (!profile?.capabilityConfig?.[capability]) return false;
@@ -242,6 +254,15 @@ export function modelCompatibilityError(config: AiConfig, model: string, require
     }
 
     if (!input) return "";
+
+    if (capability === "audio") {
+        const audio = modelCapabilityConfigFor(config, model).audio;
+        if (!audio || !hasDeclaredModelCapability(config, model, "audio")) return "";
+        if (input.videoCount > 0) return "音频模型不支持参考视频";
+        if (visualInputCount > audio.references.maxImages) return audio.references.maxImages > 0 ? `最多支持 ${audio.references.maxImages} 张参考图` : "音频模型不支持参考图片";
+        if (input.audioCount > audio.references.maxAudios) return audio.references.maxAudios > 0 ? `最多支持 ${audio.references.maxAudios} 个参考音频` : "音频模型不支持参考音频";
+        return "";
+    }
 
     if (capability === "text") {
         if (input.audioCount > 0) return "文本模型不支持参考音频";

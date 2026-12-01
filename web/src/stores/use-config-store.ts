@@ -383,6 +383,7 @@ export type ModelChannel = {
         icon?: string;
         capability: ModelCapability;
         protocol?: ModelProtocol;
+        providerModelKey?: string;
         referenceMediaTransport?: ReferenceMediaTransport;
         authType?: string;
         capabilityConfig?: ModelCapabilityConfig;
@@ -431,6 +432,8 @@ export type AiConfig = {
     videoGenerateAudio: string;
     videoWatermark: string;
     videoArkPrivateAssetUpload: string; videoDraft: string; videoReturnLastFrame?: string;
+    runningHubDubbingTargetLanguage?: string;
+    runningHubDialogueEnhancement?: string;
     systemPrompt: string;
     models: string[];
     imageModels: string[];
@@ -486,6 +489,8 @@ export const defaultConfig: AiConfig = {
     videoGenerateAudio: "true",
     videoWatermark: "false",
     videoArkPrivateAssetUpload: "true", videoDraft: "false", videoReturnLastFrame: "false",
+    runningHubDubbingTargetLanguage: "en",
+    runningHubDialogueEnhancement: "off",
     systemPrompt: "",
     models: [],
     imageModels: [],
@@ -817,6 +822,8 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
             videoGenerateAudio: normalizeVideoBoolean(config.videoGenerateAudio) ?? "true",
             videoWatermark: normalizeVideoBoolean(config.videoWatermark) ?? "false",
             videoArkPrivateAssetUpload: normalizeVideoBoolean(config.videoArkPrivateAssetUpload) ?? "true", videoDraft: normalizeVideoBoolean(config.videoDraft) ?? "false",
+            runningHubDubbingTargetLanguage: typeof config.runningHubDubbingTargetLanguage === "string" && config.runningHubDubbingTargetLanguage.trim() ? config.runningHubDubbingTargetLanguage.trim() : "en",
+            runningHubDialogueEnhancement: ["off", "low", "medium", "high"].includes(String(config.runningHubDialogueEnhancement || "").trim()) ? String(config.runningHubDialogueEnhancement).trim() : "off",
             transparentBackground: config.transparentBackground === "true" ? "true" : "false",
             imageOutputFormat: typeof config.imageOutputFormat === "string" && config.imageOutputFormat.trim() ? config.imageOutputFormat.trim().toLowerCase() : "png",
             canvasImageCount: config.canvasImageCount || defaultConfig.canvasImageCount,

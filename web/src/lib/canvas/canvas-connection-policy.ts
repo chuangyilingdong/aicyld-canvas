@@ -1,5 +1,7 @@
 import { maxModelInputCapacity, type ModelInputSummary } from "@/lib/model-selection";
 import { getNodeAcceptedInputKinds, getNodeGenerationMode, getNodeInputKind, getNodeMaxInputCount } from "@/lib/canvas/node-registry";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { RUNNINGHUB_DOUBAO_AUDIO_ENDPOINTS, runningHubDoubaoEndpoint } from "@/lib/runninghub-doubao-audio";
 import type { AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 
@@ -52,7 +54,24 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
     }
     if (mode === "text" && input.audioCount > 0) return "文本生成节点不能连接参考音频";
     if (mode === "audio" && input.characterCount > 1) return "角色配音一次只能连接一个角色卡";
-    if (mode === "audio" && (input.imageCount > 0 || input.videoCount > 0 || input.audioCount > 0)) return "音频生成节点只接受文本或单个角色卡输入";
+    if (mode === "audio") {
+        const model = target.metadata?.model || config.audioModel || config.model;
+        const audioReferences = modelCapabilityConfigFor(config, model).audio?.references;
+        if (audioReferences) {
+            if (runningHubDoubaoEndpoint(config, model) === RUNNINGHUB_DOUBAO_AUDIO_ENDPOINTS.generation && input.imageCount > 0 && input.audioCount > 0) {
+                return "豆包 Seed Audio 音频生成不能同时连接参考图和参考音频";
+            }
+            if (input.videoCount > 0) return "当前音频模型不接受参考视频";
+            if (!options.ignoreCapacity && input.imageCount > audioReferences.maxImages) {
+                return audioReferences.maxImages > 0 ? `当前音频模型最多支持 ${audioReferences.maxImages} 张参考图` : "当前音频模型不支持参考图";
+            }
+            if (!options.ignoreCapacity && input.audioCount > audioReferences.maxAudios) {
+                return audioReferences.maxAudios > 0 ? `当前音频模型最多支持 ${audioReferences.maxAudios} 条参考音频` : "当前音频模型不支持参考音频";
+            }
+            return "";
+        }
+        if (input.imageCount > 0 || input.videoCount > 0 || input.audioCount > 0) return "音频生成节点只接受文本或单个角色卡输入";
+    }
     return "";
 }
 

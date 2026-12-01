@@ -10,11 +10,29 @@ import (
 // channel files described the first frame as a one-image operation, although
 // the same upstream endpoint accepts a second image as the last frame.
 func repairKnownProfile(profile ModelProfile) ModelProfile {
-	if strings.TrimSpace(profile.Family) == "" {
+	family := strings.TrimSpace(profile.Family)
+	if repaired := legacyModelFamily(family); repaired != "" {
+		profile.Family = repaired
+	} else if family == "" {
 		profile.Family = knownModelFamily(profile.Model)
 	}
 	profile = repairPersistedRunningHubProfiles(profile)
 	return repairKnownCapability(profile)
+}
+
+func legacyModelFamily(family string) string {
+	switch strings.TrimSpace(family) {
+	case "Lib Image 2.6 Pro · Sunburst":
+		return "GPT Image 2.6 高质量"
+	case "Lib Image 2.6 Pro · Flare":
+		return "GPT Image 2.6 高速度"
+	case "Lib Image 2.5 Pro · Sunburst":
+		return "GPT Image 2.5 高质量"
+	case "Lib Image 2.5 Pro · Flare":
+		return "GPT Image 2.5 高速度"
+	default:
+		return ""
+	}
 }
 
 // repairPersistedRunningHubProfiles upgrades capability fields added after a
@@ -103,17 +121,27 @@ func repairPersistedRunningHubProfiles(profile ModelProfile) ModelProfile {
 	return profile
 }
 
+var gptImage26PresetSizes = []string{
+	"auto",
+	"1024x1024", "1536x1024", "1024x1536", "1824x1024", "1024x1824",
+	"1360x1024", "1024x1360",
+	"2048x2048", "2560x1440", "1440x2560", "2304x1728", "1728x2304",
+	"2496x1664", "1664x2496", "1792x2240", "2240x1792", "3136x1344",
+	"2880x2880", "3840x2160", "2160x3840", "3264x2448", "2448x3264",
+	"3504x2336", "2336x3504", "2560x3200", "3200x2560", "3808x1632",
+}
+
 func knownModelFamily(model string) string {
 	name := strings.ToLower(strings.TrimSpace(model))
 	switch {
 	case strings.HasPrefix(name, "rh-gpt-image-2.6-sunburst-"):
-		return "Lib Image 2.6 Pro · Sunburst"
+		return "GPT Image 2.6 高质量"
 	case strings.HasPrefix(name, "rh-gpt-image-2.6-flare-"):
-		return "Lib Image 2.6 Pro · Flare"
+		return "GPT Image 2.6 高速度"
 	case strings.HasPrefix(name, "rh-gpt-image-2.5-sunburst-"):
-		return "Lib Image 2.5 Pro · Sunburst"
+		return "GPT Image 2.5 高质量"
 	case strings.HasPrefix(name, "rh-gpt-image-2.5-flare-"):
-		return "Lib Image 2.5 Pro · Flare"
+		return "GPT Image 2.5 高速度"
 	case strings.HasPrefix(name, "rh-seedream-v5-pro-"):
 		return "Seedream 5 Pro"
 	case strings.HasPrefix(name, "rh-seedream-v5.5-layer"):
@@ -191,6 +219,21 @@ func repairKnownCapability(profile ModelProfile) ModelProfile {
 		}
 		if strings.Contains(endpoint, "rhart-image-g-2.6-") {
 			image["advanced"] = map[string]any{"options": imageAdvancedOptions(endpoint)}
+			size := objectValue(image["size"])
+			values := stringValues(size["values"])
+			for _, candidate := range gptImage26PresetSizes {
+				if !containsString(values, candidate) {
+					values = append(values, candidate)
+				}
+			}
+			size["parameter"] = "size"
+			size["values"] = values
+			defaultSize, _ := size["default"].(string)
+			if strings.TrimSpace(defaultSize) == "" || !containsString(values, defaultSize) {
+				size["default"] = "auto"
+			}
+			size["allowCustom"] = true
+			image["size"] = size
 			changed = true
 		}
 		if endpoint == "seedream-v5.5/layer-decomposition" {

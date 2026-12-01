@@ -96,6 +96,7 @@ export type ModelCapabilityConfig = {
     text?: TextCapabilityConfig;
     image?: ImageCapabilityConfig;
     video?: VideoCapabilityConfig;
+    audio?: AudioCapabilityConfig;
     /** Local display state; never a supplier capability or request option. */
 };
 
@@ -111,6 +112,22 @@ export type TextCapabilityConfig = {
         maxImageBytes: number;
         maxVideos: number;
         maxVideoBytes: number;
+    };
+};
+
+export type AudioCapabilityConfig = {
+    promptRequired?: boolean;
+    references: {
+        promptMaxChars: number;
+        minImages: number;
+        maxImages: number;
+        maxImageBytes: number;
+        minAudios: number;
+        maxAudios: number;
+        maxAudioBytes: number;
+        minAudioDurationSeconds: number;
+        maxAudioDurationSeconds: number;
+        maxAudioTotalDurationSeconds: number;
     };
 };
 
@@ -142,6 +159,12 @@ export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): M
                   defaultResolution: normalizeCapabilityString(config.video.defaultResolution),
                   operations: normalizeCapabilityStrings(config.video.operations),
                   defaultOperation: normalizeCapabilityString(config.video.defaultOperation),
+              }
+            : undefined,
+        audio: config.audio
+            ? {
+                  ...config.audio,
+                  references: { ...config.audio.references },
               }
             : undefined,
     };

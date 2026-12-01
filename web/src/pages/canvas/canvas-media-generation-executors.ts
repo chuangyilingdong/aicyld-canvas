@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { canGenerateMediaInPlace } from "@/lib/canvas/canvas-generation-layout";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { nextCanvasVersionLabel } from "@/lib/canvas/canvas-layout";
@@ -9,6 +10,7 @@ import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-s
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { projectCanvasGenerationSubmission, rebaseCanvasGenerationTarget } from "@/lib/canvas/canvas-generation-live-target";
+import { runningHubDoubaoProviderOptions } from "@/lib/runninghub-doubao-audio";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 
 import type { CanvasGenerationExecution } from "./canvas-generation-executor-types";
@@ -58,6 +60,8 @@ export async function executeVideoGeneration({
     const versionRootId = isExistingVideoNode && sourceNode ? sourceNode.metadata?.versionOfNodeId || sourceNode.id : undefined;
     const parent = sourceNode?.position || { x: 0, y: 0 };
     const videoGenerationMetadata = buildVideoGenerationMetadata(sourceNode, generationContext, generationConfig);
+    const sourceVideoDurationMs = generationContext.referenceVideos.find((video) => Number(video.durationMs) > 0)?.durationMs;
+    const runningHubProviderOptions = runningHubDoubaoProviderOptions(generationConfig);
     const videoNode: CanvasNodeData = {
         id: videoId,
         type: CanvasNodeType.Video,
@@ -155,6 +159,8 @@ export async function executeVideoGeneration({
                     resolvedCharacterVoices: generationContext.resolvedCharacterVoices,
                     promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                     promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
+                    ...(sourceVideoDurationMs ? { sourceDurationMs: sourceVideoDurationMs } : {}),
+                    ...(runningHubProviderOptions ? { providerOptions: { ...(taskContext?.providerOptions as Record<string, unknown> | undefined), ...runningHubProviderOptions } } : {}),
                     ...videoGenerationMetadata,
                     ...styleMetadata,
                     ...skillMetadata,
@@ -216,6 +222,7 @@ export async function executeAudioGeneration({
             generatedFromNodeId: nodeId,
         }),
     };
+    const sourceAudioDurationMs = generationContext.referenceAudios.find((audio) => Number(audio.durationMs) > 0)?.durationMs;
     registerPendingNodeIds([audioId]);
     const applyAudioNodes = (current: CanvasNodeData[]): CanvasNodeData[] =>
         reuseSourceNode ? current.map((node) => (node.id === nodeId ? rebaseCanvasGenerationTarget(node, audioNode, sourceNode) : node)) : [...current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), audioNode];
@@ -239,6 +246,34 @@ export async function executeAudioGeneration({
 
     startGenerationRequest(audioId, nodeId, nodeId, controller);
     try {
+        const consumeAudioTask = async (task: Parameters<typeof applyGenerationTaskResult>[1]) => {
+            await applyGenerationTaskResult(audioId, task);
+            const outputCount = Math.max(1, task.outputs?.length || 0);
+            if (outputCount <= 1) return;
+            const currentNodes = nodesRef?.current?.length ? nodesRef.current : useCanvasStore.getState().projects.find((project) => project.id === projectId)?.nodes || canvasNodes;
+            const base = currentNodes.find((node) => node.id === audioId) || audioNode;
+            const extraNodes = Array.from({ length: outputCount - 1 }, (_, offset) => {
+                const index = offset + 1;
+                const node = createCanvasNode(CanvasNodeType.Audio, {
+                    x: base.position.x + (index % 2) * 360,
+                    y: base.position.y + Math.floor(index / 2) * 180,
+                }, {
+                    ...audioNode.metadata,
+                    status: NODE_STATUS_LOADING,
+                    taskId: task.id,
+                    taskType: task.type,
+                    taskStatus: task.status,
+                    taskOutputIndex: index,
+                });
+                node.title = `${audioNode.title} · ${index + 1}`;
+                return node;
+            });
+            const nextNodes = [...currentNodes, ...extraNodes];
+            if (nodesRef) nodesRef.current = nextNodes;
+            setNodes(nextNodes);
+            setConnections((current) => [...current, ...extraNodes.map((node) => ({ id: nanoid(), fromNodeId: nodeId, toNodeId: node.id }))]);
+            await Promise.all(extraNodes.map((node) => applyGenerationTaskResult(node.id, task, true)));
+        };
         await runCanvasGenerationTaskToConsumer(
             {
                 projectId,
@@ -249,12 +284,12 @@ export async function executeAudioGeneration({
                 prompt: effectivePrompt,
                 config: generationConfig,
                 signal: controller.signal,
-                metadata: { sourceNodeId: nodeId, ...taskContext, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, resolvedCharacterVoiceKey: generationContext.resolvedCharacterVoices[0]?.voiceKey, ...skillMetadata },
+                metadata: { sourceNodeId: nodeId, ...taskContext, ...(sourceAudioDurationMs ? { sourceDurationMs: sourceAudioDurationMs } : {}), resolvedCharacterVersions: generationContext.resolvedCharacterVersions, resolvedCharacterVoiceKey: generationContext.resolvedCharacterVoices[0]?.voiceKey, ...skillMetadata },
             },
             {
                 onSubmission: (metadata) => projectCanvasGenerationSubmission(nodesRef, setNodes, [audioId], metadata),
                 bindTask: (task) => bindGenerationTask(audioId, task),
-                consumeTask: (task) => applyGenerationTaskResult(audioId, task),
+                consumeTask: consumeAudioTask,
             },
         );
     } finally {

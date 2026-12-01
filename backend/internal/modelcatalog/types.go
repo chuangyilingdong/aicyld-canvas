@@ -8,6 +8,7 @@ type ModelCapabilityConfig struct {
 	Text    *TextCapabilityConfig  `json:"text,omitempty"`
 	Image   *ImageCapabilityConfig `json:"image,omitempty"`
 	Video   *VideoCapabilityConfig `json:"video,omitempty"`
+	Audio   *AudioCapabilityConfig `json:"audio,omitempty"`
 }
 
 type TextCapabilityConfig struct {
@@ -24,6 +25,24 @@ type TextReferenceConfig struct {
 	MaxImageBytes  int64 `json:"maxImageBytes"`
 	MaxVideos      int   `json:"maxVideos"`
 	MaxVideoBytes  int64 `json:"maxVideoBytes"`
+}
+
+type AudioCapabilityConfig struct {
+	PromptRequired bool                 `json:"promptRequired,omitempty"`
+	References     AudioReferenceConfig `json:"references"`
+}
+
+type AudioReferenceConfig struct {
+	PromptMaxChars               int   `json:"promptMaxChars"`
+	MinImages                    int   `json:"minImages"`
+	MaxImages                    int   `json:"maxImages"`
+	MaxImageBytes                int64 `json:"maxImageBytes"`
+	MinAudios                    int   `json:"minAudios"`
+	MaxAudios                    int   `json:"maxAudios"`
+	MaxAudioBytes                int64 `json:"maxAudioBytes"`
+	MinAudioDurationSeconds      int   `json:"minAudioDurationSeconds"`
+	MaxAudioDurationSeconds      int   `json:"maxAudioDurationSeconds"`
+	MaxAudioTotalDurationSeconds int   `json:"maxAudioTotalDurationSeconds"`
 }
 
 type ImageCapabilityConfig struct {

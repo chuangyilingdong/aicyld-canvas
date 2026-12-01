@@ -73,10 +73,7 @@ func normalizedChannelModelCapability(channelModel *model.ChannelModel) (*ModelC
 		return nil, errors.New("渠道模型为空")
 	}
 	capability := normalizeCapability(channelModel.Capability)
-	if capability == "audio" {
-		return nil, nil
-	}
-	if capability != "text" && capability != "image" && capability != "video" {
+	if capability != "text" && capability != "image" && capability != "video" && capability != "audio" {
 		return nil, fmt.Errorf("不支持的渠道模型能力：%s", channelModel.Capability)
 	}
 	config, err := DecodeModelCapabilityConfig(channelModel.CapabilityConfigJSON)
@@ -95,7 +92,7 @@ func NormalizeModelCapabilityConfig(capability string, protocol string, input *M
 }
 
 func NormalizeModelCapabilityConfigForModel(capability string, protocol string, modelName string, input *ModelCapabilityConfig) (*ModelCapabilityConfig, error) {
-	if capability != "text" && capability != "image" && capability != "video" {
+	if capability != "text" && capability != "image" && capability != "video" && capability != "audio" {
 		return nil, nil
 	}
 	if capability == "text" {
@@ -123,6 +120,16 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 		value := &ModelCapabilityConfig{Version: 1, Image: applyModelSpecificImageCapability(input.Image, protocol, modelName, "")}
 		if err := validateImageCapabilityConfig(value.Image); err != nil {
+			return nil, err
+		}
+		return value, nil
+	}
+	if capability == "audio" {
+		if input == nil || input.Audio == nil {
+			return &ModelCapabilityConfig{Version: 1, Audio: &AudioCapabilityConfig{}}, nil
+		}
+		value := &ModelCapabilityConfig{Version: 1, Audio: input.Audio}
+		if err := validateAudioCapabilityConfig(value.Audio); err != nil {
 			return nil, err
 		}
 		return value, nil
@@ -253,8 +260,18 @@ func NormalizeModelCapabilityDraft(draft ModelCapabilityDraft) (*ModelCapability
 		} else {
 			result = ApplyLocalVideoContract(localItem, result)
 		}
+		if input.Audio != nil {
+			normalizedAudio, err := NormalizeModelCapabilityConfigForModel("audio", protocol, modelName, &ModelCapabilityConfig{Version: 1, Audio: input.Audio})
+			if err != nil {
+				return nil, err
+			}
+			result.Audio = normalizedAudio.Audio
+		}
 	} else {
 		result = ApplyLocalVideoContract(localItem, result)
+	}
+	if capability == "audio" && result.Audio == nil {
+		result.Audio = &AudioCapabilityConfig{}
 	}
 
 	if result.Video != nil {
@@ -298,10 +315,6 @@ func appendUniqueString(values []string, value string) []string {
 // 渠道模型能力参数是唯一事实来源，前台模型供应线路直接引用该规格。
 func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capability string) (CapabilitySpec, error) {
 	spec := CapabilitySpec{Version: 1, Capability: capability, Inputs: map[string]InputConstraint{}, Options: map[string]OptionConstraint{}}
-	// 音频模型当前没有可编辑的渠道能力 JSON，使用空能力规格表示“无额外路由约束”。
-	if capability == "audio" {
-		return spec, nil
-	}
 	if config == nil {
 		switch capability {
 		case "text":
@@ -310,6 +323,8 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			return spec, kernel.BadAuthRequest("渠道图片模型尚未配置能力参数")
 		case "video":
 			return spec, kernel.BadAuthRequest("渠道视频模型尚未配置能力参数")
+		case "audio":
+			return spec, kernel.BadAuthRequest("渠道音频模型尚未配置能力参数")
 		default:
 			return spec, kernel.BadAuthRequest("渠道模型尚未配置能力参数")
 		}
@@ -349,6 +364,13 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		if image.FixedOutputs > 0 {
 			spec.Options["count"] = numericRange(float64(image.FixedOutputs), float64(image.FixedOutputs), float64(image.FixedOutputs))
 		}
+	case "audio":
+		if config.Audio == nil {
+			return spec, kernel.BadAuthRequest("渠道音频模型尚未配置能力参数")
+		}
+		audio := config.Audio
+		addInputConstraint(spec.Inputs, "image", audio.References.MinImages, audio.References.MaxImages)
+		addInputConstraint(spec.Inputs, "audio", audio.References.MinAudios, audio.References.MaxAudios)
 	case "video":
 		if config.Video == nil {
 			return spec, kernel.BadAuthRequest("渠道视频模型尚未配置能力参数")
@@ -421,6 +443,31 @@ func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
 	}
 	if value.References.MaxImageBytes < 0 || value.References.MaxVideoBytes < 0 {
 		return kernel.BadAuthRequest("引用素材大小限制不能小于 0")
+	}
+	return nil
+}
+
+func validateAudioCapabilityConfig(value *AudioCapabilityConfig) error {
+	if value == nil {
+		return kernel.BadAuthRequest("音频模型能力参数不能为空")
+	}
+	refs := value.References
+	if refs.PromptMaxChars < 0 || refs.PromptMaxChars > 1000000 {
+		return kernel.BadAuthRequest("音频提示词最大字符数必须在 0-1000000 之间")
+	}
+	for name, number := range map[string]int{"最小图片引用数": refs.MinImages, "最大图片引用数": refs.MaxImages, "最小音频引用数": refs.MinAudios, "最大音频引用数": refs.MaxAudios} {
+		if number < 0 || number > 100 {
+			return kernel.BadAuthRequest(name + "必须在 0-100 之间")
+		}
+	}
+	if refs.MinImages > refs.MaxImages || refs.MinAudios > refs.MaxAudios {
+		return kernel.BadAuthRequest("音频模型最小引用数不能大于最大引用数")
+	}
+	if refs.MaxImageBytes < 0 || refs.MaxAudioBytes < 0 || refs.MinAudioDurationSeconds < 0 || refs.MaxAudioDurationSeconds < 0 || refs.MaxAudioTotalDurationSeconds < 0 {
+		return kernel.BadAuthRequest("音频模型素材大小和时长限制不能小于 0")
+	}
+	if refs.MaxAudioDurationSeconds > 0 && refs.MinAudioDurationSeconds > refs.MaxAudioDurationSeconds {
+		return kernel.BadAuthRequest("音频最短时长不能大于最长时长")
 	}
 	return nil
 }

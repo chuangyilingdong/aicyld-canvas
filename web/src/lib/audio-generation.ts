@@ -27,6 +27,13 @@ export const audioFormatOptions = [
 // TokenHub will forward it, but MiniMax does not declare a content type for it.
 export const minimaxAudioFormatOptions = audioFormatOptions.filter((item) => item.value !== "opus");
 
+const doubaoAudioFormatOptions = [
+    { value: "wav", label: "WAV" },
+    { value: "mp3", label: "MP3" },
+    { value: "pcm", label: "PCM" },
+    { value: "ogg_opus", label: "OGG Opus" },
+];
+
 // BeefAPI MiniMax speech: voice is a MiniMax system/cloned ID, not OpenAI alloy.
 // Documented example is male-qn-qingse; these are the T2A 系统音色.
 export const minimaxSpeechVoiceOptions = [
@@ -46,7 +53,7 @@ export const minimaxSpeechVoiceOptions = [
     { value: "audiobook_female_2", label: "女有声书 2" },
 ];
 
-export type AudioSpeechKind = "openai" | "minimax-speech" | "minimax-music" | "mureka-song";
+export type AudioSpeechKind = "openai" | "minimax-speech" | "minimax-music" | "mureka-song" | "doubao-audio";
 
 export type AudioSpeechProfile = {
     kind: AudioSpeechKind;
@@ -75,6 +82,7 @@ export function audioModelId(model: string) {
 
 export function audioSpeechKind(model: string): AudioSpeechKind {
     const id = audioModelId(model);
+    if (id.includes("doubao-seed-audio") || id.includes("seed-audio-1.5")) return "doubao-audio";
     if (id.includes("mureka") && id.includes("song")) return "mureka-song";
     if (id.includes("minimax-speech")) return "minimax-speech";
     if (id.includes("minimax-music")) return "minimax-music";
@@ -94,6 +102,24 @@ export function requiresAudioLyrics(model: string) {
 
 export function audioSpeechProfile(model = ""): AudioSpeechProfile {
     const kind = audioSpeechKind(model);
+    if (kind === "doubao-audio") {
+        return {
+            kind,
+            voices: [],
+            formats: doubaoAudioFormatOptions,
+            defaultVoice: "",
+            defaultFormat: "wav",
+            speedMin: 1,
+            speedMax: 1,
+            speedOptions: ["1"],
+            showVoice: false,
+            showSpeed: false,
+            showPitch: false,
+            showVolume: false,
+            showInstructions: false,
+            showLyrics: false,
+        };
+    }
     if (kind === "minimax-speech") {
         return {
             kind,

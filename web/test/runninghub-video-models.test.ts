@@ -11,7 +11,8 @@ const channels = JSON.parse(readFileSync(new URL("../../backend/internal/platfor
         protocol: string;
         providerModelKey?: string;
         capabilityConfig?: {
-            video?: { operations?: string[]; taskTypeConstraints?: boolean };
+            video?: { operations?: string[]; taskTypeConstraints?: boolean; optionalPromptOperations?: string[]; durationSupported?: boolean; references?: { maxVideos?: number; maxAudios?: number; minVideoDurationSeconds?: number; maxVideoDurationSeconds?: number } };
+            audio?: { promptRequired?: boolean; references?: { minAudios?: number; maxAudios?: number; maxImages?: number; maxAudioDurationSeconds?: number } };
             text?: { references?: { maxVideos?: number; maxVideoBytes?: number } };
         };
     }>;
@@ -53,6 +54,39 @@ test("RunningHub AI exposes the Topaz image upscaler without leaking it into nor
     expect(profile?.providerModelKey).toBe("topazlabs/image-upscale-standard-v2");
     expect(profile?.capability).toBe("image");
     expect(profile?.protocol).toBe("runninghub-standard-image");
+});
+
+test("Doubao Seed Audio 1.5 exposes all four documented media endpoints", () => {
+    const generation = profile("aicyld-runninghub", "rh-doubao-seed-audio-1.5-generation");
+    expect(generation?.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/audio-generation");
+    expect(generation?.capability).toBe("audio");
+    expect(generation?.protocol).toBe("runninghub-standard-audio");
+    expect(generation?.capabilityConfig?.audio?.references).toMatchObject({ minAudios: 0, maxAudios: 6, maxImages: 1 });
+
+    const separation = profile("aicyld-runninghub", "rh-doubao-seed-audio-1.5-separation");
+    expect(separation?.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/audio-separation");
+    expect(separation?.capability).toBe("audio");
+    expect(separation?.capabilityConfig?.audio?.references).toMatchObject({ minAudios: 1, maxAudios: 1, maxAudioDurationSeconds: 360 });
+
+    const voiceOver = profile("aicyld-runninghub", "rh-doubao-seed-audio-1.5-voice-over");
+    expect(voiceOver?.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/video-voice-over");
+    expect(voiceOver?.capability).toBe("video");
+    expect(voiceOver?.protocol).toBe("runninghub-standard-video");
+    expect(voiceOver?.capabilityConfig?.video).toMatchObject({ durationSupported: false, operations: ["reference_to_video"] });
+    expect(voiceOver?.capabilityConfig?.video?.references).toMatchObject({ maxVideos: 1, maxAudios: 6, minVideoDurationSeconds: 4, maxVideoDurationSeconds: 360 });
+
+    const dubbing = profile("aicyld-runninghub", "rh-doubao-seed-audio-1.5-dubbing");
+    expect(dubbing?.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/video-dubbing");
+    expect(dubbing?.capability).toBe("video");
+    expect(dubbing?.capabilityConfig?.video?.operations).toEqual(["reference_to_video"]);
+    expect(dubbing?.capabilityConfig?.video?.optionalPromptOperations).toEqual(["reference_to_video"]);
+    expect(dubbing?.capabilityConfig?.video?.references).toMatchObject({ maxVideos: 1, maxAudios: 0, minVideoDurationSeconds: 4, maxVideoDurationSeconds: 360 });
+    expect(cn?.models).toEqual(expect.arrayContaining([
+        "rh-doubao-seed-audio-1.5-generation",
+        "rh-doubao-seed-audio-1.5-separation",
+        "rh-doubao-seed-audio-1.5-voice-over",
+        "rh-doubao-seed-audio-1.5-dubbing",
+    ]));
 });
 
 test("web removes desktop-only depth capture and local whisper entry points", () => {

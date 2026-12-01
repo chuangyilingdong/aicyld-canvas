@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { defaultModelCapabilityConfig, normalizeImageValue } from "@/lib/model-capabilities";
-import { groupImageModelsByFamily, imageModelFamilyLabel, resolveCompatibleModel } from "@/lib/model-selection";
+import { groupImageModelsByFamily, imageModelFamilyLabel, normalizeImageFamilyLabel, resolveCompatibleModel } from "@/lib/model-selection";
 import { encodeChannelModel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 
 function imageConfig(maxImages: number, formats: string[]) {
@@ -44,7 +44,7 @@ describe("image model family routing", () => {
         const groups = groupImageModelsByFamily(config, selectableModelsByCapability(config, "image"));
         expect(groups).toHaveLength(1);
         expect(groups[0].models).toEqual([t2i, i2i]);
-        expect(imageModelFamilyLabel(config, i2i)).toBe("Lib Image 2.6 Pro · Sunburst");
+        expect(imageModelFamilyLabel(config, i2i)).toBe("GPT Image 2.6 高质量");
     });
 
     test("merges the same public system family exposed through multiple internal channels", () => {
@@ -58,6 +58,24 @@ describe("image model family routing", () => {
         const groups = groupImageModelsByFamily(duplicated, selectableModelsByCapability(duplicated, "image"));
         expect(groups).toHaveLength(1);
         expect(groups[0]?.models).toHaveLength(4);
+    });
+
+    test("normalizes legacy Lib labels and merges duplicate GPT system families", () => {
+        const legacyProfiles = profiles.map((item) => ({ ...item, family: "Lib Image 2.6 Pro · Sunburst", capability: "image" as const }));
+        const gptProfiles = profiles.map((item) => ({ ...item, family: "GPT Image 2.6 高质量", capability: "image" as const }));
+        const duplicated = {
+            ...config,
+            channels: [
+                { ...config.channels[0], id: "legacy", modelProfiles: legacyProfiles },
+                { ...config.channels[0], id: "gpt", modelProfiles: gptProfiles },
+            ],
+        } as AiConfig;
+        expect(normalizeImageFamilyLabel("Lib Image 2.6 Pro · Sunburst")).toBe("GPT Image 2.6 高质量");
+        const groups = groupImageModelsByFamily(duplicated, selectableModelsByCapability(duplicated, "image"));
+        expect(groups).toHaveLength(1);
+        expect(groups[0]?.label).toBe("GPT Image 2.6 高质量");
+        expect(groups[0]?.models).toHaveLength(4);
+        expect(imageModelFamilyLabel(duplicated, groups[0]!.models[0]!)).not.toContain("Lib Image");
     });
 
     test("routes by connected reference count", () => {

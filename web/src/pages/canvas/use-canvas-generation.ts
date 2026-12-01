@@ -274,7 +274,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     );
 
     const applyGenerationTaskResult = useCallback(
-        async (nodeId: string, task: GenerationTask, isNodeOwned: () => boolean = () => true) => {
+        async (nodeId: string, task: GenerationTask, isNodeOwned: () => boolean = () => true, allowDifferentNode = false) => {
             const capturedCanvasId = projectId;
             const controller = consumerControllerRef.current;
             const isCurrentCanvas = () => projectIdRef.current === capturedCanvasId && !controller.signal.aborted && isNodeOwned();
@@ -294,6 +294,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     nodeId,
                     task,
                     outputIndex,
+                    allowDifferentNode,
                     signal: controller.signal,
                     isCurrent: isCurrentCanvas,
                     isNodeOwned,
@@ -542,7 +543,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                                 continuationOnly,
                                 nodesRef,
                                 setNodes,
-                                applyGenerationTaskResult: (nodeId, task) => applyGenerationTaskResult(nodeId, task, owns),
+                                applyGenerationTaskResult: (nodeId, task) => applyGenerationTaskResult(nodeId, task, owns, false),
                                 signal,
                                 isCurrentProject: owns,
                             });

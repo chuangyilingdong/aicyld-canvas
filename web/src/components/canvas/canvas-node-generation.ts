@@ -558,7 +558,7 @@ export function buildNodeResponseMessages(context: NodeGenerationContext): AiTex
 }
 
 export async function hydrateNodeGenerationContext(context: NodeGenerationContext, projectId: string, domainProjectId?: string, mode?: CanvasGenerationMode, includeCharacterVoiceSamples = false, includeCharacterPrompt = true, referenceLimits?: ModelReferenceLimits) {
-    if (mode === "video") {
+    if (mode === "video" || mode === "audio") {
         const [referenceVideos, referenceAudios] = await Promise.all([
             Promise.all(context.referenceVideos.map(resolveReferenceMediaDuration)),
             Promise.all(context.referenceAudios.map(resolveReferenceMediaDuration)),

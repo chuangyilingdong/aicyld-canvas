@@ -49,6 +49,16 @@ describe("RunningHub parameter release contracts", () => {
         );
     });
 
+    test("normalizes GPT Image family labels and exposes common 1K-4K presets", () => {
+        const source = backendSource("platformchannels/capability_repair.go");
+        expect(source).toContain('return "GPT Image 2.6 高质量"');
+        expect(source).toContain('return "GPT Image 2.6 高速度"');
+        expect(source).not.toContain('return "Lib Image 2.6 Pro');
+        for (const size of ["1824x1024", "2304x1728", "2560x1440", "3840x2160", "2880x2880"]) {
+            expect(source).toContain(`"${size}"`);
+        }
+    });
+
     test("normalizes every tiered RunningHub image family before submission", () => {
         const source = backendSource("protocol/builtin.go");
         expect(source).toContain("runningHubTieredImageResolution(endpoint, request.Resolution, request.Quality)");

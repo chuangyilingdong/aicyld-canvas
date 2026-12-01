@@ -18,7 +18,7 @@ export type CanvasGenerationExecutorDependencies = {
     startGenerationRequest: (targetNodeId: string, originNodeId: string, runningId?: string, controller?: AbortController) => AbortController;
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
     bindGenerationTask: (targetNodeId: string, task: GenerationTask) => void;
-    applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask) => Promise<void>;
+    applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask, allowDifferentNode?: boolean) => Promise<void>;
     showError: (content: string) => void;
     resolveReferenceLinks?: import("@/services/api/reference-link-replacement").ResolveReferenceLinks;
 };
@@ -36,7 +36,7 @@ export type CanvasGenerationExecution = CanvasGenerationExecutorDependencies & {
     editingTextNode: boolean;
     styleMetadata: { styleProfileJson?: string; styleExecutionPlan?: StyleExecutionPlan };
     skillMetadata: SkillRuntimeMetadata;
-    taskContext?: { conversationId?: string; messageId?: string };
+    taskContext?: { conversationId?: string; messageId?: string; providerOptions?: Record<string, unknown> };
     retryContext?: { retryOf: string; attemptGroupId: string; clientOperationId: string };
     clientOperationId?: string;
     onSubmissionPlan?: (manifest: import("@/services/api/assistant-continuation").AssistantSubmissionManifest) => Promise<void>;

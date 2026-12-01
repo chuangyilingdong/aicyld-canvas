@@ -122,7 +122,7 @@ export function useCanvasGenerationOrchestration({
         startGenerationRequest,
         finishGenerationRequest,
         bindGenerationTask,
-        applyGenerationTaskResult,
+        applyGenerationTaskResult: (nodeId, task, allowDifferentNode) => applyGenerationTaskResult(nodeId, task, () => true, allowDifferentNode),
     });
 
     const { enqueueGenerationBatch, retryFailedBatchItems, stopRemainingBatchItems } = useCanvasGenerationBatches({
@@ -210,7 +210,7 @@ export function useCanvasGenerationOrchestration({
         startGenerationRequest,
         finishGenerationRequest,
         bindGenerationTask,
-        applyGenerationTaskResult,
+        applyGenerationTaskResult: (nodeId, task, allowDifferentNode) => applyGenerationTaskResult(nodeId, task, () => true, allowDifferentNode),
         regenerateImageBatch: async (nodeId, prompt) => { await handleGenerateNode(nodeId, "image", prompt); },
     });
 

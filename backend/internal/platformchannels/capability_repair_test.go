@@ -5,6 +5,37 @@ import (
 	"testing"
 )
 
+func TestRepairGPTImage26FamilyAndPresetSizes(t *testing.T) {
+	repaired := repairKnownProfile(ModelProfile{
+		Model:            "rh-gpt-image-2.6-sunburst-i2i",
+		Family:           "Lib Image 2.6 Pro · Sunburst",
+		Capability:       "image",
+		Protocol:         "runninghub-standard-image",
+		ProviderModelKey: "rhart-image-g-2.6-official-token/sunburst/edit",
+		CapabilityConfig: json.RawMessage(`{"version":1,"image":{"size":{"parameter":"size","values":["auto","1024x1024"],"default":"1024x1024","allowCustom":false}}}`),
+	})
+	if repaired.Family != "GPT Image 2.6 高质量" {
+		t.Fatalf("family = %q", repaired.Family)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+		t.Fatal(err)
+	}
+	size := objectValue(objectValue(root["image"])["size"])
+	values := stringValues(size["values"])
+	for _, expected := range []string{"auto", "1824x1024", "2304x1728", "2560x1440", "3840x2160", "2880x2880"} {
+		if !containsString(values, expected) {
+			t.Fatalf("GPT Image 2.6 size %q missing from %#v", expected, values)
+		}
+	}
+	if size["default"] != "1024x1024" {
+		t.Fatalf("GPT Image 2.6 default size was overwritten: %#v", size)
+	}
+	if size["allowCustom"] != true {
+		t.Fatalf("GPT Image 2.6 custom size disabled: %#v", size)
+	}
+}
+
 func TestRepairKnownCapabilityRestoresProtocolMediaRequirements(t *testing.T) {
 	tests := []struct {
 		name       string

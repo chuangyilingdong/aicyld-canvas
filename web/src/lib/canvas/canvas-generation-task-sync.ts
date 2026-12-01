@@ -231,12 +231,13 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
     }
 
     if (mode === "audio") {
-        const audioSource = result.audio?.dataUrl || result.audio?.url || "";
-        const reuseAudioKey = reuseGeneratedMediaStorageKey(result.audio?.storageKey, audioSource);
+        const audioResult = result.audios?.[node.metadata?.taskOutputIndex ?? 0] || result.audio;
+        const audioSource = audioResult?.dataUrl || audioResult?.url || "";
+        const reuseAudioKey = reuseGeneratedMediaStorageKey(audioResult?.storageKey, audioSource);
         if (!audioSource && !reuseAudioKey) throw new Error("后端任务没有返回音频");
         const audio = reuseAudioKey
-            ? { url: await mediaIO.resolveMediaUrl(reuseAudioKey, audioSource), storageKey: reuseAudioKey, durationMs: result.audio?.durationMs, bytes: result.audio?.bytes || 0, mimeType: result.audio?.mimeType || "audio/mpeg" }
-            : await mediaIO.storeGeneratedAudio(await mediaIO.fetchBlob(audioSource), result.audio?.format || "mp3");
+            ? { url: await mediaIO.resolveMediaUrl(reuseAudioKey, audioSource), storageKey: reuseAudioKey, durationMs: audioResult?.durationMs, bytes: audioResult?.bytes || 0, mimeType: audioResult?.mimeType || "audio/mpeg" }
+            : await mediaIO.storeGeneratedAudio(await mediaIO.fetchBlob(audioSource), audioResult?.format || "mp3");
         return { ...node, type: CanvasNodeType.Audio, metadata: applyGeneratedMediaResultMetadata(node, audioMetadata(audio), { prompt, ...completedTaskMetadata(task) }) };
     }
 

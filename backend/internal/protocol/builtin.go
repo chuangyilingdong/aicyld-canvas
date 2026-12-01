@@ -500,7 +500,8 @@ func runningHubStandardCreate(namespace string, capability Capability, request G
 		!strings.Contains(lowerEndpoint, "rh-upscale") &&
 		!strings.Contains(lowerEndpoint, "topazlabs/image-upscale-standard-v2") &&
 		!strings.Contains(lowerEndpoint, "volc-subtitle-erase") &&
-		!strings.Contains(lowerEndpoint, "kling-lip-sync/lip-sync-video") {
+		!strings.Contains(lowerEndpoint, "kling-lip-sync/lip-sync-video") &&
+		!strings.Contains(lowerEndpoint, RunningHubDoubaoVideoDubbingEndpoint) {
 		copyIf(body, "prompt", request.Prompt)
 	}
 	switch capability {
@@ -706,6 +707,10 @@ func runningHubLayerImageResolution(values ...string) string {
 }
 
 func runningHubStandardVideoFields(body map[string]any, endpoint string, request GenerationRequest) {
+	if isRunningHubDoubaoAudioEndpoint(endpoint) {
+		runningHubDoubaoVideoFields(body, endpoint, request)
+		return
+	}
 	images, mask := runningHubImages(request.Images)
 	videos := runningHubMediaValues(request.Videos)
 	audios := runningHubMediaValues(request.Audios)
@@ -888,6 +893,10 @@ func runningHubSeedanceSupportsRealPersonMode(endpoint string) bool {
 }
 
 func runningHubStandardAudioFields(body map[string]any, endpoint string, request GenerationRequest) {
+	if isRunningHubDoubaoAudioEndpoint(endpoint) {
+		runningHubDoubaoAudioFields(body, endpoint, request)
+		return
+	}
 	if strings.Contains(endpoint, "text-to-audio/voice-clone") {
 		audios := runningHubMediaValues(request.Audios)
 		if len(audios) > 0 {
@@ -926,6 +935,9 @@ func runningHubStandardAudioFields(body map[string]any, endpoint string, request
 }
 
 func validateRunningHubStandardPayload(endpoint string, body map[string]any) error {
+	if isRunningHubDoubaoAudioEndpoint(endpoint) {
+		return validateRunningHubDoubaoPayload(endpoint, body)
+	}
 	switch {
 	case strings.Contains(endpoint, "sand-ai/magi-2/"):
 		return validateRunningHubMagiPayload(endpoint, body)

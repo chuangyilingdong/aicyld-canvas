@@ -9,6 +9,7 @@ import { type CanvasTheme } from "@/lib/canvas-theme";
 import { formatVideoResolutionLabel, isVideoResolutionMatch, normalizeVideoDuration, sortVideoResolutionOptions, VIDEO_DURATION_MIN } from "@/lib/video-generation-options";
 import { contiguousDurationRange, modelCapabilityConfigFor, normalizeVideoValue, resolveVideoRatioValue, resolveVideoResolutionValue, videoDurationOptions, videoSupportsTaskTypeConstraints, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import { isRunningHubDoubaoVideoDubbing, runningHubDialogueEnhancementOptions, runningHubDubbingLanguageOptions } from "@/lib/runninghub-doubao-audio";
 
 const sizeOptions = [
     { value: "1280x720", label: "横屏", width: 1280, height: 720 },
@@ -22,7 +23,7 @@ const sizeOptions = [
 type VideoSettingsPanelProps = {
     taskConstraints?: VideoSettingsConstraints;
     config: AiConfig;
-    onConfigChange: (key: "vquality" | "size" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoDraft" | "videoReturnLastFrame" | "videoArkPrivateAssetUpload", value: string) => void;
+    onConfigChange: (key: "vquality" | "size" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoDraft" | "videoReturnLastFrame" | "videoArkPrivateAssetUpload" | "runningHubDubbingTargetLanguage" | "runningHubDialogueEnhancement", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
@@ -51,6 +52,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const draft = draftSupported && boolConfig(config.videoDraft, profile.draft?.default ?? false) && (!resolution || isVideoResolutionMatch(resolution, "480p"));
     const returnLastFrameSupported = Boolean(profile.returnLastFrame?.supported);
     const returnLastFrame = returnLastFrameSupported && boolConfig(config.videoReturnLastFrame, profile.returnLastFrame?.default ?? false);
+    const dubbing = isRunningHubDoubaoVideoDubbing(config);
 
     return (
         <ImageSettingsTheme theme={theme}>
@@ -100,6 +102,27 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {profile.durationSupported !== false ? (taskConstraints?.durationLocked
                     ? <DurationLockedControl theme={theme} />
                     : <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />) : null}
+                {dubbing ? (
+                    <SettingGroup title="翻配设置" color={theme.node.muted}>
+                        <select
+                            aria-label="目标语言"
+                            className="h-9 w-full rounded-md border bg-transparent px-2 text-sm outline-none"
+                            style={{ borderColor: theme.node.stroke, color: theme.node.text }}
+                            value={config.runningHubDubbingTargetLanguage || "en"}
+                            onChange={(event) => onConfigChange("runningHubDubbingTargetLanguage", event.target.value)}
+                            onMouseDown={(event) => event.stopPropagation()}
+                        >
+                            {runningHubDubbingLanguageOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                        <div className="grid grid-cols-4 gap-1.5">
+                            {runningHubDialogueEnhancementOptions.map((option) => (
+                                <OptionPill key={option.value} selected={(config.runningHubDialogueEnhancement || "off") === option.value} theme={theme} onClick={() => onConfigChange("runningHubDialogueEnhancement", option.value)}>
+                                    {option.label}
+                                </OptionPill>
+                            ))}
+                        </div>
+                    </SettingGroup>
+                ) : null}
                 {profile.generateAudio.supported || profile.watermark.supported || draftSupported || returnLastFrameSupported ? (
                     <SettingGroup title="输出" color={theme.node.muted}>
                         <div className="grid grid-cols-2 gap-3 rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
