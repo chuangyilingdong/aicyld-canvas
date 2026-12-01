@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Button, InputNumber, Select, Segmented } from "antd";
 import { Image as ImageIcon, Video, LoaderCircle } from "lucide-react";
 import type { CanvasTheme } from "@/lib/canvas-theme";
-import { createDefaultUpscaleSettings, deriveUpscaleBatchState } from "@/lib/canvas/canvas-upscale";
+import { createDefaultUpscaleSettings, deriveUpscaleBatchState, totalUpscaleQuotePoints } from "@/lib/canvas/canvas-upscale";
 import { canRecoverUpscaleNode } from "@/lib/canvas/canvas-ai-upscale-task";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { channelHasGenerationCredential, isBuiltinBeefAPIChannel, useEffectiveConfig } from "@/stores/use-config-store";
@@ -139,6 +139,7 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [inputKey, estimateKey, capabilities]);
     const reservation = useMemo(() => Object.values(estimates).reduce((sum, item) => sum + item.reservation, 0), [estimates]);
+    const quotePoints = useMemo(() => totalUpscaleQuotePoints(Object.values(estimates)), [estimates]);
     const quotedCount = useMemo(() => Object.keys(estimates).length, [estimates]);
     const activeBillingSummary = useMemo(() => {
         if (!capabilities || !inputs.length) return "";
@@ -148,9 +149,9 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
             const capability = capabilities.modes.find(item => item.mediaType === mediaType && item.mode === selected.mode);
             const activeId = resolveCapabilityModel(mediaType, selected.mode, selected.model);
             const matched = capability?.modelOptions?.find(opt => opt.id === activeId);
-            summaries.add(matched?.billingSummary || "账单核对完成后按实际费用结算，多扣的退回");
+            summaries.add(matched?.billingSummary || "账单核对完成后按实际积分结算，多扣的积分退回");
         }
-        return summaries.size === 1 ? [...summaries][0] : "账单核对完成后按实际费用结算，多扣的退回";
+        return summaries.size === 1 ? [...summaries][0] : "账单核对完成后按实际积分结算，多扣的积分退回";
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [capabilities, imageCount, inputs.length, settings, videoCount]);
     const run = async (result?: CanvasNodeData) => {
@@ -220,8 +221,8 @@ export function UpscaleNodeContent({ node, theme }: { node: CanvasNodeData; them
             {imageCount > 0 || !videoCount ? renderMediaSettings("image") : null}
             {videoCount > 0 ? renderMediaSettings("video") : null}
             {inputs.length > 0 ? <div className="space-y-0.5" style={{ color: theme.node.muted }}>{estimating ? <span className="inline-flex items-center gap-1"><LoaderCircle className="size-3 animate-spin" />估价中</span> : quotedCount ? <>
-                <div>{`预计先扣 ¥${reservation.toFixed(2)}${quotedCount < inputs.length ? "（部分素材）" : ""}`}</div>
-                <div>{activeBillingSummary || "账单核对完成后按实际费用结算，多扣的退回"}</div>
+                <div>{quotePoints !== undefined ? `预计先扣 ${quotePoints} 积分${quotedCount < inputs.length ? "（部分素材）" : ""}` : `参考费用 ¥${reservation.toFixed(2)}${quotedCount < inputs.length ? "（部分素材）" : ""}`}</div>
+                <div>{activeBillingSummary || "账单核对完成后按实际积分结算，多扣的积分退回"}</div>
             </> : "提交前获取费用"}</div> : null}
             {Object.keys(estimates).length ? <details><summary className="cursor-pointer" style={{ color: theme.node.muted }}>超分后的分辨率</summary><div className="mt-2 space-y-1">{inputs.map(input => { const estimate = estimates[input.id]; const output = upscaleEstimateOutput(estimate); const target = output ? `${output.width} × ${output.height}` : estimate?.targetResolution; return estimate ? <div key={input.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{input.title}</span>{target ? <span className="shrink-0 tabular-nums">{target}</span> : null}</div> : null; })}</div></details> : null}
             <div className="space-y-3">

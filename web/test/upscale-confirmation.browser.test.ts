@@ -5,6 +5,7 @@ let browser: Browser;
 let page: Page;
 let server: ReturnType<typeof Bun.serve>;
 let creates: Record<string, unknown>[] = [];
+let quotePoints: number | undefined = 98;
 
 beforeAll(async () => {
     const build = await Bun.build({ entrypoints: [import.meta.dir + "/fixtures/upscale-confirmation-harness.tsx"], target: "browser", define: { "import.meta.env": "{}", "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "source-alias", setup(builder) {
@@ -26,7 +27,7 @@ beforeAll(async () => {
         const path = new URL(request.url).pathname;
         if (path === "/harness.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
         if (path === "/api/media-upscale/capabilities") return Response.json({ code: 0, data: { cloudProcessing: true, maxVideoDurationMs: 300000, modes: [{ mediaType: "image", mode: "precision", models: ["Standard V2"], scales: [1, 2, 3, 4], outputFormats: ["png", "jpeg"] }] } });
-        if (path === "/api/media-upscale/estimate") return Response.json({ code: 0, data: { mediaType: "image", source: { width: 100, height: 100 }, output: { width: 200, height: 200 }, currency: "CNY", reservation: 1.25, generationSubmitted: false, cloudProcessing: true } });
+        if (path === "/api/media-upscale/estimate") return Response.json({ code: 0, data: { mediaType: "image", source: { width: 100, height: 100 }, output: { width: 200, height: 200 }, currency: "CNY", reservation: 1.25, ...(quotePoints !== undefined ? { points: quotePoints, estimatedCostCny: 1.25, billingSummary: `预计先扣 ${quotePoints} 积分` } : {}), generationSubmitted: false, cloudProcessing: true } });
         if (path.startsWith("/api/tasks/by-operation/")) return Response.json({ code: 404, msg: "not found" }, { status: 404 });
         if (path === "/api/media-upscale/tasks") {
             creates.push(await request.json() as Record<string, unknown>);
@@ -37,15 +38,16 @@ beforeAll(async () => {
     } });
     browser = await chromium.launch({ headless: true });
 }, 30_000);
-beforeEach(async () => { await page?.close(); creates = []; page = await browser.newPage({ viewport: { width: 390, height: 844 } }); });
+beforeEach(async () => { await page?.close(); creates = []; quotePoints = 98; page = await browser.newPage({ viewport: { width: 390, height: 844 } }); });
 afterAll(async () => { await browser?.close(); server?.stop(true); });
 
-test("official-only account can cancel CNY confirmation without creating a task", async () => {
+test("point quote is shown in the node and confirmation without creating a task", async () => {
     await page.goto(server.url.toString());
+    await page.getByText("预计先扣 98 积分", { exact: true }).waitFor();
     const start = page.getByRole("button", { name: "开始批量超分", exact: true });
     await start.click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByText("共 1 个素材，先扣 ¥1.25。账单核对完成后按实际费用结算，多扣的退回。", { exact: true }).waitFor();
+    await dialog.getByText("共 1 个素材，预计先扣 98 积分。账单核对完成后按实际积分结算，多扣的退回。", { exact: true }).waitFor();
     expect(creates).toHaveLength(0);
     await dialog.getByRole("button", { name: /取\s*消/ }).click();
     await dialog.waitFor({ state: "hidden" });
@@ -53,6 +55,16 @@ test("official-only account can cancel CNY confirmation without creating a task"
     expect(JSON.parse(await page.locator("#snapshot").innerText()).nodes).toHaveLength(2);
 }, 15_000);
 
+test("falls back to reference money only when no point quote is available", async () => {
+    quotePoints = undefined;
+    await page.goto(server.url.toString());
+    await page.getByText("参考费用 ¥1.25", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "开始批量超分", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("共 1 个素材，参考费用 ¥1.25。账单核对完成后按实际费用结算，多扣的退回。", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: /取\s*消/ }).click();
+    expect(creates).toHaveLength(0);
+}, 15_000);
 test("confirmation submits one official task and repeats only query the original", async () => {
     await page.goto(server.url.toString());
     await page.getByRole("button", { name: "开始批量超分", exact: true }).click();

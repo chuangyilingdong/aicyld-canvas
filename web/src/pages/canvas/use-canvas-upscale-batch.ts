@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { App } from "antd";
 import { channelHasGenerationCredential, isBuiltinBeefAPIChannel, useConfigStore } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData, type CanvasConnection } from "@/types/canvas";
-import { createDefaultUpscaleSettings, deriveUpscaleBatchState, getUpscaleInputNodes, getUpscaleOutputPosition, upscaleParamsForNode, type CanvasUpscaleBatchItem } from "@/lib/canvas/canvas-upscale";
+import { createDefaultUpscaleSettings, deriveUpscaleBatchState, getUpscaleInputNodes, getUpscaleOutputPosition, totalUpscaleQuotePoints, upscaleParamsForNode, type CanvasUpscaleBatchItem } from "@/lib/canvas/canvas-upscale";
 import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { createUpscaleTask, estimateUpscale } from "@/services/api/media-upscale";
@@ -54,9 +54,13 @@ export function useCanvasUpscaleBatch({pageUi,  projectId, nodesRef, connections
             const waiting = items.filter(item => item.status === "waiting");
             if (!waiting.length) throw new Error(items.find(item => item.error)?.error || "没有可提交的素材");
             const reservation = waiting.reduce((sum, item) => sum + (item.reservation || 0), 0);
+            const points = totalUpscaleQuotePoints(waiting);
             if (!waiting.every(item => Number.isFinite(item.reservation) && item.reservation! > 0)) throw new Error("超分费用尚未确认，请重新获取");
+            const content = points !== undefined
+                ? `共 ${waiting.length} 个素材，预计先扣 ${points} 积分。账单核对完成后按实际积分结算，多扣的退回。`
+                : `共 ${waiting.length} 个素材，参考费用 ¥${reservation.toFixed(2)}。账单核对完成后按实际费用结算，多扣的退回。`;
             const accepted = await new Promise<boolean>(resolve => modal.confirm({
-                title: "确认开始超分？", content: `共 ${waiting.length} 个素材，先扣 ¥${reservation.toFixed(2)}。账单核对完成后按实际费用结算，多扣的退回。`,
+                title: "确认开始超分？", content,
                 okText: "确认超分", cancelText: "取消", onOk: () => resolve(true), onCancel: () => resolve(false),
             }));
             assertCurrent();
@@ -94,7 +98,7 @@ export function useCanvasUpscaleBatch({pageUi,  projectId, nodesRef, connections
                     try {
                         const params = upscaleParamsForNode(settings, structuredClone(source), await prepareResource(source));
                         assertCurrent(); const quote = await estimateUpscale(params); assertCurrent();
-                        item.params = params; item.status = "waiting"; item.error = undefined; item.reservation = quote.reservation; item.quotedAt = Date.now();
+                        item.params = params; item.status = "waiting"; item.error = undefined; item.reservation = quote.reservation; item.points = quote.points; item.estimatedCostCny = quote.estimatedCostCny; item.quotedAt = Date.now();
                     } catch (cause) { assertCurrent(); item.error = cause instanceof Error ? cause.message : "素材预检失败"; }
                 }
                 // An unexpected receipt restores observation first; defer retries
@@ -139,7 +143,7 @@ export function useCanvasUpscaleBatch({pageUi,  projectId, nodesRef, connections
                     try {
                         item.params = upscaleParamsForNode(settings, source, await prepareResource(source));
                         assertCurrent(); const quote = await estimateUpscale(item.params); assertCurrent();
-                        item.reservation = quote.reservation; item.quotedAt = Date.now();
+                        item.reservation = quote.reservation; item.points = quote.points; item.estimatedCostCny = quote.estimatedCostCny; item.quotedAt = Date.now();
                     } catch (cause) {
                         assertCurrent(); item.status = "rejected"; item.error = cause instanceof Error ? cause.message : "素材预检失败";
                     }

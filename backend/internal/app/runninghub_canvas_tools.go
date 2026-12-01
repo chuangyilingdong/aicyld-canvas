@@ -109,15 +109,15 @@ func runningHubCanvasToolMode(endpoint string) string {
 func runningHubToolBillingSummary(endpoint string) string {
 	switch endpoint {
 	case generation.RunningHubImageUpscaleEndpoint:
-		return "按超分后的输出像素预扣，完成后按实际账单结算"
+		return "按超分后的输出像素预扣积分，完成后按实际积分结算"
 	case generation.RunningHubSeedreamImageEnhanceEndpoint:
-		return "按图片细节重建请求预扣，完成后按实际账单结算"
+		return "按图片细节重建请求预扣积分，完成后按实际积分结算"
 	case generation.RunningHubVideoUpscaleEndpoint:
-		return "按视频时长和增强档位预扣，完成后按实际账单结算"
+		return "按视频时长和增强档位预扣积分，完成后按实际积分结算"
 	case generation.RunningHubLegacyVideoUpscaleEndpoint:
-		return "按视频处理请求预扣，完成后按实际账单结算"
+		return "按视频处理请求预扣积分，完成后按实际积分结算"
 	default:
-		return "按源视频实际时长预扣，完成后按实际账单结算"
+		return "按源视频实际时长预扣积分，完成后按实际积分结算"
 	}
 }
 
@@ -207,7 +207,7 @@ func managedToolQuoteResponse(quote *billing.BillingQuote, resource *model.Resou
 	result := map[string]any{
 		"mediaType": mediaType, "source": source, "reservation": chargeYuan, "currency": "CNY",
 		"points": quote.Points, "estimatedCostCny": quote.EstimatedCostCNY,
-		"billingMode": "runninghub_managed_tool", "billingSummary": "预计先扣 " + fmt.Sprintf("%d 积分（¥%.2f）", quote.Points, chargeYuan),
+		"billingMode": "runninghub_managed_tool", "billingSummary": fmt.Sprintf("预计先扣 %d 积分", quote.Points),
 		"generationSubmitted": false, "cloudProcessing": true,
 	}
 	if output, targetResolution := managedToolQuoteGeometry(resource, mediaType, scale); output != nil {

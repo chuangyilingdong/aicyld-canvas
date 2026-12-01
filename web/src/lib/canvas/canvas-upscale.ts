@@ -12,7 +12,7 @@ export type CanvasUpscaleBatchItem = {
     outputNodeId: string; clientOperationId: string;
     status: "waiting" | "submitting" | "accepted" | "rejected" | "unknown";
     taskId?: string; error?: string;
-    reservation?: number; quotedAt?: number;
+    reservation?: number; points?: number; estimatedCostCny?: number; quotedAt?: number;
     /** Frozen request: resuming a waiting item must not adopt edited settings. */
     params?: UpscaleParams;
 };
@@ -41,6 +41,10 @@ export function getUpscaleOutputPosition(processor: CanvasNodeData, index: numbe
     let y = processor.position.y + index * 360;
     while (nodes.some(n => n.position.x < x + bounds.width && n.position.x + n.width > x && n.position.y < y + bounds.height && n.position.y + n.height > y)) y += 360;
     return { x, y };
+}
+export function totalUpscaleQuotePoints(quotes: Array<{ points?: number }>): number | undefined {
+    if (!quotes.length || !quotes.every(quote => Number.isFinite(quote.points) && (quote.points ?? 0) > 0)) return undefined;
+    return quotes.reduce((sum, quote) => sum + (quote.points ?? 0), 0);
 }
 export function deriveUpscaleBatchState(batch: CanvasUpscaleBatch | undefined, nodes: CanvasNodeData[]) {
     const counts = { total: batch?.items.length ?? 0, waiting: 0, active: 0, succeeded: 0, failed: 0, unknown: 0 };

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { apiClient } from "../src/services/api/request";
+import { totalUpscaleQuotePoints } from "../src/lib/canvas/canvas-upscale";
 import { clearUpscaleCapabilitiesCache, estimateUpscale, getUpscaleCapabilities, UPSCALE_CAPABILITIES_CACHE_TTL_MS, type UpscaleCapabilities } from "../src/services/api/media-upscale";
 
 const capabilities: UpscaleCapabilities = {
@@ -101,6 +102,12 @@ describe("canvas upscale reliability", () => {
         expect(receivedSignal).toBe(controller.signal);
     });
 
+    test("shows points only when every upscale quote returned a positive point price", () => {
+        expect(totalUpscaleQuotePoints([{ points: 49 }, { points: 49 }])).toBe(98);
+        expect(totalUpscaleQuotePoints([{ points: 98 }, {}])).toBeUndefined();
+        expect(totalUpscaleQuotePoints([{ points: 98 }, { points: 0 }])).toBeUndefined();
+        expect(totalUpscaleQuotePoints([])).toBeUndefined();
+    });
     test("keeps the node failure isolated and stale estimate cancellation wired in source", () => {
         const content = readFileSync(new URL("../src/components/canvas/canvas-node-content.tsx", import.meta.url), "utf8");
         const node = readFileSync(new URL("../src/components/canvas/nodes/upscale-node.tsx", import.meta.url), "utf8");

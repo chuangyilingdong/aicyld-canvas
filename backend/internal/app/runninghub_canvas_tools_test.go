@@ -358,6 +358,9 @@ func TestRunningHubManagedToolQuoteIncludesVideoOutputGeometry(t *testing.T) {
 	if response["targetResolution"] != "4k" {
 		t.Fatalf("target resolution = %#v", response["targetResolution"])
 	}
+	if response["billingSummary"] != "预计先扣 98 积分" {
+		t.Fatalf("billing summary must use points: %#v", response["billingSummary"])
+	}
 	if response["points"] != 98 || response["reservation"] != 4.9 || response["billingMode"] != "runninghub_managed_tool" {
 		t.Fatalf("video quote billing contract = %#v", response)
 	}
