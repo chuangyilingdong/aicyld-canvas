@@ -232,19 +232,25 @@ func newCanvasUICommandID() string {
 
 var validCanvasUIPanels = map[string]bool{
 	"preview": true, "info": true, "subtitle": true, "subtitle_erase": true,
-	"frames": true, "text_editor": true, "script_editor": true, "director": true,
+	"frames": true, "mask_edit": true, "crop": true, "annotation": true,
+	"angle": true, "lighting": true, "emotion": true, "image_resize": true,
+	"text_editor": true, "script_editor": true, "director": true,
 	"drawing": true, "history": true, "style_picker": true, "node_search": true,
 	"assistant": true, "workflows": true,
 }
 
 var nodeBoundCanvasUIPanels = map[string]bool{
 	"preview": true, "info": true, "subtitle": true, "subtitle_erase": true,
-	"frames": true, "text_editor": true, "script_editor": true, "director": true,
+	"frames": true, "mask_edit": true, "crop": true, "annotation": true,
+	"angle": true, "lighting": true, "emotion": true, "image_resize": true,
+	"text_editor": true, "script_editor": true, "director": true,
 	"drawing": true,
 }
 
 var panelRequiredNodeType = map[string]string{
 	"subtitle": "video", "subtitle_erase": "video", "frames": "video",
+	"mask_edit": "image", "crop": "image", "annotation": "image", "angle": "image",
+	"lighting": "image", "emotion": "image", "image_resize": "image",
 	"text_editor": "text", "script_editor": "script", "drawing": "drawing",
 }
 
@@ -264,7 +270,7 @@ func registerCanvasUIControlOp(r *Registry) {
 			`"scale":{"type":"number","minimum":0.15,"maximum":3},` +
 			`"timeMs":{"type":"integer","minimum":0},` +
 			`"play":{"type":"boolean"},` +
-			`"panel":{"type":"string","enum":["preview","info","subtitle","subtitle_erase","frames","text_editor","script_editor","director","drawing","history","style_picker","node_search","assistant","workflows","all"]},` +
+			`"panel":{"type":"string","enum":["preview","info","subtitle","subtitle_erase","frames","mask_edit","crop","annotation","angle","lighting","emotion","image_resize","text_editor","script_editor","director","drawing","history","style_picker","node_search","assistant","workflows","all"],"description":"open_panel / close_panel 目标面板（all 仅用于 close_panel）"},` +
 			`"openPromptPanel":{"type":"boolean"},` +
 			`"openToolbar":{"type":"boolean"}` +
 			`},"required":["canvasId","action"]}`),

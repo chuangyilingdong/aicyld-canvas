@@ -354,7 +354,7 @@ export function useCanvasGenerationOrchestration({
     );
 
     const generateFinalVideoFromDraftNode = useCallback(
-        (node: CanvasNodeData, resolution: "720p" | "1080p") => {
+        (node: CanvasNodeData) => {
             const draftTaskId = node.metadata?.taskProviderRequestId?.trim();
             if (!draftTaskId) {
                 message.warning("该样片缺少上游任务 ID，无法直接转高清成片");
@@ -364,7 +364,7 @@ export function useCanvasGenerationOrchestration({
             const childNode: CanvasNodeData = {
                 id: nanoid(),
                 type: CanvasNodeType.Video,
-                title: `${node.title || "样片"} (${resolution.toUpperCase()} 成片)`.slice(0, 36),
+                title: `${node.title || "样片"} (1080P 成片)`.slice(0, 36),
                 position: { x: node.position.x + node.width + 96, y: node.position.y },
                 width: node.width,
                 height: node.height,
@@ -375,7 +375,7 @@ export function useCanvasGenerationOrchestration({
                     model: node.metadata?.model,
                     size: node.metadata?.size,
                     seconds: node.metadata?.seconds,
-                    vquality: resolution,
+                    vquality: "1080p",
                     generateAudio: node.metadata?.generateAudio ?? "true",
                     watermark: node.metadata?.watermark ?? "false",
                     draft: "false",

@@ -39,6 +39,42 @@ func TestUpscaleProcessingConnections(t *testing.T) {
 	}
 }
 
+func TestGeneratedDraftFieldsExposeAdvancedCanvasControls(t *testing.T) {
+	registry := BuiltinRegistry()
+	image, ok := registry.Resolve("image")
+	if !ok {
+		t.Fatal("image descriptor missing")
+	}
+	for _, name := range []string{"seedreamOptimize", "seedreamOutputFormat", "seedreamWatermark"} {
+		if image.PatchFields[name].Path != "metadata."+name {
+			t.Fatalf("image patch field %s missing: %#v", name, image.PatchFields[name])
+		}
+	}
+
+	video, ok := registry.Resolve("video")
+	if !ok {
+		t.Fatal("video descriptor missing")
+	}
+	for name, path := range map[string]string{
+		"videoStartFrameNodeId":  "metadata.videoStartFrameNodeId",
+		"videoEndFrameNodeId":    "metadata.videoEndFrameNodeId",
+		"videoMiddleFrameNodeId": "metadata.videoMiddleFrameNodeId",
+		"videoMiddleFrameTime":   "metadata.videoMiddleFrameTime",
+		"promptExpansionMode":    "metadata.videoH3Options.prompt_expansion_mode",
+		"damageLevel":            "metadata.videoH3Options.damage_level",
+		"seed":                   "metadata.videoH3Options.seed",
+	} {
+		if video.PatchFields[name].Path != path {
+			t.Fatalf("video patch field %s = %#v, want path %s", name, video.PatchFields[name], path)
+		}
+	}
+	for _, name := range []string{"videoMiddleFrameTime", "promptExpansionMode", "damageLevel", "seed"} {
+		if !video.PatchFields[name].Clearable {
+			t.Fatalf("video patch field %s must be clearable", name)
+		}
+	}
+}
+
 func TestRegistryNormalizesAndProtectsDescriptors(t *testing.T) {
 	input := testDescriptor()
 	registry, err := NewRegistry([]Descriptor{input})

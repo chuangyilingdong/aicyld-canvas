@@ -18,6 +18,7 @@ function createTarget() {
     const nodes: CanvasNodeData[] = [
         { id: "video-1", type: CanvasNodeType.Video, title: "镜头", position: { x: 0, y: 0 }, width: 640, height: 360, metadata: {} },
         { id: "text-1", type: CanvasNodeType.Text, title: "脚本", position: { x: 40, y: 40 }, width: 320, height: 180, metadata: {} },
+        { id: "image-1", type: CanvasNodeType.Image, title: "画面", position: { x: 80, y: 80 }, width: 320, height: 180, metadata: {} },
     ];
     const target = {
         readOnly: false,
@@ -58,6 +59,13 @@ function createTarget() {
             setSubtitleEraseNodeId: record("setSubtitleEraseNodeId"),
             setFrameDialogNodeId: record("setFrameDialogNodeId"),
             closeFrameDialog: record("closeFrameDialog"),
+            setMaskEditNodeId: record("setMaskEditNodeId"),
+            setCropNodeId: record("setCropNodeId"),
+            setAnnotationNodeId: record("setAnnotationNodeId"),
+            setAngleNodeId: record("setAngleNodeId"),
+            setLightingNodeId: record("setLightingNodeId"),
+            setEmotionNodeId: record("setEmotionNodeId"),
+            setUpscaleNodeId: record("setUpscaleNodeId"),
         },
         openAssistant: record("openAssistant"),
         closeAssistant: record("closeAssistant"),
@@ -88,6 +96,20 @@ test("executes view, panel, and timeline UI commands against the current documen
     assert.equal(calls.at(-1)?.[0], "setContextMenu");
 
     assert.equal(executeCanvasUiCommand({ id: "6", canvasId: "c1", action: "open_panel", panel: "subtitle", nodeId: "text-1" }, target), false);
+
+    for (const [panel, call] of [
+        ["mask_edit", "setMaskEditNodeId"],
+        ["crop", "setCropNodeId"],
+        ["annotation", "setAnnotationNodeId"],
+        ["angle", "setAngleNodeId"],
+        ["lighting", "setLightingNodeId"],
+        ["emotion", "setEmotionNodeId"],
+        ["image_resize", "setUpscaleNodeId"],
+    ] as const) {
+        assert.equal(executeCanvasUiCommand({ id: `image-${panel}`, canvasId: "c1", action: "open_panel", panel, nodeId: "image-1" }, target), true);
+        assert.deepEqual(calls.at(-1), [call, ["image-1"]]);
+    }
+    assert.equal(executeCanvasUiCommand({ id: "image-wrong-type", canvasId: "c1", action: "open_panel", panel: "crop", nodeId: "video-1" }, target), false);
 });
 
 test("routes UI commands only to the matching canvas", () => {

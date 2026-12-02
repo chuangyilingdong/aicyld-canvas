@@ -8,7 +8,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 
-import { Captions, Clapperboard, FolderOpen, Library, Lock, LockOpen, Maximize2, MoreHorizontal, Music2, Plus, Scissors, Trash2, Upload, Video, Wand2, ZoomIn, ZoomOut } from "lucide-react";
+import { Captions, Clapperboard, FileArchive, FolderOpen, Keyboard, Library, Lock, LockOpen, Maximize2, MoreHorizontal, Music2, Plus, Scissors, Trash2, Upload, Video, Wand2, ZoomIn, ZoomOut } from "lucide-react";
 import { saveOwnedOrBrowserVideoBlob } from "@/services/desktop-media-save";
 
 import { CanvasTimelineRuler } from "./canvas-timeline-ruler";
@@ -18,14 +18,17 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
 import { canPlaceAt, clampClipDurationByNeighbors, findNearestAvailablePlacement, planClipMove } from "@/lib/timeline/timeline-placement";
 import { computeSnap } from "@/lib/timeline/timeline-snap";
+import { closeTrackGaps, deleteClipsFromProject, findActiveClipAtPlayhead, resolveFrameStepMs, rippleTrimClipEnd, rippleTrimClipStart } from "@/lib/timeline/timeline-ripple";
+import { exportTimelineFcpxmlPackage } from "@/lib/timeline/timeline-fcpxml";
+import { TIMELINE_SUBTITLE_PRESETS } from "@/lib/timeline/timeline-subtitle-presets";
 import { DEFAULT_AUDIO_TRACK_ID, DEFAULT_VIDEO_TRACK_ID, normalizeTimelineProject } from "@/lib/timeline/timeline-tracks";
-import { formatTimelineTime, getTimelineTrackWidth, getFitTimelineZoom, zoomIn, zoomOut } from "@/lib/timeline/timeline-view";
+import { formatTimelineTime, getTimelineTrackWidth, getFitTimelineZoom, MIN_CLIP_DURATION_MS, zoomIn, zoomOut } from "@/lib/timeline/timeline-view";
 import { exportTimelineToMp4 } from "@/lib/timeline/timeline-export";
 import { getVisibleMediaClips, type TimelineRenderSource } from "@/lib/timeline/timeline-to-ffmpeg";
 import type { CanvasNodeData } from "@/types/canvas";
-import type { SrtEntry, TimelineClip, TimelineDirectMedia, TimelineProject } from "@/types/timeline";
+import type { SrtEntry, TimelineClip, TimelineDirectMedia, TimelineProject, TimelineSubtitleOutputStyle } from "@/types/timeline";
+import { useTimelineKeyboard } from "./use-timeline-keyboard";
 
-const MIN_CLIP_DURATION_MS = 100;
 const TRACK_ROW_HEIGHT = 52;
 const SNAP_THRESHOLD_PX = 8;
 const BASE_PX_PER_SECOND = 96;
@@ -104,7 +107,9 @@ export function CanvasTimelineDialog({
     const [playheadMs, setPlayheadMs] = useState(0);
     const [zoomLevel, setZoomLevel] = useState(1);
     const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+    const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
     const [snapEnabled, setSnapEnabled] = useState(true);
+    const [rippleEnabled, setRippleEnabled] = useState(true);
     const [previewPlaying, setPreviewPlaying] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [finalizingExport, setFinalizingExport] = useState(false);
@@ -142,6 +147,7 @@ export function CanvasTimelineDialog({
         setPlayheadMs(0);
         setZoomLevel(1);
         setSelectedClipId(null);
+        setSelectedClipIds([]);
         setPreviewPlaying(false);
         const triggerClip = next.clips.find((clip) => clip.nodeId === node.id);
         if (triggerClip) setPlayheadMs(triggerClip.startMs);
@@ -222,6 +228,17 @@ export function CanvasTimelineDialog({
     const updateSelectedMediaNumbers = (patch: Partial<TimelineClip>) => {
         if (!selectedClipId) return;
         updateClip(selectedClipId, patch);
+    };
+
+    const updateSubtitleStyle = (patch: Partial<TimelineSubtitleOutputStyle>) => {
+        applyDraft((current) => ({
+            ...current,
+            output: {
+                ...(current.output || {}),
+                burnSubtitles: true,
+                subtitleStyle: { ...(current.output?.subtitleStyle || {}), ...patch },
+            },
+        }));
     };
 
     // 拖动落位：被压到的同轨片段沿拖动方向让位。首尾紧贴时前一个片段的右侧没有任何空隙，
@@ -315,6 +332,11 @@ export function CanvasTimelineDialog({
         event.preventDefault();
         event.stopPropagation();
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+        if (event.shiftKey || event.metaKey || event.ctrlKey) {
+            setSelectedClipIds((current) => current.includes(clipId) ? current : [...current, clipId]);
+        } else {
+            setSelectedClipIds([clipId]);
+        }
         setSelectedClipId(clipId);
         if (mode === "move") {
             dragRef.current = { mode, clipId, startClientX: event.clientX, originalStartMs: clip.startMs, clips: draft.clips };
@@ -363,22 +385,19 @@ export function CanvasTimelineDialog({
     };
 
     const deleteSelectedClip = () => {
-        if (!selectedClipId) {
+        const targets = selectedClipIds.length ? selectedClipIds : selectedClipId ? [selectedClipId] : [];
+        if (!targets.length) {
             message.info("请先点击选中一个片段");
             return;
         }
-        applyDraft((current) => ({
-            ...current,
-            clips: current.clips.filter((clip) => clip.id !== selectedClipId),
-        }));
+        applyDraft((current) => deleteClipsFromProject(current, targets, { ripple: rippleEnabled }));
         setSelectedClipId(null);
+        setSelectedClipIds([]);
     };
 
     const removeClip = (clipId: string) => {
-        applyDraft((current) => ({
-            ...current,
-            clips: current.clips.filter((clip) => clip.id !== clipId),
-        }));
+        applyDraft((current) => deleteClipsFromProject(current, [clipId], { ripple: rippleEnabled }));
+        setSelectedClipIds((current) => current.filter((id) => id !== clipId));
         if (selectedClipId === clipId) setSelectedClipId(null);
     };
 
@@ -414,6 +433,7 @@ export function CanvasTimelineDialog({
         };
         applyDraft((current) => ({ ...current, clips: [...current.clips, clip] }));
         setSelectedClipId(clip.id);
+        setSelectedClipIds([clip.id]);
         message.success(`已添加「${clip.title}」到时间线`);
     };
 
@@ -461,6 +481,7 @@ export function CanvasTimelineDialog({
         };
         applyDraft((current) => ({ ...current, clips: [...current.clips, clip] }));
         setSelectedClipId(clip.id);
+        setSelectedClipIds([clip.id]);
         message.success(`已添加「${clip.title}」到时间线`);
     };
 
@@ -475,7 +496,7 @@ export function CanvasTimelineDialog({
 
     // 播放头处分割：把视频/音频片段切成两段，右段源内起点整体后移，保持源文件内容连续。
     const splitClipAtPlayhead = () => {
-        const clip = draft.clips.find((item) => (item.kind === "video" || item.kind === "audio") && playheadMs > item.startMs && playheadMs < item.startMs + item.durationMs);
+        const clip = findActiveClipAtPlayhead(draft.clips, playheadMs, selectedClipIds.length ? selectedClipIds : selectedClipId ? [selectedClipId] : undefined);
         if (!clip) {
             message.info("请先将播放头移动到片段内部，再执行分割");
             return;
@@ -496,8 +517,80 @@ export function CanvasTimelineDialog({
         };
         applyDraft((current) => ({ ...current, clips: [...current.clips.filter((item) => item.id !== clip.id), left, right] }));
         setSelectedClipId(left.id);
+        setSelectedClipIds([left.id]);
         message.success("已在播放头处分割片段");
     };
+
+    const trimLeftAtPlayhead = () => {
+        const clip = findActiveClipAtPlayhead(draft.clips, playheadMs, selectedClipIds.length ? selectedClipIds : selectedClipId ? [selectedClipId] : undefined);
+        if (!clip) {
+            message.info("请先将播放头移动到片段内部，再执行 Q 左裁剪");
+            return;
+        }
+        const outcome = rippleTrimClipStart(draft, clip.id, playheadMs, { ripple: rippleEnabled });
+        if (!outcome.ok) {
+            message.warning(outcome.reason === "too-short" ? "裁剪后片段会过短" : "播放头不在可裁剪的片段内");
+            return;
+        }
+        applyDraft(() => outcome.project);
+        setPlayheadMs(outcome.nextPlayheadMs);
+        setSelectedClipId(clip.id);
+        setSelectedClipIds([clip.id]);
+    };
+
+    const trimRightAtPlayhead = () => {
+        const clip = findActiveClipAtPlayhead(draft.clips, playheadMs, selectedClipIds.length ? selectedClipIds : selectedClipId ? [selectedClipId] : undefined);
+        if (!clip) {
+            message.info("请先将播放头移动到片段内部，再执行 W 右裁剪");
+            return;
+        }
+        const outcome = rippleTrimClipEnd(draft, clip.id, playheadMs, { ripple: rippleEnabled });
+        if (!outcome.ok) {
+            message.warning(outcome.reason === "too-short" ? "裁剪后片段会过短" : "播放头不在可裁剪的片段内");
+            return;
+        }
+        applyDraft(() => outcome.project);
+        setPlayheadMs(outcome.nextPlayheadMs);
+        setSelectedClipId(clip.id);
+        setSelectedClipIds([clip.id]);
+    };
+
+    const handleCloseGaps = () => {
+        const next = closeTrackGaps(draft);
+        if (next === draft) {
+            message.info("当前媒体轨没有需要收紧的空隙");
+            return;
+        }
+        applyDraft(() => next);
+        message.success("已收紧视频/图片/音频轨空隙，字幕轨保持原时间");
+    };
+
+    const stepPlayheadFrame = (direction: -1 | 1, largeStep: boolean) => {
+        const stepMs = resolveFrameStepMs(draft.output?.fps) * (largeStep ? 10 : 1);
+        setPreviewPlaying(false);
+        setPlayheadMs((current) => Math.max(0, Math.min(durationMs, current + direction * stepMs)));
+    };
+
+    const handleWheelZoom = (direction: "in" | "out") => {
+        setZoomLevel((current) => direction === "in" ? zoomIn(current) : zoomOut(current));
+    };
+
+    useTimelineKeyboard({
+        open,
+        trackAreaRef,
+        onTogglePlay: () => setPreviewPlaying((value) => !value),
+        onDeleteSelected: deleteSelectedClip,
+        onSplitAtPlayhead: splitClipAtPlayhead,
+        onTrimLeftAtPlayhead: trimLeftAtPlayhead,
+        onTrimRightAtPlayhead: trimRightAtPlayhead,
+        onStepFrame: stepPlayheadFrame,
+        onSelectAll: () => {
+            const ids = draft.clips.map((clip) => clip.id);
+            setSelectedClipIds(ids);
+            setSelectedClipId(ids.at(-1) ?? null);
+        },
+        onWheelZoom: handleWheelZoom,
+    });
 
     const handleLocalUpload = async (files: FileList | null) => {
         const list = files ? Array.from(files) : [];
@@ -589,6 +682,41 @@ export function CanvasTimelineDialog({
         setExportDetail("");
     };
 
+    const handleExportFcpxml = async () => {
+        if (exportControllerRef.current) return;
+        const controller = new AbortController();
+        exportControllerRef.current = controller;
+        setExporting(true);
+        setExportPercent(5);
+        setExportDetail("准备剪辑工程包…");
+        try {
+            const outcome = await exportTimelineFcpxmlPackage({
+                draft,
+                nodes,
+                title: node.title || "成片",
+                signal: controller.signal,
+                onProgress: (percent, detail) => {
+                    setExportPercent(percent);
+                    setExportDetail(detail);
+                },
+                onSaving: () => {
+                    finalizingExportRef.current = true;
+                    setFinalizingExport(true);
+                    setExportDetail("正在保存剪辑工程包");
+                },
+            });
+            if (outcome.status === "saved") {
+                message.success(`剪辑工程包已导出（${outcome.mediaCount} 个素材${outcome.subtitleCount ? `、${outcome.subtitleCount} 条字幕` : ""}），可导入达芬奇 / FCP / Premiere`);
+            }
+        } catch (error) {
+            if (!(error instanceof DOMException && error.name === "AbortError")) {
+                message.error(error instanceof Error ? error.message : "剪辑工程包导出失败");
+            }
+        } finally {
+            finishExport();
+        }
+    };
+
     const handleExport = async () => {
         if (exportControllerRef.current) return;
         try {
@@ -659,7 +787,7 @@ export function CanvasTimelineDialog({
         return (
             <div key={trackId} className="relative border-b" style={{ height: TRACK_ROW_HEIGHT, borderColor: theme.timeline.trackBorder, background: theme.timeline.trackFill }}>
                 {clips.map((clip) => {
-                    const isSelected = clip.id === selectedClipId;
+                    const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
                     const left = Math.round(clip.startMs * pxPerMs);
                     const width = Math.max(8, Math.round(clip.durationMs * pxPerMs));
                     const isSubtitle = clip.kind === "subtitle";
@@ -753,6 +881,37 @@ export function CanvasTimelineDialog({
                         <Button size="small" icon={<Scissors className="size-3.5" />} onClick={() => setSnapEnabled((value) => !value)}>
                             {snapEnabled ? "吸附开" : "吸附关"}
                         </Button>
+                    </Tooltip>
+                    <Tooltip title="开启后删除或 Q/W 裁剪会同步前移后续片段；字幕轨始终保持原时间">
+                        <Button size="small" type={rippleEnabled ? "primary" : "default"} onClick={() => setRippleEnabled((value) => !value)}>
+                            {rippleEnabled ? "波纹开" : "波纹关"}
+                        </Button>
+                    </Tooltip>
+                    <Tooltip title="Q 裁掉播放头左侧；W 裁掉播放头右侧">
+                        <span className="inline-flex items-center gap-1">
+                            <Button size="small" onClick={trimLeftAtPlayhead}>Q 左裁</Button>
+                            <Button size="small" onClick={trimRightAtPlayhead}>W 右裁</Button>
+                        </span>
+                    </Tooltip>
+                    <Button size="small" onClick={handleCloseGaps}>闭合空隙</Button>
+                    <Dropdown
+                        trigger={["click"]}
+                        placement="bottomLeft"
+                        menu={{
+                            selectedKeys: [draft.output?.subtitleStyle?.preset || "classic-white"],
+                            items: TIMELINE_SUBTITLE_PRESETS.map((preset) => ({
+                                key: preset.id,
+                                label: `${preset.label} · ${preset.description}`,
+                                onClick: () => updateSubtitleStyle({ preset: preset.id }),
+                            })),
+                        }}
+                    >
+                        <Button size="small" icon={<Captions className="size-3.5" />}>
+                            字幕样式：{TIMELINE_SUBTITLE_PRESETS.find((preset) => preset.id === (draft.output?.subtitleStyle?.preset || "classic-white"))?.label || "经典白字"}
+                        </Button>
+                    </Dropdown>
+                    <Tooltip title="快捷键：空格播放/暂停，Delete 删除，Ctrl/Cmd+B 分割，Q/W 左右裁剪，方向键逐帧">
+                        <Button size="small" aria-label="时间线快捷键说明" title="时间线快捷键说明" icon={<Keyboard className="size-3.5" />} />
                     </Tooltip>
                     <Button size="small" aria-label="缩小时间线" title="缩小时间线" icon={<ZoomOut className="size-3.5" />} onClick={() => setZoomLevel((value) => zoomOut(value))} />
                     <Button size="small" aria-label="放大时间线" title="放大时间线" icon={<ZoomIn className="size-3.5" />} onClick={() => setZoomLevel((value) => zoomIn(value))} />
@@ -1008,6 +1167,9 @@ export function CanvasTimelineDialog({
                         总时长 {formatTimelineTime(durationMs)} · {draft.clips.length} 个片段 · {draft.tracks.length} 条轨道
                     </span>
                     <div className="ml-auto flex items-center gap-2">
+                        <Button size="small" icon={<FileArchive className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleExportFcpxml()}>
+                            导出剪辑工程包
+                        </Button>
                         <Button size="small" type="primary" icon={<Clapperboard className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleExport()}>
                             导出成片
                         </Button>

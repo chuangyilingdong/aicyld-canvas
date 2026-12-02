@@ -47,6 +47,35 @@ func repairPersistedRunningHubProfiles(profile ModelProfile) ModelProfile {
 		return profile
 	}
 	changed := false
+	// RunningHub 的 Flash 三个模式都支持 -1（智能时长）和 4-30 秒输出。
+	// 旧版预置只写到了 12 秒；仅在值仍是整段旧预置时扩展，保留运营自定义的收紧范围。
+	if profile.Capability == "video" && strings.Contains(endpoint, "seedance-2.5-flash-token") {
+		video := objectValue(root["video"])
+		duration := objectValue(video["duration"])
+		selection, _ := duration["selection"].(string)
+		values, _ := duration["values"].([]any)
+		legacy := len(values) == 9
+		for index, value := range values {
+			if integerValue(value) != index+4 {
+				legacy = false
+				break
+			}
+		}
+		if strings.EqualFold(selection, "enum") && legacy {
+			expanded := make([]any, 0, 28)
+			expanded = append(expanded, -1)
+			for value := 4; value <= 30; value++ {
+				expanded = append(expanded, value)
+			}
+			duration["values"] = expanded
+			if currentDefault := integerValue(duration["default"]); currentDefault != -1 && (currentDefault < 4 || currentDefault > 30) {
+				duration["default"] = 5
+			}
+			video["duration"] = duration
+			root["video"] = video
+			changed = true
+		}
+	}
 	if profile.Capability == "video" && strings.Contains(endpoint, "seedance-2.5") && strings.Contains(endpoint, "multimodal-video") {
 		video := objectValue(root["video"])
 		operations := stringValues(video["operations"])

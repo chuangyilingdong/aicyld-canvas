@@ -1836,6 +1836,13 @@
             "subtitle",
             "subtitle_erase",
             "frames",
+            "mask_edit",
+            "crop",
+            "annotation",
+            "angle",
+            "lighting",
+            "emotion",
+            "image_resize",
             "text_editor",
             "script_editor",
             "director",
@@ -1846,7 +1853,8 @@
             "assistant",
             "workflows",
             "all"
-          ]
+          ],
+          "description": "open_panel / close_panel 目标面板（all 仅用于 close_panel）"
         },
         "openPromptPanel": {
           "type": "boolean"

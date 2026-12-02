@@ -184,6 +184,81 @@ func TestRepairKnownCapabilityRestoresProtocolMediaRequirements(t *testing.T) {
 	}
 }
 
+func TestRepairSeedanceFlashDurationAllowsThirtySeconds(t *testing.T) {
+	profiles := map[string]string{
+		"rh-seedance-2.5-flash-multi": "bytedance/seedance-2.5-flash-token/multimodal-video",
+		"rh-seedance-2.5-flash-t2v":   "bytedance/seedance-2.5-flash-token/text-to-video",
+		"rh-seedance-2.5-flash-i2v":   "bytedance/seedance-2.5-flash-token/image-to-video",
+	}
+	containsInt := func(values []any, target int) bool {
+		for _, value := range values {
+			if integerValue(value) == target {
+				return true
+			}
+		}
+		return false
+	}
+	for model, endpoint := range profiles {
+		var defaultProfile ModelProfile
+		for _, channel := range Defaults() {
+			for _, profile := range channel.ModelProfiles {
+				if profile.Model == model {
+					defaultProfile = profile
+					break
+				}
+			}
+			if defaultProfile.Model != "" {
+				break
+			}
+		}
+		if defaultProfile.Model == "" {
+			t.Fatalf("missing default profile %s", model)
+		}
+		var defaultRoot map[string]any
+		if err := json.Unmarshal(defaultProfile.CapabilityConfig, &defaultRoot); err != nil {
+			t.Fatal(err)
+		}
+		defaultDuration := objectValue(objectValue(defaultRoot["video"])["duration"])
+		defaultValues, _ := defaultDuration["values"].([]any)
+		if defaultDuration["selection"] != "enum" || !containsInt(defaultValues, -1) || !containsInt(defaultValues, 30) {
+			t.Fatalf("%s default duration = %#v", model, defaultDuration)
+		}
+
+		repaired := repairKnownProfile(ModelProfile{
+			Model:            model,
+			Capability:       "video",
+			Protocol:         "runninghub-standard-video",
+			ProviderModelKey: endpoint,
+			CapabilityConfig: json.RawMessage(`{"version":1,"video":{"duration":{"selection":"enum","values":[4,5,6,7,8,9,10,11,12],"default":5}}}`),
+		})
+		var root map[string]any
+		if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+			t.Fatal(err)
+		}
+		duration := objectValue(objectValue(root["video"])["duration"])
+		values, _ := duration["values"].([]any)
+		if duration["selection"] != "enum" || len(values) != 28 || !containsInt(values, -1) || !containsInt(values, 13) || !containsInt(values, 30) || integerValue(duration["default"]) != 5 {
+			t.Fatalf("%s repaired duration = %#v", model, duration)
+		}
+	}
+
+	custom := repairKnownProfile(ModelProfile{
+		Model:            "rh-seedance-2.5-flash-multi",
+		Capability:       "video",
+		Protocol:         "runninghub-standard-video",
+		ProviderModelKey: profiles["rh-seedance-2.5-flash-multi"],
+		CapabilityConfig: json.RawMessage(`{"version":1,"video":{"duration":{"selection":"enum","values":[5,10],"default":5}}}`),
+	})
+	var customRoot map[string]any
+	if err := json.Unmarshal(custom.CapabilityConfig, &customRoot); err != nil {
+		t.Fatal(err)
+	}
+	customValues, _ := objectValue(objectValue(customRoot["video"])["duration"])["values"].([]any)
+	if len(customValues) != 2 || containsInt(customValues, 30) {
+		t.Fatalf("custom duration was overwritten: %#v", customValues)
+	}
+}
+
 func TestRepairSeedanceFlashImageVideoOnlyAllowsAdaptiveRatio(t *testing.T) {
 	repaired := repairKnownCapability(ModelProfile{
 		Model:            "rh-seedance-2.5-flash-i2v",

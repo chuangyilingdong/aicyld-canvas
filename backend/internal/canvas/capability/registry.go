@@ -288,6 +288,7 @@ type hashPatchField struct {
 	Order       int
 	Description string
 	MaxRunes    int
+	Clearable   bool
 }
 
 func registryHashItems(descriptors []Descriptor) []hashDescriptor {
@@ -301,7 +302,7 @@ func registryHashItems(descriptors []Descriptor) []hashDescriptor {
 		patchFields := make([]hashPatchField, 0, len(keys))
 		for _, key := range keys {
 			field := descriptor.PatchFields[key]
-			patchFields = append(patchFields, hashPatchField{Key: key, Path: field.Path, Kind: field.Kind, Label: field.Label, Order: field.Order, Description: field.Description, MaxRunes: field.MaxRunes})
+			patchFields = append(patchFields, hashPatchField{Key: key, Path: field.Path, Kind: field.Kind, Label: field.Label, Order: field.Order, Description: field.Description, MaxRunes: field.MaxRunes, Clearable: field.Clearable})
 		}
 		items = append(items, hashDescriptor{
 			Type: descriptor.Type, Version: descriptor.Version, Label: descriptor.Label,

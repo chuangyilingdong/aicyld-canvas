@@ -7,6 +7,7 @@ import { cacheResourceObjectUrl } from "@/services/resource-blob-cache";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { formatTimelineTime } from "@/lib/timeline/timeline-view";
 import { rasterizeTimelineSubtitle } from "@/lib/timeline/timeline-subtitle-image";
+import { resolveTimelineSubtitleStyle } from "@/lib/timeline/timeline-subtitle-presets";
 import { useTimelinePreviewPlayback } from "@/hooks/use-timeline-preview-playback";
 import type { TimelineClip, TimelineProject, TimelineTrack } from "@/types/timeline";
 import type { CanvasNodeData } from "@/types/canvas";
@@ -53,12 +54,14 @@ export function CanvasTimelinePreview({ clips, tracks = EMPTY_TRACKS, output, no
     const videoSourceKey = JSON.stringify([activeVideoClip?.id, storageKey, fallback]);
     const videoUrl = resolvedVideo.key === videoSourceKey ? resolvedVideo.url : "";
     const subtitleText = output?.burnSubtitles === false ? "" : activeSubtitleClip?.text || "";
-    const subtitleKey = JSON.stringify([subtitleText, outputWidth, outputHeight]);
+    const resolvedSubtitleStyle = useMemo(() => resolveTimelineSubtitleStyle(output?.subtitleStyle), [output?.subtitleStyle]);
+    const subtitleStyleKey = `${resolvedSubtitleStyle.preset}|${resolvedSubtitleStyle.position}|${resolvedSubtitleStyle.scale}`;
+    const subtitleKey = JSON.stringify([subtitleText, outputWidth, outputHeight, subtitleStyleKey]);
     useEffect(() => {
         if (!subtitleText) return;
         let cancelled = false;
         let url: string | undefined;
-        void rasterizeTimelineSubtitle(subtitleText, outputWidth, outputHeight).then((bytes) => {
+        void rasterizeTimelineSubtitle(subtitleText, outputWidth, outputHeight, output?.subtitleStyle).then((bytes) => {
             if (cancelled) return;
             url = URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer], { type: "image/png" }));
             setSubtitleImage({ key: subtitleKey, url });
@@ -69,7 +72,7 @@ export function CanvasTimelinePreview({ clips, tracks = EMPTY_TRACKS, output, no
             cancelled = true;
             if (url) URL.revokeObjectURL(url);
         };
-    }, [subtitleText, subtitleKey, outputWidth, outputHeight]);
+    }, [subtitleText, subtitleKey, outputWidth, outputHeight, output?.subtitleStyle]);
     const currentSubtitleImage = subtitleText && subtitleImage?.key === subtitleKey ? subtitleImage : null;
 
     // 解析当前片段视频地址（与字幕弹窗同一套缓存/回退策略）。

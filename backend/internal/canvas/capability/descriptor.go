@@ -29,6 +29,7 @@ type PatchField struct {
 	Order       int
 	Description string
 	MaxRunes    int
+	Clearable   bool
 }
 
 // Descriptor is the server-owned canvas contract. Agent tools, creation,
