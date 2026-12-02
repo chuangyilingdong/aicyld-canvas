@@ -459,7 +459,7 @@ function ImageCapabilityEditor({ value, onChange, protocol, model, disabled, sec
                         <ParameterField label="蒙版编辑" description="允许图片编辑接口提交 mask" supported={profile.references.maskSupported} disabled={disabled} onChange={(maskSupported) => updateReferences({ maskSupported })} />
                     </ReferenceCard>
                     <ReferenceCard title="通用限制" description="所有图片请求共用的基础约束">
-                        <NumberField label="提示词最大字符数" value={profile.references.promptMaxChars} min={1} disabled={disabled} onChange={(promptMaxChars) => updateReferences({ promptMaxChars: promptMaxChars || 1 })} />
+                        <NumberField label="提示词最大字符数" value={profile.references.promptMaxChars} min={0} disabled={disabled} onChange={(promptMaxChars) => updateReferences({ promptMaxChars: promptMaxChars ?? 0 })} />
                     </ReferenceCard>
                 </div>
             </div>
@@ -648,7 +648,7 @@ function ImageCapabilityEditor({ value, onChange, protocol, model, disabled, sec
             </CapabilityGroup>
 
             <CapabilityGroup title="通用限制" description="所有图片请求共用的基础约束">
-                <NumberField label="提示词最大字符数" value={profile.references.promptMaxChars} min={1} disabled={disabled} onChange={(promptMaxChars) => updateReferences({ promptMaxChars: promptMaxChars || 1 })} />
+                <NumberField label="提示词最大字符数" value={profile.references.promptMaxChars} min={0} disabled={disabled} onChange={(promptMaxChars) => updateReferences({ promptMaxChars: promptMaxChars ?? 0 })} />
             </CapabilityGroup>
         </div>
     );

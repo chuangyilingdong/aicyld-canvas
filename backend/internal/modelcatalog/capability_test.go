@@ -258,6 +258,18 @@ func TestValidateImageCapabilityConfigRestrictsResponseFormat(t *testing.T) {
 	}
 }
 
+func TestValidateImageCapabilityConfigAllowsZeroPromptLimit(t *testing.T) {
+	profile := DefaultImageCapabilityConfig("runninghub-standard-image", "topaz/upscale/image/precision")
+	profile.References.PromptMaxChars = 0
+	if err := ValidateImageCapabilityConfig(profile); err != nil {
+		t.Fatalf("zero prompt limit must be valid for promptless image tools: %v", err)
+	}
+	profile.References.PromptMaxChars = -1
+	if err := ValidateImageCapabilityConfig(profile); err == nil {
+		t.Fatal("negative prompt limit must be rejected")
+	}
+}
+
 func TestNormalizeModelCapabilityDraftAndSeedreamValidationTable(t *testing.T) {
 	t.Run("draft normalization covers text thinking and agnes-image", func(t *testing.T) {
 		wantTrue, wantFalse := true, false
