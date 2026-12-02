@@ -1098,12 +1098,12 @@ export function normalizeModelOptionValue(value: unknown, channels: ModelChannel
     const decoded = decodeChannelModel(model);
     if (decoded) {
         const channel = channels.find((item) => item.id === decoded.channelId);
-        const resolved = channel?.modelAliases?.[decoded.model] || decoded.model;
-        return channel && seedancePortraitModel(decoded.model) === seedancePortraitModel(resolved) && channel.models.includes(resolved) ? encodeChannelModel(channel.id, resolved) : "";
+        if (!channel) return "";
+        const identity = resolveChannelModelIdentity(channels, decoded.model, channel);
+        return identity && seedancePortraitModel(decoded.model) === seedancePortraitModel(identity.model) ? encodeChannelModel(identity.channel.id, identity.model) : "";
     }
-    const channel = channels.find((item) => item.models.includes(model) || Boolean(item.modelAliases?.[model])) || channels[0];
-    const resolved = channel?.modelAliases?.[model] || model;
-    return channel && seedancePortraitModel(model) === seedancePortraitModel(resolved) && channel.models.includes(resolved) ? encodeChannelModel(channel.id, resolved) : "";
+    const identity = resolveChannelModelIdentity(channels, model);
+    return identity && seedancePortraitModel(model) === seedancePortraitModel(identity.model) ? encodeChannelModel(identity.channel.id, identity.model) : "";
 }
 
 export function resolveModelChannel(config: AiConfig, value: string) {
@@ -1111,7 +1111,8 @@ export function resolveModelChannel(config: AiConfig, value: string) {
     const model = decoded?.model || value;
     const lookup = channelLookup(config.channels);
     const matched = decoded ? lookup.byId.get(decoded.channelId) : lookup.byModel.get(model);
-    return matched || config.channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName) });
+    const identity = decoded && !matched ? null : resolveChannelModelIdentity(config.channels, model, matched);
+    return identity?.channel || matched || config.channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName) });
 }
 
 export function logicalModelIDForConfig(config: AiConfig) {
@@ -1234,4 +1235,24 @@ function normalizeRawModelName(value: unknown) {
     if (typeof value !== "string") return "";
     const model = modelOptionName(value).trim();
     return model && model !== "undefined" && model !== "null" ? model : "";
+}
+
+function channelModelIdentity(channel: ModelChannel | undefined, model: string) {
+    if (!channel) return null;
+    const resolved = channel.modelAliases?.[model] || model;
+    return channel.models.includes(resolved) ? { channel, model: resolved } : null;
+}
+
+// A saved canvas can outlive the internal channel that originally owned a
+// public system model. Keep the saved request identity valid by rebinding the
+// same model key to another enabled system channel; user channels stay
+// isolated because identical names there do not imply interchangeable keys.
+function resolveChannelModelIdentity(channels: ModelChannel[], model: string, preferred?: ModelChannel) {
+    const direct = channelModelIdentity(preferred, model);
+    if (direct) return direct;
+    if (preferred && preferred.scope !== "system") return null;
+    return channels
+        .filter((channel) => channel.enabled !== false && channel.id !== preferred?.id && (preferred ? channel.scope === "system" : true))
+        .map((channel) => channelModelIdentity(channel, model))
+        .find((identity) => identity !== null) || null;
 }

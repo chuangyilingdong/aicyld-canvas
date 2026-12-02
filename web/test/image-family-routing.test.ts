@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import { defaultModelCapabilityConfig, normalizeImageValue } from "@/lib/model-capabilities";
 import { groupImageModelsByFamily, imageModelFamilyLabel, normalizeImageFamilyLabel, resolveCompatibleModel } from "@/lib/model-selection";
-import { encodeChannelModel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
+import { encodeChannelModel, normalizeModelOptionValue, resolveModelRequestConfig, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 
 function imageConfig(maxImages: number, formats: string[]) {
     const base = defaultModelCapabilityConfig();
@@ -76,6 +77,68 @@ describe("image model family routing", () => {
         expect(groups[0]?.label).toBe("GPT Image 2.6 高质量");
         expect(groups[0]?.models).toHaveLength(4);
         expect(imageModelFamilyLabel(duplicated, groups[0]!.models[0]!)).not.toContain("Lib Image");
+    });
+
+    test("moves legacy GPT Image keys from the China endpoint to the global endpoint", () => {
+        const legacyModel = "rh-image-t2i";
+        const legacyKey = encodeChannelModel("aicyld-runninghub", legacyModel);
+        const globalKey = encodeChannelModel("aicyld-runninghub-ai-media", legacyModel);
+        const migrated = {
+            ...config,
+            channels: [
+                {
+                    ...config.channels[0],
+                    id: "aicyld-runninghub",
+                    baseUrl: "https://www.runninghub.cn",
+                    models: [],
+                    modelProfiles: [],
+                },
+                {
+                    ...config.channels[0],
+                    id: "aicyld-runninghub-ai-media",
+                    baseUrl: "https://www.runninghub.ai",
+                    models: [legacyModel],
+                    modelProfiles: [{ ...profiles[0], capability: "image" as const }],
+                },
+            ],
+        } as unknown as AiConfig;
+
+        expect(normalizeModelOptionValue(legacyKey, migrated.channels)).toBe(globalKey);
+        const request = resolveModelRequestConfig(migrated, legacyKey);
+        expect(request.channelId).toBe("aicyld-runninghub-ai-media");
+        expect(request.baseUrl).toBe("https://www.runninghub.ai");
+        expect(request.model).toBe(legacyModel);
+
+        const userChannelKey = encodeChannelModel("custom-user", legacyModel);
+        const withMissingUserChannel = {
+            ...migrated,
+            channels: [
+                { ...config.channels[0], id: "custom-user", scope: "user" as const, models: [] },
+                ...migrated.channels,
+            ],
+        } as AiConfig;
+        expect(normalizeModelOptionValue(userChannelKey, withMissingUserChannel.channels)).toBe("");
+    });
+
+    test("keeps GPT Image defaults off the China endpoint", () => {
+        const channels = JSON.parse(readFileSync(new URL("../../backend/internal/platformchannels/runninghub-default-channels.json", import.meta.url), "utf8")) as Array<{
+            id: string;
+            models: string[];
+        }>;
+        const gptModels = [
+            "rh-gpt-image-2.6-sunburst-t2i",
+            "rh-gpt-image-2.6-sunburst-i2i",
+            "rh-gpt-image-2.6-flare-t2i",
+            "rh-gpt-image-2.6-flare-i2i",
+            "rh-gpt-image-2.5-sunburst-t2i",
+            "rh-gpt-image-2.5-sunburst-i2i",
+            "rh-gpt-image-2.5-flare-t2i",
+            "rh-gpt-image-2.5-flare-i2i",
+        ];
+        const china = channels.find((channel) => channel.id === "aicyld-runninghub");
+        const global = channels.find((channel) => channel.id === "aicyld-runninghub-ai-media");
+        expect(china?.models.filter((model) => model.startsWith("rh-gpt-image-2."))).toEqual([]);
+        expect(global?.models).toEqual(expect.arrayContaining(gptModels));
     });
 
     test("routes by connected reference count", () => {

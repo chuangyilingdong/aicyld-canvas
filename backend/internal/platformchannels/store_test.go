@@ -37,15 +37,17 @@ func TestConfiguredRequiresAnOperatorWrittenDocument(t *testing.T) {
 
 func TestDefaultsIncludeRunningHubGPTImageProfile(t *testing.T) {
 	var found *ModelProfile
+	foundChannel := ""
 	for _, channel := range Defaults() {
 		for index := range channel.ModelProfiles {
 			if channel.ModelProfiles[index].Model == "rh-gpt-image-2.6-sunburst-i2i" {
 				found = &channel.ModelProfiles[index]
+				foundChannel = channel.ID
 				break
 			}
 		}
 	}
-	if found == nil || found.Protocol != "runninghub-standard-image" || found.Capability != "image" {
+	if found == nil || foundChannel != "aicyld-runninghub-ai-media" || found.Protocol != "runninghub-standard-image" || found.Capability != "image" {
 		t.Fatalf("RunningHub GPT image profile = %#v", found)
 	}
 	var config struct {
@@ -245,23 +247,56 @@ func TestDefaultsIncludeGPTImage26Capabilities(t *testing.T) {
 }
 
 func TestPersistedRunningHubChannelReceivesNewBuiltinProfiles(t *testing.T) {
-	channels := []Channel{{
-		ID: "aicyld-runninghub", Name: "RunningHub 标准模型", BaseURL: "https://www.runninghub.cn",
-		Models: []string{"rh-seedance-2.5-multi"},
-		ModelProfiles: []ModelProfile{{
-			Model: "rh-seedance-2.5-multi", Capability: "video", Protocol: "runninghub-standard-video",
-			ProviderModelKey: "bytedance/seedance-2.5-token/multimodal-video",
-		}},
-	}}
+	channels := []Channel{
+		{
+			ID: "aicyld-runninghub", Name: "RunningHub 标准模型", BaseURL: "https://www.runninghub.cn",
+			Models: []string{"rh-seedance-2.5-multi", "rh-gpt-image-2.6-sunburst-t2i", "operator-custom-image"},
+			ModelProfiles: []ModelProfile{
+				{
+					Model: "rh-seedance-2.5-multi", Capability: "video", Protocol: "runninghub-standard-video",
+					ProviderModelKey: "bytedance/seedance-2.5-token/multimodal-video",
+				},
+				{
+					Model: "rh-gpt-image-2.6-sunburst-t2i", Capability: "image", Protocol: "runninghub-standard-image",
+					ProviderModelKey: "rhart-image-g-2.6-official-token/sunburst/text-to-image",
+				},
+				{
+					Model: "operator-custom-image", Capability: "image", Protocol: "runninghub-standard-image",
+					ProviderModelKey: "operator/custom-image",
+				},
+			},
+		},
+		{
+			ID: "aicyld-runninghub-ai-media", Name: "RunningHub 标准模型 · 全球站", BaseURL: "https://www.runninghub.ai",
+			Models: []string{"rh-midjourney-v8.1-t2i"},
+			ModelProfiles: []ModelProfile{{
+				Model: "rh-midjourney-v8.1-t2i", Capability: "image", Protocol: "runninghub-standard-image",
+				ProviderModelKey: "youchuan/text-to-image-v81",
+			}},
+		},
+	}
 	merged := mergeMissingBuiltinProfiles(channels)
 	models := make(map[string]bool)
 	for _, profile := range merged[0].ModelProfiles {
 		models[profile.Model] = true
 	}
+	if models["rh-gpt-image-2.6-sunburst-t2i"] {
+		t.Fatal("moved GPT image profile stayed on the China endpoint")
+	}
+	if !models["operator-custom-image"] {
+		t.Fatal("operator custom profile was removed during built-in placement reconciliation")
+	}
 	for _, model := range []string{"rh-wan-2.7-edit", "rh-wan-2.7-extend", "rh-subtitle-erase-standard", "rh-subtitle-erase-pro"} {
 		if !models[model] {
 			t.Fatalf("missing upgraded builtin profile %s", model)
 		}
+	}
+	globalModels := make(map[string]bool)
+	for _, profile := range merged[1].ModelProfiles {
+		globalModels[profile.Model] = true
+	}
+	if !globalModels["rh-gpt-image-2.6-sunburst-t2i"] {
+		t.Fatal("moved GPT image profile is missing from the global endpoint")
 	}
 }
 
