@@ -387,6 +387,21 @@
 .canvas-assistant-starter:hover {
     background: var(--muted);
 }
+.canvas-assistant-style-pack-block { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.canvas-assistant-style-pack-label { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted-foreground); }
+.canvas-assistant-style-pack-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.canvas-assistant-style-pack-chip {
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+    font-size: 12px;
+    line-height: 18px;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+.canvas-assistant-style-pack-chip:hover { background: var(--muted); border-color: var(--ring); }
 .canvas-assistant-composer {
     flex-shrink: 0;
     display: flex;

@@ -15,6 +15,7 @@ import { Link } from "react-router";
 import { attachmentFromCanvasReference, attachmentRangeError, readAssistantInputDraft, saveAssistantInputDraft, uploadAssistantAttachment, type AssistantInputDraft } from "@/services/assistant-attachments";
 import { CanvasAssistantAttachments } from "./canvas-assistant-attachments";
 import { ASSISTANT_CONTINUE_PROMPT, ASSISTANT_CHECK_RESULTS_PROMPT, ASSISTANT_REPROPOSE_PROMPT, ASSISTANT_STARTER_PROMPTS, appendAssistantDraft, assistantSkillLabel, assistantStatusNotice, assistantVisibleReply } from "./canvas-assistant-copy";
+import { DIRECTOR_STYLE_STARTERS, type AssistantComposerRequest, type ProposalLowResSampleAction } from "./canvas-assistant-director-actions";
 import { CanvasAssistantComposer } from "./canvas-assistant-composer";
 import { CanvasAssistantReply, CanvasAssistantTurnView, CanvasAssistantUserMessage } from "./canvas-assistant-turn";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
@@ -36,6 +37,8 @@ type Props = {
     nodes?: CanvasNodeData[];
     selectionFocusRequest?: number;
     continuation?: { pending: boolean; notice: string; stop: () => Promise<void>; refresh: () => void };
+    pendingComposerRequest?: AssistantComposerRequest | null;
+    onConsumeComposerRequest?: (requestId: number) => void;
     /** 测试或嵌入场景可缩短等待；生产默认 12 秒。 */
     slowResponseDelayMs?: number;
 };
@@ -137,6 +140,7 @@ export function CanvasAssistantSidebar(props: Props) {
     const logRef = useRef<HTMLDivElement | null>(null);
     const sidebarRef = useRef<HTMLDivElement | null>(null);
     const followLatestRef = useRef(true);
+    const lastConsumedComposerRequestIdRef = useRef<number | null>(null);
     const mediaReferences = references.filter(item => ["image", "video", "audio"].includes(item.kind));
 
     useEffect(() => {
@@ -232,6 +236,23 @@ export function CanvasAssistantSidebar(props: Props) {
         setDraft(current => appendAssistantDraft(current, ASSISTANT_CHECK_RESULTS_PROMPT));
         setResultSelection(current => ({ sessionId: assistant.sessionId!, nodeIds: [...new Set([...(current?.sessionId === assistant.sessionId ? current.nodeIds : []), ...nodeIds])] }));
     }, [assistant.sessionId, assistant.sessionBusy, assistant.streaming, inputReady, readOnly]);
+
+    const { pendingComposerRequest, onConsumeComposerRequest } = props;
+    useEffect(() => {
+        if (!pendingComposerRequest || !inputReady || readOnly) return;
+        if (lastConsumedComposerRequestIdRef.current === pendingComposerRequest.id) return;
+        lastConsumedComposerRequestIdRef.current = pendingComposerRequest.id;
+        setSelectionAttached(true);
+        setDraft((current) => current.trim() ? appendAssistantDraft(current, pendingComposerRequest.text) : pendingComposerRequest.text);
+        onConsumeComposerRequest?.(pendingComposerRequest.id);
+    }, [inputReady, onConsumeComposerRequest, pendingComposerRequest, readOnly]);
+
+    const requestLowResSample = useCallback((action: ProposalLowResSampleAction) => {
+        if (readOnly || assistant.streaming || assistant.sessionBusy || assistant.awaitingReceipt) return;
+        followLatestRef.current = true;
+        const targetNodeIds = !props.nodes || props.nodes.some((node) => node.id === action.nodeId) ? [action.nodeId] : [];
+        void assistant.send(action.prompt, targetNodeIds, [], {});
+    }, [assistant, props.nodes, readOnly]);
 
     const send = useCallback(() => {
         const text = draft;
@@ -341,6 +362,16 @@ export function CanvasAssistantSidebar(props: Props) {
                                 <span>{["拆分分镜", "完善选中镜头", "整理画布"][index]}</span><ArrowUpRight size={14} aria-hidden="true" />
                             </button>
                         ))}
+                        <div className="canvas-assistant-style-pack-block" aria-label="导演风格起手模板">
+                            <span className="canvas-assistant-style-pack-label">导演风格模板</span>
+                            <div className="canvas-assistant-style-pack-grid">
+                                {DIRECTOR_STYLE_STARTERS.map((starter) => (
+                                    <button key={starter.id} type="button" className="canvas-assistant-style-pack-chip" title={starter.hint} onClick={() => setDraft(starter.draft)}>
+                                        {starter.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
                     </div>
                 ) : null}
 
@@ -358,6 +389,7 @@ export function CanvasAssistantSidebar(props: Props) {
                         onLocate={onLocateNodes}
                         onUndo={(turnId) => void assistant.undoTurn(turnId)}
                         onRunProposal={onRunProposal}
+                        onRequestLowResSample={!readOnly ? requestLowResSample : undefined}
                         onRunScriptProposal={(proposal, turnId, alwaysAllow) => void assistant.runScriptProposal(proposal, turnId, alwaysAllow)}
                         runningScriptProposalIds={assistant.runningScriptProposalIds}
                         scriptProposalFeedback={assistant.scriptProposalFeedback}

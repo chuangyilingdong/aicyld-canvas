@@ -16,6 +16,7 @@ import { CanvasAssistantOutputs } from "./canvas-assistant-outputs";
 import { CanvasAssistantMediaFacts } from "./canvas-assistant-media-facts";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
 import { formatAssistantDiagnostics } from "@/services/diagnostics/assistant-diagnostics";
+import { resolveProposalLowResSampleAction, type ProposalLowResSampleAction } from "./canvas-assistant-director-actions";
 
 type Props = {
     canvasId?: string;
@@ -30,6 +31,7 @@ type Props = {
     onLocate: (nodeIds: string[]) => void;
     onUndo: (turnId: string) => void;
     onRunProposal: (proposal: AssistantGenerationProposal, turnId: string) => void;
+    onRequestLowResSample?: (action: ProposalLowResSampleAction) => void;
     onRunScriptProposal?: (proposal: AssistantScriptProposal, turnId: string, alwaysAllowSession: boolean) => void;
     runningScriptProposalIds?: ReadonlySet<string>;
     scriptProposalFeedback?: Record<string, string>;
@@ -72,7 +74,7 @@ export function CanvasAssistantUserMessage({ text, selectedCount, continuationId
     );
 }
 
-export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, handledProposals, proposalFeedback, runningProposalIds, generationDisabled, onLocate, onUndo, onRunProposal, onRunScriptProposal, runningScriptProposalIds, scriptProposalFeedback, onDismissProposal, onContinue, onRepropose, nodes, onCheckResults, reasoningOpen, onReasoningOpenChange }: Props) {
+export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, handledProposals, proposalFeedback, runningProposalIds, generationDisabled, onLocate, onUndo, onRunProposal, onRequestLowResSample, onRunScriptProposal, runningScriptProposalIds, scriptProposalFeedback, onDismissProposal, onContinue, onRepropose, nodes, onCheckResults, reasoningOpen, onReasoningOpenChange }: Props) {
     const { message } = App.useApp();
     const config = useEffectiveConfig();
     const summary = assistantChangeSummary(turn.change);
@@ -179,6 +181,9 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
                 const legacyProposalNote = !assistantVisibleReply(turn.reply || "") && proposal.note?.trim() ? proposal.note.trim() : "";
                 const proposalFeedbackText = proposalFeedback?.[proposal.proposalId] || "";
                 const needsReproposal = /(?:请让助手重新提出(?:生成)?方案|按当前结果继续)/.test(proposalFeedbackText);
+                const lowResSampleAction = awaitingConfirmation && onRequestLowResSample
+                    ? resolveProposalLowResSampleAction(proposal, config, nodes)
+                    : null;
                 return (
                     <div key={proposal.proposalId} className="canvas-assistant-card">
                         {legacyProposalNote ? <span className="canvas-assistant-proposal-note" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{legacyProposalNote}</span> : null}
@@ -243,6 +248,11 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
                                         {proposal.production ? "确认并制作整片" : "生成"}
                                     </Button>
                                 )}
+                                {lowResSampleAction && onRequestLowResSample ? (
+                                    <Button size="small" autoInsertSpace={false} disabled={generationDisabled || running} onClick={() => onRequestLowResSample(lowResSampleAction)}>
+                                        {lowResSampleAction.label}
+                                    </Button>
+                                ) : null}
                                 <Button size="small" disabled={running} onClick={() => onDismissProposal(proposal.proposalId)}>
                                     先不用
                                 </Button>

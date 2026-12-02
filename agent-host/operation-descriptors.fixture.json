@@ -1588,6 +1588,37 @@
             "sampleRate": {
               "type": "integer"
             },
+            "subtitleStyle": {
+              "properties": {
+                "position": {
+                  "enum": [
+                    "bottom",
+                    "center",
+                    "top"
+                  ],
+                  "type": "string"
+                },
+                "preset": {
+                  "enum": [
+                    "classic-white",
+                    "cinema-yellow",
+                    "dark-box",
+                    "warm-orange",
+                    "minimal-shadow"
+                  ],
+                  "type": "string"
+                },
+                "scale": {
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
             "width": {
               "type": "integer"
             }
@@ -1703,6 +1734,37 @@
                 },
                 "height": {
                   "type": "integer"
+                },
+                "subtitleStyle": {
+                  "properties": {
+                    "position": {
+                      "enum": [
+                        "bottom",
+                        "center",
+                        "top"
+                      ],
+                      "type": "string"
+                    },
+                    "preset": {
+                      "enum": [
+                        "classic-white",
+                        "cinema-yellow",
+                        "dark-box",
+                        "warm-orange",
+                        "minimal-shadow"
+                      ],
+                      "type": "string"
+                    },
+                    "scale": {
+                      "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
                 },
                 "width": {
                   "type": "integer"

@@ -27,6 +27,10 @@ export type CanvasNodeActionContextValue = {
     addPanoramaCaptureNode?: (node: CanvasNodeData, dataUrl: string, title: string) => Promise<void> | void;
     /** 打开视频片段剪辑工作流（智能剪辑节点复用）。 */
     openVideoSegment?: (node: CanvasNodeData) => void;
+    /** 视频播放器点击「让助手修改此处」时，携带节点和当前秒数打开助手草稿。 */
+    askVideoAtTime?: (node: CanvasNodeData, seconds: number) => void;
+    /** 图片标注点击「发给助手重做」时，保存标注节点并打开带原图/标注图的助手草稿。 */
+    sendAnnotationToAssistant?: (node: CanvasNodeData, dataUrl: string) => Promise<void> | void;
     startUpscaleBatch?: (node: CanvasNodeData) => Promise<void>;
     recoverUpscaleResult?: (node: CanvasNodeData) => Promise<void>;
 };

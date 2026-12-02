@@ -153,7 +153,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const [isEditingContent, setIsEditingContent] = useState(false);
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [titleDraft, setTitleDraft] = useState(data.title);
-    const { download: downloadNode, duplicate: duplicateNode, deleteNode, updateNode } = useCanvasNodeActions();
+    const { download: downloadNode, duplicate: duplicateNode, deleteNode, updateNode, sendAnnotationToAssistant } = useCanvasNodeActions();
     const hasImageContent = data.type === CanvasNodeType.Image && Boolean(data.metadata?.content);
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
@@ -482,6 +482,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                             scale={scale}
                             onCancel={() => onCancelAnnotation?.()}
                             onConfirm={(dataUrl) => onConfirmAnnotation?.(data, dataUrl)}
+                            onSendToAssistant={sendAnnotationToAssistant ? (dataUrl) => sendAnnotationToAssistant(data, dataUrl) : undefined}
                         />
                     ) : null}
                     {maskEditActive && maskEditConfig && hasImageContent ? (

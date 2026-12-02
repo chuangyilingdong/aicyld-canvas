@@ -232,6 +232,7 @@ export function useCanvasImageTools({
             setAnnotationNodeId(null);
             await operation.wait(persistMediaNodes([child], [connection], {}));
             message.success("标注图片已保存为新节点");
+            return childId;
         } catch (error) {
             if (operation.isCurrent()) throw error;
         }

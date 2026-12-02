@@ -13,6 +13,8 @@ import { saveOwnedOrBrowserVideoBlob } from "@/services/desktop-media-save";
 
 import { CanvasTimelineRuler } from "./canvas-timeline-ruler";
 import { CanvasTimelinePreview } from "./canvas-timeline-preview";
+import { CanvasTimelineAutoSubtitlePopover } from "./canvas-timeline-auto-subtitle-popover";
+import { useTimelineAutoSubtitle } from "./use-timeline-auto-subtitle";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
@@ -40,6 +42,7 @@ export type ExternalTimelineSeekRequest = {
 };
 
 type CanvasTimelineDialogProps = {
+    projectId: string;
     node: CanvasNodeData;
     open: boolean;
     nodes: CanvasNodeData[];
@@ -84,6 +87,7 @@ type DragState =
     | null;
 
 export function CanvasTimelineDialog({
+    projectId,
     node,
     open,
     nodes,
@@ -240,6 +244,15 @@ export function CanvasTimelineDialog({
             },
         }));
     };
+
+    const autoSubtitle = useTimelineAutoSubtitle({
+        open,
+        projectId,
+        draft,
+        nodes,
+        selectedClipIds,
+        commitDraft: applyDraft,
+    });
 
     // 拖动落位：被压到的同轨片段沿拖动方向让位。首尾紧贴时前一个片段的右侧没有任何空隙，
     // 直接按「碰撞即拒绝」处理会让它永远拖不动（首个素材拖不动的根因），因此改为让位而不是丢弃。
@@ -894,6 +907,20 @@ export function CanvasTimelineDialog({
                         </span>
                     </Tooltip>
                     <Button size="small" onClick={handleCloseGaps}>闭合空隙</Button>
+                    <CanvasTimelineAutoSubtitlePopover
+                        theme={theme}
+                        models={autoSubtitle.models}
+                        model={autoSubtitle.model}
+                        onModelChange={autoSubtitle.setModel}
+                        loadingModels={autoSubtitle.loadingModels}
+                        onRefreshModels={() => void autoSubtitle.refreshModels(true)}
+                        running={autoSubtitle.running}
+                        status={autoSubtitle.status}
+                        targetsCount={autoSubtitle.targetsCount}
+                        fromSelection={autoSubtitle.fromSelection}
+                        onRun={() => void autoSubtitle.run()}
+                        onCancel={autoSubtitle.cancel}
+                    />
                     <Dropdown
                         trigger={["click"]}
                         placement="bottomLeft"

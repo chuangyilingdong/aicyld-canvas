@@ -191,6 +191,7 @@ export function CanvasProjectEditorDialogs({
             {frameNode ? <CanvasVideoFrameDialog node={frameNode} open={Boolean(frameNode)} onClose={mediaTools.closeFrameDialog} onConfirm={params => { if (frameNode) void mediaTools.extractVideoFrames(frameNode, params); }} /> : null}
             {timelineNode ? (
                 <CanvasTimelineDialog
+                    projectId={projectId}
                     node={timelineNode}
                     open={Boolean(timelineNode)}
                     nodes={nodes}

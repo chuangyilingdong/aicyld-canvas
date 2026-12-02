@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from "react";
-import { Maximize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Maximize2, Pause, Play, Sparkles, Volume2, VolumeX } from "lucide-react";
 
 import { useVideoAudioTrack } from "@/hooks/use-video-audio-track";
 import { normalizeVideoPlayerMimeType } from "@/lib/video-player-policy";
@@ -18,6 +18,7 @@ export type CanvasNodeVideoPlayerProps = {
     onPlay?: () => void;
     onError?: () => void;
     onFirstFramePresented?: () => void;
+    onAskAssistantAtTime?: (seconds: number) => void;
 };
 
 /**
@@ -94,6 +95,7 @@ export function CanvasNodeVideoPlayer({
     onPlay,
     onError,
     onFirstFramePresented,
+    onAskAssistantAtTime,
 }: CanvasNodeVideoPlayerProps) {
     const rootRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -267,6 +269,21 @@ export function CanvasNodeVideoPlayer({
                         if (videoRef.current && Number.isFinite(next)) videoRef.current.currentTime = next;
                     }}
                 />
+                {onAskAssistantAtTime ? (
+                    <button
+                        type="button"
+                        aria-label={`让助手修改 ${formatVideoClock(currentTime)} 附近`}
+                        title={`让助手修改此处 (${formatVideoClock(currentTime)})`}
+                        className="grid size-7 shrink-0 place-items-center rounded-full bg-white/14 text-white/95 transition hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                        onClick={() => {
+                            const video = videoRef.current;
+                            if (video && !video.paused) video.pause();
+                            onAskAssistantAtTime(video?.currentTime ?? currentTime);
+                        }}
+                    >
+                        <Sparkles className="size-3.5" aria-hidden="true" />
+                    </button>
+                ) : null}
                 <button type="button" aria-label={effectiveMuted ? "取消静音" : "静音"} aria-disabled={noAudio} disabled={noAudio} className="grid size-7 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={() => { if (!noAudio) setUserMuted((previous) => !previous); }}>
                     {effectiveMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
                 </button>

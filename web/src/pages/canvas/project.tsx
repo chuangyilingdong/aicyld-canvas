@@ -107,6 +107,7 @@ import { useCanvasResourceHandoff } from "./use-canvas-resource-handoff";
 import { useCanvasPerformanceTelemetry } from "./use-canvas-performance-telemetry";
 import { useCanvasChromeReady } from "@/hooks/use-canvas-chrome-ready";
 import { CanvasNodeType, type CanvasAssistantSession, type CanvasConnection, type CanvasNodeData, type CanvasWorkspaceMode, type Position } from "@/types/canvas";
+import { buildAnnotationReworkPrompt, buildVideoTimestampReworkPrompt, type AssistantComposerRequest } from "./canvas-assistant-director-actions";
 
 const CanvasAssistantSidebar = lazy(() => import("./canvas-assistant-sidebar").then((module) => ({ default: module.CanvasAssistantSidebar })));
 const CanvasProjectEditorDialogs = lazy(() => import("./canvas-project-editor-dialogs").then((module) => ({ default: module.CanvasProjectEditorDialogs })));
@@ -395,6 +396,22 @@ function InfiniteCanvasPage() {
     }, [assistant, exitFocusMode, versions]);
     const closeAssistant = useCallback(() => assistant.setOpen(false), [assistant]);
     const [assistantSelectionRequest, setAssistantSelectionRequest] = useState(0);
+    const composerRequestSeqRef = useRef(0);
+    const [pendingComposerRequest, setPendingComposerRequest] = useState<AssistantComposerRequest | null>(null);
+    useEffect(() => { setPendingComposerRequest(null); }, [projectId]);
+    const requestAssistantDraft = useCallback((text: string, nodeIds?: string[]) => {
+        if (nodeIds?.length) {
+            const selection = new Set(nodeIds);
+            selectedNodeIdsRef.current = selection;
+            setSelectedNodeIds(selection);
+            setSelectedConnectionId(null);
+        }
+        openAssistant();
+        setPendingComposerRequest({ id: ++composerRequestSeqRef.current, text, nodeIds });
+    }, [openAssistant, setSelectedConnectionId, setSelectedNodeIds]);
+    const consumePendingComposerRequest = useCallback((requestId: number) => {
+        setPendingComposerRequest((current) => current?.id === requestId ? null : current);
+    }, []);
     const askAssistantWithSelection = useCallback(() => {
         openAssistant();
         setAssistantSelectionRequest((current) => current + 1);
@@ -1006,6 +1023,14 @@ function InfiniteCanvasPage() {
     const duplicateNodeFromContent = useCallback((node: CanvasNodeData) => duplicateNode(node.id), [duplicateNode]);
     const deleteNodeFromContent = useCallback((node: CanvasNodeData) => deleteNodes(new Set([node.id])), [deleteNodes]);
     const { updateNodeFromContent, updateMediaNodeFromContent, updateNodeMetadataFromContent } = document;
+    const askVideoAtTime = useCallback((node: CanvasNodeData, seconds: number) => {
+        if (!readOnly) requestAssistantDraft(buildVideoTimestampReworkPrompt(node, seconds), [node.id]);
+    }, [readOnly, requestAssistantDraft]);
+    const sendAnnotationToAssistant = useCallback(async (node: CanvasNodeData, dataUrl: string) => {
+        if (readOnly) return;
+        const childId = await saveAnnotatedImageNode(node, dataUrl);
+        if (childId) requestAssistantDraft(buildAnnotationReworkPrompt(node, childId), [node.id, childId]);
+    }, [readOnly, requestAssistantDraft, saveAnnotatedImageNode]);
     const canvasNodeActions = useMemo<CanvasNodeActionContextValue>(
         () => ({
             pageUi,
@@ -1016,12 +1041,14 @@ function InfiniteCanvasPage() {
             updateMetadata: updateNodeMetadataFromContent,
             updateNode: updateNodeFromContent,
             updateMediaNode: updateMediaNodeFromContent,
+            askVideoAtTime,
+            sendAnnotationToAssistant,
             openArtCritique,
             addPanoramaCaptureNode,
             startUpscaleBatch,
             recoverUpscaleResult: recoverAIUpscale,
         }),
-        [addPanoramaCaptureNode, deleteNodeFromContent, downloadNodeImage, duplicateNodeFromContent, openArtCritique, pageUi, replaceCanvasNodeMedia, updateMediaNodeFromContent, updateNodeFromContent, updateNodeMetadataFromContent, startUpscaleBatch, recoverAIUpscale],
+        [addPanoramaCaptureNode, askVideoAtTime, deleteNodeFromContent, downloadNodeImage, duplicateNodeFromContent, openArtCritique, pageUi, replaceCanvasNodeMedia, sendAnnotationToAssistant, updateMediaNodeFromContent, updateNodeFromContent, updateNodeMetadataFromContent, startUpscaleBatch, recoverAIUpscale],
     );
     const styles = useCanvasStyleWorkflow({
         pageUi,
@@ -1623,7 +1650,7 @@ function InfiniteCanvasPage() {
                                                 onConfirmImageCrop={cropImageNode}
                                                 annotationNodeId={annotationNodeId}
                                                 onCancelAnnotation={cancelAnnotation}
-                                                onConfirmAnnotation={saveAnnotatedImageNode}
+                                                onConfirmAnnotation={(node, dataUrl) => saveAnnotatedImageNode(node, dataUrl).then(() => undefined)}
                                                 maskEditNodeId={maskEditNodeId}
                                                 maskEditConfig={maskEditNode ? { ...effectiveConfig, model: maskEditNode.metadata?.model || effectiveConfig.model, imageModel: maskEditNode.metadata?.model || effectiveConfig.imageModel, size: maskEditNode.metadata?.size || effectiveConfig.size, quality: maskEditNode.metadata?.quality || effectiveConfig.quality, count: String(maskEditNode.metadata?.count || effectiveConfig.count) } : effectiveConfig}
                                                 onCancelMaskEdit={cancelMaskEdit}
@@ -2051,6 +2078,8 @@ function InfiniteCanvasPage() {
                             assistant={assistant}
                             selectionFocusRequest={assistantSelectionRequest}
                             continuation={assistantContinuation}
+                            pendingComposerRequest={pendingComposerRequest}
+                            onConsumeComposerRequest={consumePendingComposerRequest}
                             nodes={nodes}
                             canvasTitle={workspaceProject?.title === "未命名项目" || !workspaceProject?.title ? "未命名工作区" : workspaceProject.title}
                             dockable={assistantDockable}

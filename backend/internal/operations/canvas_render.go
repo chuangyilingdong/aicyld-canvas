@@ -14,9 +14,13 @@ type TimelineRenderAdmission interface {
 	CreateCanvasTimelineRender(userID string, req localtask.TimelineRenderCreateRequest) (*model.Task, error)
 }
 
+const timelineSubtitleStyleSchema = `{"type":"object","properties":{"preset":{"type":"string","enum":["classic-white","cinema-yellow","dark-box","warm-orange","minimal-shadow"]},"position":{"type":"string","enum":["bottom","center","top"]},"scale":{"type":"string","enum":["sm","md","lg"]}}}`
+
+const timelineRenderOptionsSchema = `{"type":"object","properties":{"width":{"type":"integer"},"height":{"type":"integer"},"fps":{"type":"integer"},"sampleRate":{"type":"integer"},"burnSubtitles":{"type":"boolean"},"subtitleStyle":` + timelineSubtitleStyleSchema + `}}`
+
 func registerCanvasRenderOps(r *Registry) {
 	r.Register(Op{ReplaySafe: true, AssistantCanvas: true, ID: "canvas.timeline.render", Summary: "免费本地渲染已保存的时间线", Scope: ScopeCanvas,
-		Params: json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"expectedRevision":{"type":"integer","minimum":0},"options":{"type":"object","properties":{"width":{"type":"integer"},"height":{"type":"integer"},"fps":{"type":"integer"},"sampleRate":{"type":"integer"},"burnSubtitles":{"type":"boolean"}}}},"required":["canvasId","expectedRevision"]}`), Handler: opCanvasTimelineRender})
+		Params: json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"expectedRevision":{"type":"integer","minimum":0},"options":` + timelineRenderOptionsSchema + `},"required":["canvasId","expectedRevision"]}`), Handler: opCanvasTimelineRender})
 }
 
 func opCanvasTimelineRender(ctx *Context, raw json.RawMessage) (any, error) {
