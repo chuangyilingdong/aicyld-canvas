@@ -246,7 +246,7 @@ describe("逻辑模型选择", () => {
         expect(groups[0]?.models).toHaveLength(3);
     });
 
-    test("未显式选择视频模式时按参考图匹配细分模型", () => {
+    test("未显式选择视频模式时按参考图匹配细分模型，显式文生模式遇到素材也自动改正", () => {
         const config = policyConfig();
         const requirements = {
             capability: "video" as const,
@@ -254,7 +254,7 @@ describe("逻辑模型选择", () => {
             videoSeconds: "6",
         };
         expect(resolveCompatibleModel(config, "relay::cinema-text", requirements)).toBe("relay::cinema-image");
-        expect(resolveCompatibleModel(config, "relay::cinema-text", { ...requirements, videoOperation: "text_to_video" })).toBe("");
+        expect(resolveCompatibleModel(config, "relay::cinema-text", { ...requirements, videoOperation: "text_to_video" })).toBe("relay::cinema-image");
     });
 
     test("音频输入只匹配支持音频的细分模型", () => {
