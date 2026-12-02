@@ -353,6 +353,7 @@ func initializeService(svc *app.Service) error {
 		return err
 	}
 	initializers := []func() error{
+		svc.SyncPlatformChannelsAtStartup,
 		svc.EnsureDefaultPromptTemplates,
 		svc.EnsureBuiltinProjectWorkflowTemplate,
 		svc.EnsureBuiltinSkills,

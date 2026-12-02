@@ -1,12 +1,65 @@
 package app
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/platformchannels"
 )
 
+func TestSyncPlatformChannelsAtStartupRepairsFlashDuration(t *testing.T) {
+	svc, db := newChannelModelTestService(t)
+	svc.dataDir = t.TempDir()
+	legacy := `{"version":1,"video":{"duration":{"selection":"enum","values":[4,5,6,7,8,9,10,11,12],"default":5},"ratios":["adaptive"],"defaultRatio":"adaptive","resolutions":["720p"],"defaultResolution":"720p","operations":["reference_to_video"],"defaultOperation":"reference_to_video"}}`
+	document := map[string]any{
+		"version": 1,
+		"channels": []any{map[string]any{
+			"id": "aicyld-runninghub", "name": "RunningHub 标准模型", "baseUrl": "https://www.runninghub.cn",
+			"apiFormat": "openai", "enabled": true, "models": []string{"rh-seedance-2.5-flash-multi"},
+			"modelProfiles": []any{map[string]any{
+				"model": "rh-seedance-2.5-flash-multi", "displayName": "seedance2.5-flash/多模态视频 Token",
+				"capability": "video", "protocol": "runninghub-standard-video",
+				"providerModelKey": "bytedance/seedance-2.5-flash-token/multimodal-video",
+				"capabilityConfig": json.RawMessage(legacy),
+			}},
+		}},
+	}
+	body, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(svc.dataDir, platformchannels.FileName), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SyncPlatformChannelsAtStartup(); err != nil {
+		t.Fatal(err)
+	}
+	var channelModel model.ChannelModel
+	if err := db.First(&channelModel, "channel_id = ? AND model_key = ?", "aicyld-runninghub", "rh-seedance-2.5-flash-multi").Error; err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal([]byte(channelModel.CapabilityConfigJSON), &config); err != nil {
+		t.Fatal(err)
+	}
+	video, _ := config["video"].(map[string]any)
+	duration, _ := video["duration"].(map[string]any)
+	values, _ := duration["values"].([]any)
+	contains := func(target int) bool {
+		for _, value := range values {
+			if number, ok := value.(float64); ok && int(number) == target {
+				return true
+			}
+		}
+		return false
+	}
+	if len(values) != 28 || !contains(-1) || !contains(30) {
+		t.Fatalf("startup mirror duration = %#v", duration)
+	}
+}
 func TestSyncPlatformChannelsMirrorsSystemChannelAndModelVariant(t *testing.T) {
 	svc, db := newChannelModelTestService(t)
 	svc.dataDir = t.TempDir()

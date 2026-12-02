@@ -69,6 +69,44 @@ func platformChannelActor() *model.User {
 
 // SyncPlatformChannels 把平台渠道镜像为系统渠道。单条渠道失败不影响其它渠道，
 // 返回可读的告警（镜像失败时浏览器侧的中转仍然可用，只是服务端任务路径不可用）。
+// PlatformChannelInputs 将已修复的平台渠道配置转换为系统渠道镜像输入。
+func PlatformChannelInputs(channels []platformchannels.Channel) []PlatformChannelInput {
+	inputs := make([]PlatformChannelInput, 0, len(channels))
+	for _, channel := range channels {
+		profiles := make([]PlatformChannelModel, 0, len(channel.ModelProfiles))
+		for _, profile := range channel.ModelProfiles {
+			profiles = append(profiles, PlatformChannelModel{
+				Model: profile.Model, DisplayName: profile.DisplayName, Capability: profile.Capability,
+				Protocol: profile.Protocol, ProviderModelKey: profile.ProviderModelKey,
+				CapabilityConfig: profile.CapabilityConfig, Variants: profile.Variants,
+			})
+		}
+		inputs = append(inputs, PlatformChannelInput{
+			ID: channel.ID, Name: channel.Name, BaseURL: channel.BaseURL, APIKey: channel.APIKey,
+			ConcurrencyLimit: channel.ConcurrencyLimit, Enabled: channel.Enabled, SortOrder: channel.SortOrder,
+			Models: profiles,
+		})
+	}
+	return inputs
+}
+
+// SyncPlatformChannelsAtStartup 让系统渠道数据库镜像主动对齐平台渠道文件。
+// 平台渠道文件会修复历史 Seedance 能力；若只在后台保存时同步，部署或恢复数据库后
+// 报价层会继续读取旧的 channel_models 快照。
+func (s *Service) SyncPlatformChannelsAtStartup() error {
+	store, err := platformchannels.New(s.DataDir())
+	if err != nil {
+		return err
+	}
+	channels, _, err := store.Config()
+	if err != nil {
+		return err
+	}
+	for _, warning := range s.SyncPlatformChannels(PlatformChannelInputs(channels)) {
+		fmt.Printf("platform channel startup sync warning: %s\n", warning)
+	}
+	return nil
+}
 func (s *Service) SyncPlatformChannels(inputs []PlatformChannelInput) []string {
 	if s == nil || s.repo == nil {
 		return []string{"服务未初始化，平台渠道未镜像到系统渠道"}
