@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+func TestRepairNormalizesLegacyImageSizeParameter(t *testing.T) {
+	repaired := repairKnownCapability(ModelProfile{
+		Model:            "rh-gpt-image-2.5-sunburst-i2i",
+		Capability:       "image",
+		Protocol:         "runninghub-standard-image",
+		ProviderModelKey: "rhart-image-g-2.5-official-token/sunburst/edit",
+		CapabilityConfig: json.RawMessage(`{"version":1,"image":{"size":{"parameter":"aspectRatio","values":["16:9"],"default":"16:9","allowCustom":false}}}`),
+	})
+	var root map[string]any
+	if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+		t.Fatal(err)
+	}
+	size := objectValue(objectValue(root["image"])["size"])
+	if size["parameter"] != "aspect_ratio" {
+		t.Fatalf("size parameter = %#v", size["parameter"])
+	}
+}
+
 func TestRepairGPTImage26FamilyAndPresetSizes(t *testing.T) {
 	repaired := repairKnownProfile(ModelProfile{
 		Model:            "rh-gpt-image-2.6-sunburst-i2i",

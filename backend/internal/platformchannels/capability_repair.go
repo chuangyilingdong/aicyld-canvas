@@ -131,6 +131,19 @@ var gptImage26PresetSizes = []string{
 	"3504x2336", "2336x3504", "2560x3200", "3200x2560", "3808x1632",
 }
 
+func normalizeImageSizeParameter(parameter string) string {
+	switch strings.ToLower(strings.TrimSpace(parameter)) {
+	case "aspectratio", "aspect_ratio", "aspect-ratio", "aspect ratio":
+		return "aspect_ratio"
+	case "size":
+		return "size"
+	case "none":
+		return "none"
+	default:
+		return ""
+	}
+}
+
 func knownModelFamily(model string) string {
 	name := strings.ToLower(strings.TrimSpace(model))
 	switch {
@@ -185,6 +198,13 @@ func repairKnownCapability(profile ModelProfile) ModelProfile {
 	case "image":
 		image := objectValue(root["image"])
 		references := objectValue(image["references"])
+		size := objectValue(image["size"])
+		parameter, _ := size["parameter"].(string)
+		if normalized := normalizeImageSizeParameter(parameter); normalized != "" && normalized != parameter {
+			size["parameter"] = normalized
+			image["size"] = size
+			changed = true
+		}
 		if strings.HasPrefix(endpoint, "minimax/h3-image/") {
 			size := objectValue(image["size"])
 			if size["allowCustom"] != false {
