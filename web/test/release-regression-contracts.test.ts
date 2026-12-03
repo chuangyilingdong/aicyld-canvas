@@ -122,7 +122,7 @@ describe("release regression source contracts", () => {
     test("keeps video model-first selection and automatic mode routing", () => {
         const picker = source("components/model-picker.tsx");
         const selection = source("lib/model-selection.ts");
-        expect(picker).toContain('input: requirements.capability === "video" ? undefined : requirements.input');
+        expect(picker).toContain('input: requirements.capability === "video" || requirements.capability === "audio" ? undefined : requirements.input');
         expect(selection).toContain("operationForModelSelection");
         expect(selection).toContain("first_last_frame");
     });

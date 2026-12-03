@@ -62,9 +62,9 @@ export function ModelPicker({
         ? {
               ...requirements,
               // 模型选择只判断模型家族本身是否可用。当前输入和生成模式属于下一层参数，
-              // 不能因为还没上传图片或视频就把整个模型家族置灰。
-              input: requirements.capability === "video" ? undefined : requirements.input,
-              videoOperation: requirements.capability === "video" ? undefined : requirements.videoOperation,
+              // 不能因为还没上传图片、视频或音频就把整个模型家族置灰。
+              input: requirements.capability === "video" || requirements.capability === "audio" ? undefined : requirements.input,
+              videoOperation: requirements.capability === "video" || requirements.capability === "audio" ? undefined : requirements.videoOperation,
               videoSeconds: undefined,
               imageSize: undefined,
               options: undefined,
