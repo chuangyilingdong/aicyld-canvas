@@ -319,6 +319,11 @@ export type CanvasNodeMetadata = {
     audioVolume?: string;
     audioInstructions?: string;
     audioLyrics?: string;
+    /** 豆包音频分轨返回的轨名称与稳定类别。 */
+    audioTrackLabel?: string;
+    audioTrackKey?: string;
+    /** 豆包音频生成的报价/预扣估算时长；不是上游生成参数。 */
+    audioDurationSeconds?: string;
     references?: string[];
     naturalWidth?: number;
     naturalHeight?: number;

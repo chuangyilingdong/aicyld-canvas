@@ -43,6 +43,8 @@ type CanonicalOutput struct {
 	MaterializedAssetID      string         `json:"materializedAssetId,omitempty"`
 	MaterializationErrorCode string         `json:"materializationErrorCode,omitempty"`
 	ResourceID               string         `json:"resourceId,omitempty"`
+	Label                    string         `json:"label,omitempty"`
+	LabelKey                 string         `json:"labelKey,omitempty"`
 	EffectKey                string         `json:"effectKey,omitempty"`
 	TargetBinding            *TargetBinding `json:"targetBinding,omitempty"`
 }
@@ -399,6 +401,11 @@ func CanvasBindingIntents(taskID string, outputs []CanonicalOutput) []CanvasBind
 		if output.TargetBinding == nil || output.TargetBinding.Empty() {
 			continue
 		}
+		// 多轨音频的后续输出由前端分轨节点显式绑定；自动绑定只落第一轨，
+		// 否则同一源节点会依次被所有音轨覆盖。
+		if output.OutputIndex > 0 && strings.EqualFold(output.MediaType, "audio") {
+			continue
+		}
 		intent := CanvasBindingIntent{
 			TaskID:               strings.TrimSpace(taskID),
 			OutputIndex:          output.OutputIndex,
@@ -488,6 +495,8 @@ func outputFromValue(value any, mediaType string, index int) (CanonicalOutput, b
 				output.ProviderArtifactRef = text
 			}
 		}
+		output.Label = stringValue(item["label"])
+		output.LabelKey = firstNonEmptyString(stringValue(item["labelKey"]), stringValue(item["label_key"]))
 		if output.ResourceID == "" && output.ProviderArtifactRef == "" {
 			return CanonicalOutput{}, false
 		}
@@ -498,6 +507,15 @@ func outputFromValue(value any, mediaType string, index int) (CanonicalOutput, b
 	default:
 		return CanonicalOutput{}, false
 	}
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if text := strings.TrimSpace(value); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 func stringValue(value any) string {

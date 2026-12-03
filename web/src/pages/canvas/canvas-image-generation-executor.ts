@@ -20,8 +20,8 @@ import { isImageEditModel, withPlatformImageEditModel } from "@/lib/canvas/featu
 import type { GenerationTask } from "@/services/api/task-center";
 
 import type { CanvasGenerationExecution } from "./canvas-generation-executor-types";
-import { canvasGenerationFailureMetadata, canvasImagePendingResultMessage } from "./canvas-generation-failure";
-import { canvasNodeHasPendingOutcomeResult, readNodeTaskOutcome } from "@/lib/task-outcome";
+import { canvasGenerationFailureMessage, canvasGenerationFailureMetadata, canvasImagePendingResultMessage } from "./canvas-generation-failure";
+import { canvasNodeHasPendingOutcomeResult } from "@/lib/task-outcome";
 
 const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
@@ -419,8 +419,9 @@ export async function executeImageGeneration({
         showError(saveFailureMessage || "画布尚未保存，未开始生成。请先处理画布提示后重试");
         return;
     }
-    const representativeOutcome = readNodeTaskOutcome(representativeFailure);
-    if (hasFailure) showError(representativeOutcome?.phase === "retrievable" || representativeOutcome?.reason === "result_target_unavailable" ? representativeFailure?.errorDetails || "生成结果已保留，请点击「继续取回」" : saveFailureMessage || (hasSuccess ? "部分图片生成失败" : "全部图片生成失败"));
+
+
+    if (hasFailure) showError(canvasGenerationFailureMessage({ representativeFailure, saveFailureMessage, hasSuccess }));
     setNodes((current) => {
         const mapped = current.map((node) => {
             if (node.id === nodeId && isConfigNode) {

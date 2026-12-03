@@ -1041,8 +1041,8 @@ func TestPersistRemoteArtifactConcurrentFirstPersistKeepsOneResource(t *testing.
 	}
 }
 
-func TestCanonicalOutputJSONRoundTripMatchesFrontendContract(t *testing.T) {
-	output := localtask.BindOutput(localtask.CanonicalOutput{OutputIndex: 0, MediaType: "image", ResourceID: "res-1"}, "task-1", localtask.TargetBinding{NodeID: "node-1"})
+func TestRunningHubDoubaoTaskOutputJSONRoundTripPreservesAudioLabels(t *testing.T) {
+	output := localtask.BindOutput(localtask.CanonicalOutput{OutputIndex: 0, MediaType: "audio", ResourceID: "res-1", Label: "人声", LabelKey: "speaker"}, "task-1", localtask.TargetBinding{NodeID: "node-1"})
 	output.MaterializedAssetID = localtask.MaterializedAssetID("task-1", 0)
 	raw, err := json.Marshal(modelTaskOutputs([]localtask.CanonicalOutput{output}))
 	if err != nil {
@@ -1052,7 +1052,7 @@ func TestCanonicalOutputJSONRoundTripMatchesFrontendContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded) != 1 || decoded[0]["outputIndex"] != float64(0) || decoded[0]["materializedAssetId"] != output.MaterializedAssetID {
+	if len(decoded) != 1 || decoded[0]["outputIndex"] != float64(0) || decoded[0]["materializedAssetId"] != output.MaterializedAssetID || decoded[0]["label"] != "人声" || decoded[0]["labelKey"] != "speaker" {
 		t.Fatalf("json = %s", raw)
 	}
 }

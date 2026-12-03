@@ -11,7 +11,7 @@ import { resolveGenerationWorkflowExecution, type GenerationWorkflowExecution } 
 import { isArkPlanBaseUrl } from "@/lib/seedance-video";
 import { seedreamFamily } from "@/lib/seedream-image";
 import { operationForModelSelection, portraitGenerationError, resolveVideoOperation } from "@/lib/model-selection";
-import { audioSpeechProfile } from "@/lib/audio-generation";
+import { audioSpeechProfile, isDoubaoAudioGeneration } from "@/lib/audio-generation";
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -527,7 +527,11 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
     if (workflow) return workflowProviderConfig(config, requestConfig, workflow);
     const seedream = Boolean(seedreamFamily(requestConfig.model || config.model));
     const supportsImageOutputFormat = modelCapabilityConfigFor(config, requestConfig.model).image?.outputFormat.supported === true;
+    const modelProfile = resolveModelChannel(config, config.model).modelProfiles?.find((item) => item.model === requestConfig.model);
+    const providerModelKey = modelProfile?.providerModelKey?.trim() || undefined;
     const generationOptions = {
+        providerModelKey,
+        model: providerModelKey || requestConfig.model,
         size: config.size,
         quality: omittedImageQuality(config.quality, requestConfig),
         transparentBackground: config.transparentBackground,
@@ -552,10 +556,10 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         audioVolume: config.audioVolume,
         audioInstructions: config.audioInstructions,
         audioLyrics: config.audioLyrics,
+        audioDurationSeconds: isDoubaoAudioGeneration(requestConfig.model) ? config.audioDurationSeconds : undefined,
         systemPrompt: config.systemPrompt,
     };
     if (logicalModelIDForConfig(config)) return generationOptions;
-    const modelProfile = resolveModelChannel(config, config.model).modelProfiles?.find((item) => item.model === requestConfig.model);
     const hasDeclaredCapability = Boolean(modelProfile?.capabilityConfig || modelProfile?.imageCapabilitiesVersion || modelProfile?.videoCapabilitiesVersion);
     return {
         channelId: requestConfig.channelId,
@@ -568,7 +572,6 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         secretKey: requestConfig.credentialRef ? "" : requestConfig.secretKey,
         headers: requestConfig.headers,
         credentialRef: requestConfig.credentialRef,
-        model: requestConfig.model,
         ...generationOptions,
         capabilityConfig: hasDeclaredCapability ? modelCapabilityConfigFor(config, config.model) : undefined,
         imageCapabilitiesVersion: modelProfile?.imageCapabilitiesVersion,
@@ -606,6 +609,7 @@ function workflowProviderConfig(config: AiConfig, requestConfig: ReturnType<type
         audioVolume: config.audioVolume,
         audioInstructions: config.audioInstructions,
         audioLyrics: config.audioLyrics,
+        audioDurationSeconds: isDoubaoAudioGeneration(requestConfig.model) ? config.audioDurationSeconds : undefined,
         workflowId: workflow.workflowId,
         webappId: workflow.webappId,
         workflowJson: workflow.workflowJson,

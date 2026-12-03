@@ -62,13 +62,14 @@ func TestRunningHubDoubaoPayloadContracts(t *testing.T) {
 	})
 
 	t.Run("video voice over", func(t *testing.T) {
-		body := runningHubDoubaoTestSpec(t, CapabilityVideo, GenerationRequest{
+		body := runningHubDoubaoTestSpec(t, CapabilityAudio, GenerationRequest{
 			Model:  RunningHubDoubaoVideoVoiceOverEndpoint,
 			Prompt: "这是完整台词",
 			Videos: []MediaReference{video},
 			Audios: []MediaReference{audio},
+			Extra:  map[string]any{"audioFormat": "wav"},
 		})
-		if body["videoUrl"] != video.URL || len(body["audioUrls"].([]string)) != 1 || body["prompt"] != "这是完整台词" {
+		if body["videoUrl"] != video.URL || len(body["audioUrls"].([]string)) != 1 || body["prompt"] != "这是完整台词" || body["outputFormat"] != "wav" {
 			t.Fatalf("voice over body = %#v", body)
 		}
 	})
@@ -116,6 +117,9 @@ func TestRunningHubDoubaoPollKeepsAllAudioStems(t *testing.T) {
 			map[string]any{"url": "https://media.example/vocals.wav", "outputType": "audio"},
 			map[string]any{"url": "https://media.example/music.wav", "outputType": "audio"},
 			map[string]any{"url": "https://media.example/effects.wav", "outputType": "audio"},
+			map[string]any{"outputType": "text", "text": "人声", "name": "speaker"},
+			map[string]any{"outputType": "text", "text": "背景音乐", "name": "bgm"},
+			map[string]any{"outputType": "text", "text": "动作音效", "name": "sfx"},
 		},
 	})
 	if err != nil {
@@ -123,5 +127,74 @@ func TestRunningHubDoubaoPollKeepsAllAudioStems(t *testing.T) {
 	}
 	if result.Result == nil || len(result.Result.Audios) != 3 {
 		t.Fatalf("poll result = %#v", result.Result)
+	}
+	want := []struct{ label, key string }{{"人声", "speaker"}, {"背景音乐", "bgm"}, {"动作音效", "sfx"}}
+	for index, audio := range result.Result.Audios {
+		if audio.Name != want[index].label || audio.Metadata["label"] != want[index].label || audio.Metadata["labelKey"] != want[index].key {
+			t.Fatalf("audio %d label = %#v", index, audio)
+		}
+	}
+}
+
+func TestRunningHubDoubaoSeparationKeepsDocumentedFormats(t *testing.T) {
+	audio := MediaReference{URL: "media.wav", Kind: "audio", MIMEType: "audio/wav"}
+	spec := runningHubDoubaoTestSpec(t, CapabilityAudio, GenerationRequest{
+		Model: RunningHubDoubaoAudioSeparationEndpoint, Prompt: "分离人声", Audios: []MediaReference{audio},
+	})
+	if spec["outputFormat"] != "wav" {
+		t.Fatalf("outputFormat = %#v", spec["outputFormat"])
+	}
+}
+
+func TestRunningHubDoubaoSeparationRejectsPCM(t *testing.T) {
+	audio := MediaReference{URL: "media.wav", Kind: "audio", MIMEType: "audio/wav"}
+	_, err := runningHubStandardCreate("runninghub-standard-audio", CapabilityAudio, GenerationRequest{
+		Model:           RunningHubDoubaoAudioSeparationEndpoint,
+		Prompt:          "分离人声",
+		Audios:          []MediaReference{audio},
+		ProviderOptions: map[string]map[string]any{"runninghub-standard-audio": {"outputFormat": "pcm"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "音频格式不受支持") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunningHubDoubaoRejectsOversizedSeparationAudio(t *testing.T) {
+	audio := MediaReference{URL: "media.wav", Kind: "audio", MIMEType: "audio/wav", Metadata: map[string]any{"bytes": float64(95420416)}}
+	_, err := runningHubStandardCreate("runninghub-standard-audio", CapabilityAudio, GenerationRequest{
+		Model: RunningHubDoubaoAudioSeparationEndpoint, Prompt: "分离人声", Audios: []MediaReference{audio},
+	})
+	if err == nil || !strings.Contains(err.Error(), "不能超过 90MB") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunningHubDoubaoRejectsUnsupportedVideoResolution(t *testing.T) {
+	video := MediaReference{URL: "media.mp4", Kind: "video", MIMEType: "video/mp4", Metadata: map[string]any{"durationMs": float64(10000), "width": float64(3840), "height": float64(2160)}}
+	_, err := runningHubStandardCreate("runninghub-standard-video", CapabilityVideo, GenerationRequest{
+		Model: RunningHubDoubaoVideoDubbingEndpoint, Videos: []MediaReference{video},
+	})
+	if err == nil || !strings.Contains(err.Error(), "暂不支持 4K") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunningHubDoubaoRejectsTooLongSourceAudio(t *testing.T) {
+	audio := MediaReference{URL: "media.wav", Kind: "audio", MIMEType: "audio/wav", Metadata: map[string]any{"durationMs": float64(361000)}}
+	_, err := runningHubStandardCreate("runninghub-standard-audio", CapabilityAudio, GenerationRequest{
+		Model: RunningHubDoubaoAudioSeparationEndpoint, Prompt: "分离人声", Audios: []MediaReference{audio},
+	})
+	if err == nil || !strings.Contains(err.Error(), "需要为 2～360 秒") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunningHubDoubaoPromptLengthIsBounded(t *testing.T) {
+	audio := MediaReference{URL: "media.wav", Kind: "audio", MIMEType: "audio/wav"}
+	_, err := runningHubStandardCreate("runninghub-standard-audio", CapabilityAudio, GenerationRequest{
+		Model: RunningHubDoubaoAudioSeparationEndpoint, Prompt: strings.Repeat("测", 5001), Audios: []MediaReference{audio},
+	})
+	if err == nil || !strings.Contains(err.Error(), "不能超过 5000 个字符") {
+		t.Fatalf("error = %v", err)
 	}
 }

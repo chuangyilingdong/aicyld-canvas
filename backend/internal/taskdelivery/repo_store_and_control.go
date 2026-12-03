@@ -41,6 +41,8 @@ func ModelTaskOutputs(outputs []localtask.CanonicalOutput) []model.TaskOutput {
 			MaterializedAssetID:      output.MaterializedAssetID,
 			MaterializationErrorCode: output.MaterializationErrorCode,
 			ResourceID:               output.ResourceID,
+			Label:                    output.Label,
+			LabelKey:                 output.LabelKey,
 			EffectKey:                output.EffectKey,
 		}
 		if output.TargetBinding != nil && !output.TargetBinding.Empty() {

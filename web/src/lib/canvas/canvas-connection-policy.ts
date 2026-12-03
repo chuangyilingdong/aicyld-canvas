@@ -61,7 +61,12 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
             if (runningHubDoubaoEndpoint(config, model) === RUNNINGHUB_DOUBAO_AUDIO_ENDPOINTS.generation && input.imageCount > 0 && input.audioCount > 0) {
                 return "豆包 Seed Audio 音频生成不能同时连接参考图和参考音频";
             }
-            if (input.videoCount > 0) return "当前音频模型不接受参考视频";
+            const minVideos = audioReferences.minVideos ?? 0;
+            const maxVideos = audioReferences.maxVideos ?? 0;
+            if (input.videoCount < minVideos) return `当前音频模型至少需要 ${minVideos} 条参考视频`;
+            if (!options.ignoreCapacity && input.videoCount > maxVideos) {
+                return maxVideos > 0 ? `当前音频模型最多支持 ${maxVideos} 条参考视频` : "当前音频模型不支持参考视频";
+            }
             if (!options.ignoreCapacity && input.imageCount > audioReferences.maxImages) {
                 return audioReferences.maxImages > 0 ? `当前音频模型最多支持 ${audioReferences.maxImages} 张参考图` : "当前音频模型不支持参考图";
             }

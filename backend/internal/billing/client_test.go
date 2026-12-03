@@ -386,6 +386,35 @@ func TestFactsUsesExplicitReferenceCountsForMiniMaxAndSeedream(t *testing.T) {
 			}
 		})
 	}
+	raw, _ := json.Marshal(map[string]any{
+		"config": map[string]any{
+			"model":                "rh-doubao-seed-audio-1.5-generation",
+			"audioDurationSeconds": "30",
+		},
+	})
+	facts := Facts(&TaskSnapshot{Type: "canvas_audio", Provider: "managed", InputJSON: string(raw)})
+	if facts["durationSeconds"] != 30 {
+		t.Fatalf("audio durationSeconds = %v, want 30", facts["durationSeconds"])
+	}
+	raw, _ = json.Marshal(map[string]any{
+		"config": map[string]any{
+			"model":                "mureka-v9-song",
+			"audioDurationSeconds": "60",
+		},
+	})
+	facts = Facts(&TaskSnapshot{Type: "canvas_audio", Provider: "managed", InputJSON: string(raw)})
+	if facts["durationSeconds"] == 60 {
+		t.Fatalf("non-doubao audio must not use the doubao quote duration")
+	}
+	raw, _ = json.Marshal(map[string]any{
+		"config": map[string]any{
+			"model": "rh-doubao-seed-audio-1.5-separation",
+		},
+	})
+	facts = Facts(&TaskSnapshot{Type: "canvas_audio", Provider: "managed", InputJSON: string(raw)})
+	if facts["outputCount"] != 6 {
+		t.Fatalf("separation outputCount = %v, want 6", facts["outputCount"])
+	}
 }
 
 func TestFactsDoesNotOverReserveFromStaleConfigForEmptyReferenceSet(t *testing.T) {

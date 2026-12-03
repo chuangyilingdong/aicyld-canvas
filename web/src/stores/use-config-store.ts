@@ -427,6 +427,8 @@ export type AiConfig = {
     audioInstructions: string;
     /** Mureka 歌曲模型要求非空歌词；独立于语音合成的朗读指令。 */
     audioLyrics: string;
+    /** 豆包音频生成的报价/预扣估算时长；真实生成时长仍由提示词和上游决定。 */
+    audioDurationSeconds: string;
     videoSeconds: string;
     vquality: string;
     videoGenerateAudio: string;
@@ -484,6 +486,7 @@ export const defaultConfig: AiConfig = {
     audioVolume: "1",
     audioInstructions: "",
     audioLyrics: "",
+    audioDurationSeconds: "60",
     videoSeconds: "6",
     vquality: "720",
     videoGenerateAudio: "true",
@@ -815,6 +818,7 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
             audioVolume: config.audioVolume || defaultConfig.audioVolume,
             audioInstructions: config.audioInstructions || "",
             audioLyrics: config.audioLyrics || "",
+            audioDurationSeconds: typeof config.audioDurationSeconds === "string" && config.audioDurationSeconds.trim() ? config.audioDurationSeconds.trim() : defaultConfig.audioDurationSeconds,
             // 旧版全局 systemPrompt 会跨任务污染请求；提示词定制现已按 operation 由服务端编译。
             systemPrompt: "",
             videoSeconds: normalizeVideoDuration(config.videoSeconds),

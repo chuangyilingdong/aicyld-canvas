@@ -32,6 +32,7 @@ import { findGenerationTaskByOperation, queryGenerationTask, waitForGenerationTa
 import { useConfigStore, useEffectiveConfig, resolveModelRequestConfig } from "@/stores/use-config-store";
 import { seedanceReferenceRatioWarning } from "@/lib/seedance-channel-warning";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
+import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { CanvasGenerationTargetSaveError } from "@/services/canvas-generation-errors";
 import { cleanupPendingGenerationConnections } from "@/lib/canvas/canvas-generation-connection-cleanup";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
@@ -156,7 +157,14 @@ export function useCanvasGenerationExecutor({
                     };
                     try {
                         controller.signal.throwIfAborted();
-                        const frozen = structuredClone(options?.confirmedInputs ?? { nodes: nodesRef.current, connections: connectionsRef.current, config: effectiveConfig, assets, skills: addedSkills });
+                        const liveProject = projectId ? useCanvasStore.getState().openProject(projectId) : undefined;
+                        const liveNodes = liveProject?.nodes?.length ? liveProject.nodes : nodesRef.current;
+                        const liveConnections = liveProject?.connections?.length ? liveProject.connections : connectionsRef.current;
+                        if (!options?.confirmedInputs) {
+                            nodesRef.current = liveNodes;
+                            connectionsRef.current = liveConnections;
+                        }
+                        const frozen = structuredClone(options?.confirmedInputs ?? { nodes: liveNodes, connections: liveConnections, config: effectiveConfig, assets, skills: addedSkills });
                         const inputNodes = frozen.nodes;
                         const inputConnections = frozen.connections;
                         const inputConfig = frozen.config;
@@ -328,6 +336,7 @@ export function useCanvasGenerationExecutor({
                             selectedModel = generationConfig.model;
                             const referenceLimits = usesWorkflowProvider ? undefined : modelGroupReferenceLimits(inputConfig, generationConfig.model, mode, requirements);
                             rawGenerationContext = await waitForCanvasPreparation(() => hydrateNodeGenerationContext(baseContext, projectId, domainProjectId, mode, mode === "video" && Boolean(referenceLimits?.maxAudios), !promptOnly, referenceLimits), controller.signal);
+                            console.error("E2E_CONTEXT", JSON.stringify({ projectId, liveConnections: liveConnections.length, baseVideos: baseContext.referenceVideos.length, hydratedVideos: rawGenerationContext.referenceVideos.length, connections: liveConnections }));
                             const hydratedRequirements = generationModelRequirements(mode, rawGenerationContext, sourceNode, generationConfig);
                             if (hydratedRequirements?.input) {
                                 const { imageCount = 0, videoCount = 0, audioCount = 0, characterCount = 0 } = hydratedRequirements.input;
@@ -459,6 +468,7 @@ export function useCanvasGenerationExecutor({
                             operation: sourceNode?.metadata?.videoEditOperation,
                             audioInstructions: generationConfig.audioInstructions,
                             audioLyrics: generationConfig.audioLyrics,
+                            audioDurationSeconds: generationConfig.audioDurationSeconds,
                             promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                             promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
                             context: generationContext,

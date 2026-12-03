@@ -1,4 +1,4 @@
-import { explainGenerationError, generationFailureMetadata } from "@/lib/generation-error";
+import { explainGenerationError, generationFailureMetadata, type GenerationFailureMetadata } from "@/lib/generation-error";
 import { readNodeTaskOutcome, readTaskOutcome, taskOutcomeCopy, type TaskOutcome } from "@/lib/task-outcome";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -55,6 +55,25 @@ export function canvasGenerationFailureMetadata(error: unknown, input: CanvasGen
     return embeddedOutcome ? { ...failure, taskOutcome: embeddedOutcome } : failure;
 }
 
+/**
+ * 画布失败提示必须以后端任务的真实终态为准。保存冲突只在没有任务失败
+ * 可展示时兜底，不能把“内容审核未通过”等上游原因覆盖成保存提示。
+ */
+export function canvasGenerationFailureMessage(input: {
+    representativeFailure?: GenerationFailureMetadata;
+    saveFailureMessage?: string;
+    hasSuccess: boolean;
+}) {
+    const outcome = readNodeTaskOutcome(input.representativeFailure);
+    const representativeMessage = input.representativeFailure?.errorDetails?.trim();
+    if (outcome?.phase === "retrievable" || outcome?.reason === "result_target_unavailable") {
+        return representativeMessage || "生成结果已保留，请点击「继续取回」";
+    }
+    if (representativeMessage) return representativeMessage;
+    const saveMessage = input.saveFailureMessage?.trim();
+    if (saveMessage) return saveMessage;
+    return input.hasSuccess ? "部分图片生成失败" : "全部图片生成失败";
+}
 export function canvasTaskFailureMetadata(task: GenerationTask, metadata?: CanvasNodeMetadata, error: unknown = { code: task.errorCode, message: task.error || (task.status === "cancelled" ? "任务已取消" : "任务失败") }) {
     let input: CanvasGenerationFailureInput = { prompt: task.prompt || metadata?.prompt || "" };
     try {

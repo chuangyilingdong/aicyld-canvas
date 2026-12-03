@@ -494,6 +494,11 @@ func Facts(task *TaskSnapshot) map[string]any {
 	modelKey := firstString(config["providerModelKey"], config["channelModelKey"], config["model"], videoParameters["model"], taskModel(task))
 	category := categoryFor(task)
 	duration := firstInt(config["videoSeconds"], videoParameters["videoSeconds"], input["videoSeconds"], config["duration"], videoParameters["duration"], input["duration"], metadata["duration_seconds"])
+	if category == "audio" && isDoubaoAudioGenerationModel(modelKey) {
+		if audioDuration := firstInt(config["audioDurationSeconds"], input["audioDurationSeconds"], metadata["audioDurationSeconds"]); audioDuration > 0 {
+			duration = audioDuration
+		}
+	}
 	if raw := firstString(config["duration"], input["duration"], metadata["duration"]); raw == "-1" {
 		duration = 1
 	}
@@ -519,6 +524,11 @@ func Facts(task *TaskSnapshot) map[string]any {
 	outputs := firstInt(config["count"], videoParameters["count"], input["count"], config["n"], input["n"], config["outputCount"])
 	if outputs <= 0 {
 		outputs = 1
+	}
+	if isDoubaoAudioSeparationModel(modelKey) {
+		// 分轨按实际返回轨数累计计费；报价和预扣先按接口上限 6 轨保守估算，
+		// 完成结算时由上游 thirdPartyConsumeMoney 按真实轨数回退差额。
+		outputs = 6
 	}
 	batch := firstInt(config["batch_size"], config["batchSize"], input["batch_size"], input["batchSize"])
 	if batch <= 0 {
@@ -607,7 +617,9 @@ func SettlementFacts(task *TaskSnapshot) map[string]any {
 	config, _ := input["config"].(map[string]any)
 	videoParameters, _ := input["videoParameters"].(map[string]any)
 	metadata, _ := input["metadata"].(map[string]any)
-	if firstInt(config["videoSeconds"], videoParameters["videoSeconds"], input["videoSeconds"], config["duration"], videoParameters["duration"], input["duration"], metadata["duration_seconds"]) <= 0 {
+	audioDurationConfigured := isDoubaoAudioGenerationModel(firstString(facts["modelKey"], facts["providerModelKey"], taskModel(task))) &&
+		firstInt(config["audioDurationSeconds"], input["audioDurationSeconds"], metadata["audioDurationSeconds"]) > 0
+	if firstInt(config["videoSeconds"], videoParameters["videoSeconds"], input["videoSeconds"], config["duration"], videoParameters["duration"], input["duration"], metadata["duration_seconds"]) <= 0 && !audioDurationConfigured {
 		delete(facts, "durationSeconds")
 	}
 	if firstString(config["vquality"], config["resolution"], videoParameters["vquality"], videoParameters["resolution"], metadata["resolution"], metadata["upscaleResolution"]) == "" {
@@ -668,6 +680,16 @@ func categoryFor(task *TaskSnapshot) string {
 	default:
 		return "image"
 	}
+}
+
+func isDoubaoAudioGenerationModel(modelKey string) bool {
+	modelKey = strings.ToLower(strings.TrimSpace(modelKey))
+	return strings.Contains(modelKey, "doubao-seed-audio") && strings.Contains(modelKey, "generation")
+}
+
+func isDoubaoAudioSeparationModel(modelKey string) bool {
+	modelKey = strings.ToLower(strings.TrimSpace(modelKey))
+	return strings.Contains(modelKey, "doubao-seed-audio") && strings.Contains(modelKey, "separation")
 }
 
 func taskPrompt(task *TaskSnapshot) string {

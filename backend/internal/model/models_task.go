@@ -202,6 +202,8 @@ type TaskOutput struct {
 	MaterializedAssetID      string            `json:"materializedAssetId,omitempty"`
 	MaterializationErrorCode string            `json:"materializationErrorCode,omitempty"`
 	ResourceID               string            `json:"resourceId,omitempty"`
+	Label                    string            `json:"label,omitempty"`
+	LabelKey                 string            `json:"labelKey,omitempty"`
 	EffectKey                string            `json:"effectKey,omitempty"`
 	TargetBinding            *TaskOutputTarget `json:"targetBinding,omitempty"`
 }

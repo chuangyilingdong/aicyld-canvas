@@ -64,6 +64,15 @@ describe("release regression source contracts", () => {
         expect(panel).toContain('Boolean(mode === "video" && videoSubmissionError)');
     });
 
+    test("keeps audio generation references wired into the backend task", () => {
+        const executors = source("pages/canvas/canvas-media-generation-executors.ts");
+        const audio = executors.slice(executors.indexOf("export async function executeAudioGeneration"));
+        expect(audio).toContain("resolveReferenceLinks,");
+        expect(audio).toContain("referenceImages: generationContext.referenceImages");
+        expect(audio).toContain("referenceVideos: generationContext.referenceVideos");
+        expect(audio).toContain("referenceAudios: generationContext.referenceAudios");
+    });
+
     test("keeps global styles independent of removed production packages", () => {
         expect(source("styles/globals.css")).not.toContain('@import "shadcn/tailwind.css"');
     });

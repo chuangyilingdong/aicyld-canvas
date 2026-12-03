@@ -3,6 +3,7 @@ package protocol
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -91,12 +92,21 @@ func runningHubDoubaoAudioOutputFields(body map[string]any, request GenerationRe
 	body["sampleRate"] = "44100"
 }
 
-func validateRunningHubDoubaoPayload(endpoint string, body map[string]any) error {
+func validateRunningHubDoubaoPayload(endpoint string, body map[string]any, request GenerationRequest) error {
 	endpoint = normalizeRunningHubDoubaoEndpoint(endpoint)
 	audios := runningHubPayloadStrings(body, "audioUrls")
 	videos := []string{}
 	if value := strings.TrimSpace(fmt.Sprint(body["videoUrl"])); value != "" && value != "<nil>" {
 		videos = append(videos, value)
+	}
+	if err := validateRunningHubDoubaoPrompt(endpoint, request.Prompt); err != nil {
+		return err
+	}
+	if err := validateRunningHubDoubaoMedia(endpoint, request); err != nil {
+		return err
+	}
+	if err := validateRunningHubDoubaoOutputFields(endpoint, body); err != nil {
+		return err
 	}
 	switch endpoint {
 	case RunningHubDoubaoAudioGenerationEndpoint:
@@ -142,4 +152,202 @@ func validateRunningHubDoubaoPayload(endpoint string, body map[string]any) error
 		}
 	}
 	return nil
+}
+
+const (
+	runningHubDoubaoMaxPromptRunes       = 5000
+	runningHubDoubaoMaxReferenceAudios   = 6
+	runningHubDoubaoMinReferenceAudioSec = 2
+	runningHubDoubaoMaxReferenceAudioSec = 30
+	runningHubDoubaoMaxReferenceAudioMB  = 15
+	runningHubDoubaoMaxReferenceTotalSec = 180
+	runningHubDoubaoMaxReferenceImageMB  = 10
+	runningHubDoubaoMinImageEdge         = 300
+	runningHubDoubaoMaxImageEdge         = 6000
+	runningHubDoubaoMinSourceAudioSec    = 2
+	runningHubDoubaoMaxSourceAudioSec    = 360
+	runningHubDoubaoMaxSourceAudioMB     = 90
+	runningHubDoubaoMinVideoSec          = 4
+	runningHubDoubaoMaxVideoSec          = 360
+	runningHubDoubaoMaxVideoMB           = 200
+	runningHubDoubaoMinVideoPixels       = 407696
+	runningHubDoubaoMaxVideoPixels       = 2086876
+	runningHubDoubaoMinMediaRatio        = 0.4
+	runningHubDoubaoMaxMediaRatio        = 2.5
+)
+
+func validateRunningHubDoubaoPrompt(endpoint, prompt string) error {
+	if utf8.RuneCountInString(strings.TrimSpace(prompt)) > runningHubDoubaoMaxPromptRunes {
+		return fmt.Errorf("豆包 Seed Audio 提示词不能超过 %d 个字符", runningHubDoubaoMaxPromptRunes)
+	}
+	return nil
+}
+
+func validateRunningHubDoubaoMedia(endpoint string, request GenerationRequest) error {
+	switch endpoint {
+	case RunningHubDoubaoAudioGenerationEndpoint:
+		if len(request.Images) > 1 {
+			return fmt.Errorf("豆包 Seed Audio 音频生成最多支持 1 张参考图")
+		}
+		if err := validateRunningHubDoubaoImages(request.Images); err != nil {
+			return err
+		}
+		if err := validateRunningHubDoubaoReferenceAudios(request.Audios, 0, runningHubDoubaoMaxReferenceAudios, runningHubDoubaoMinReferenceAudioSec, runningHubDoubaoMaxReferenceAudioSec, runningHubDoubaoMaxReferenceAudioMB, runningHubDoubaoMaxReferenceTotalSec); err != nil {
+			return err
+		}
+	case RunningHubDoubaoAudioSeparationEndpoint:
+		if len(request.Images) > 0 || len(request.Videos) > 0 {
+			return fmt.Errorf("豆包 Seed Audio 音频分轨不接受图片或视频")
+		}
+		if len(request.Audios) != 1 {
+			return fmt.Errorf("豆包 Seed Audio 音频分轨需要且仅需要 1 条源音频")
+		}
+		if err := validateRunningHubDoubaoReferenceAudios(request.Audios, 1, 1, runningHubDoubaoMinSourceAudioSec, runningHubDoubaoMaxSourceAudioSec, runningHubDoubaoMaxSourceAudioMB, runningHubDoubaoMaxSourceAudioSec); err != nil {
+			return err
+		}
+	case RunningHubDoubaoVideoVoiceOverEndpoint:
+		if len(request.Images) > 0 {
+			return fmt.Errorf("豆包 Seed Audio 视频配音不接受参考图")
+		}
+		if err := validateRunningHubDoubaoVideo(request.Videos); err != nil {
+			return err
+		}
+		if err := validateRunningHubDoubaoReferenceAudios(request.Audios, 0, runningHubDoubaoMaxReferenceAudios, runningHubDoubaoMinReferenceAudioSec, runningHubDoubaoMaxReferenceAudioSec, runningHubDoubaoMaxReferenceAudioMB, runningHubDoubaoMaxReferenceTotalSec); err != nil {
+			return err
+		}
+	case RunningHubDoubaoVideoDubbingEndpoint:
+		if len(request.Audios) > 0 || len(request.Images) > 0 {
+			return fmt.Errorf("豆包 Seed Audio 视频翻配不接受参考音频或参考图")
+		}
+		if err := validateRunningHubDoubaoVideo(request.Videos); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRunningHubDoubaoReferenceAudios(audios []MediaReference, min, max int, minSeconds, maxSeconds float64, maxMB int64, totalMaxSeconds float64) error {
+	if len(audios) < min || len(audios) > max {
+		if min == max {
+			return fmt.Errorf("豆包 Seed Audio 需要且仅需要 %d 条音频", min)
+		}
+		return fmt.Errorf("豆包 Seed Audio 音频数量需要在 %d～%d 条之间", min, max)
+	}
+	var knownTotal float64
+	for index, audio := range audios {
+		duration := runningHubMediaMetadataFloat(audio, "durationMs") / 1000
+		if duration > 0 && (duration < minSeconds || duration > maxSeconds) {
+			return fmt.Errorf("第 %d 条参考音频时长为 %.2f 秒，需要为 %.0f～%.0f 秒", index+1, duration, minSeconds, maxSeconds)
+		}
+		if duration > 0 {
+			knownTotal += duration
+		}
+		if size := int64(runningHubMediaMetadataFloat(audio, "bytes")); size > maxMB*1024*1024 {
+			return fmt.Errorf("第 %d 条参考音频不能超过 %dMB", index+1, maxMB)
+		}
+		if mime := strings.ToLower(strings.TrimSpace(audio.MIMEType)); mime != "" && !runningHubDoubaoAudioMIMEType(mime) {
+			return fmt.Errorf("第 %d 条参考音频仅支持 WAV 或 MP3", index+1)
+		}
+	}
+	if totalMaxSeconds > 0 && knownTotal > totalMaxSeconds {
+		return fmt.Errorf("参考音频总时长不能超过 %.0f 秒", totalMaxSeconds)
+	}
+	return nil
+}
+
+func validateRunningHubDoubaoImages(images []MediaReference) error {
+	for index, image := range images {
+		if size := int64(runningHubMediaMetadataFloat(image, "bytes")); size > runningHubDoubaoMaxReferenceImageMB*1024*1024 {
+			return fmt.Errorf("第 %d 张参考图不能超过 %dMB", index+1, runningHubDoubaoMaxReferenceImageMB)
+		}
+		width := runningHubMediaMetadataFloat(image, "width")
+		height := runningHubMediaMetadataFloat(image, "height")
+		if width > 0 && height > 0 {
+			if width < runningHubDoubaoMinImageEdge || width > runningHubDoubaoMaxImageEdge || height < runningHubDoubaoMinImageEdge || height > runningHubDoubaoMaxImageEdge {
+				return fmt.Errorf("第 %d 张参考图的宽和高需要在 %d～%d 像素之间", index+1, runningHubDoubaoMinImageEdge, runningHubDoubaoMaxImageEdge)
+			}
+			ratio := width / height
+			if ratio < runningHubDoubaoMinMediaRatio || ratio > runningHubDoubaoMaxMediaRatio {
+				return fmt.Errorf("第 %d 张参考图宽高比需要在 %.1f～%.1f 之间", index+1, runningHubDoubaoMinMediaRatio, runningHubDoubaoMaxMediaRatio)
+			}
+		}
+	}
+	return nil
+}
+
+func validateRunningHubDoubaoVideo(videos []MediaReference) error {
+	if len(videos) != 1 {
+		return fmt.Errorf("豆包 Seed Audio 视频任务需要且仅需要 1 条源视频")
+	}
+	video := videos[0]
+	duration := runningHubMediaMetadataFloat(video, "durationMs") / 1000
+	if duration > 0 && (duration < runningHubDoubaoMinVideoSec || duration > runningHubDoubaoMaxVideoSec) {
+		return fmt.Errorf("源视频时长为 %.2f 秒，需要为 %d～%d 秒", duration, runningHubDoubaoMinVideoSec, runningHubDoubaoMaxVideoSec)
+	}
+	if size := int64(runningHubMediaMetadataFloat(video, "bytes")); size > runningHubDoubaoMaxVideoMB*1024*1024 {
+		return fmt.Errorf("源视频不能超过 %dMB", runningHubDoubaoMaxVideoMB)
+	}
+	if mime := strings.ToLower(strings.TrimSpace(video.MIMEType)); mime != "" && mime != "video/mp4" && mime != "video/quicktime" {
+		return fmt.Errorf("源视频仅支持 MP4 或 MOV")
+	}
+	width := runningHubMediaMetadataFloat(video, "width")
+	height := runningHubMediaMetadataFloat(video, "height")
+	if width > 0 && height > 0 {
+		ratio := width / height
+		if ratio < runningHubDoubaoMinMediaRatio || ratio > runningHubDoubaoMaxMediaRatio {
+			return fmt.Errorf("源视频宽高比需要在 %.1f～%.1f 之间", runningHubDoubaoMinMediaRatio, runningHubDoubaoMaxMediaRatio)
+		}
+		pixels := int64(width * height)
+		if pixels < runningHubDoubaoMinVideoPixels || pixels > runningHubDoubaoMaxVideoPixels {
+			return fmt.Errorf("源视频分辨率不满足要求，暂不支持 4K 视频")
+		}
+	}
+	return nil
+}
+
+func validateRunningHubDoubaoOutputFields(endpoint string, body map[string]any) error {
+	allowedFormats := map[string]bool{"wav": true, "mp3": true, "pcm": true, "ogg_opus": true}
+	if endpoint == RunningHubDoubaoAudioSeparationEndpoint {
+		allowedFormats = map[string]bool{"wav": true, "mp3": true}
+	}
+	if format := strings.ToLower(strings.TrimSpace(fmt.Sprint(body["outputFormat"]))); format != "" && format != "<nil>" && !allowedFormats[format] {
+		return fmt.Errorf("豆包 Seed Audio 音频格式不受支持：%s", format)
+	}
+	if rate := strings.TrimSpace(fmt.Sprint(body["sampleRate"])); rate != "" && rate != "<nil>" {
+		switch rate {
+		case "8000", "16000", "24000", "32000", "44100", "48000":
+		default:
+			return fmt.Errorf("豆包 Seed Audio 采样率不受支持：%s", rate)
+		}
+	}
+	for _, field := range []string{"speechRate", "loudnessRate"} {
+		if value, ok := runningHubMediaMapFloat(body[field]); ok && (value < -50 || value > 100) {
+			return fmt.Errorf("豆包 Seed Audio 参数 %s 需要在 -50～100 之间", field)
+		}
+	}
+	if value, ok := runningHubMediaMapFloat(body["pitchRate"]); ok && (value < -12 || value > 12) {
+		return fmt.Errorf("豆包 Seed Audio 参数 pitchRate 需要在 -12～12 之间")
+	}
+	return nil
+}
+
+func runningHubMediaMetadataFloat(reference MediaReference, key string) float64 {
+	if reference.Metadata == nil {
+		return 0
+	}
+	value, _ := manifestFloatValue(reference.Metadata[key])
+	return value
+}
+
+func runningHubMediaMapFloat(value any) (float64, bool) {
+	return manifestFloatValue(value)
+}
+
+func runningHubDoubaoAudioMIMEType(mime string) bool {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "audio/mpeg", "audio/mp3", "audio/wav", "audio/wave", "audio/x-wav":
+		return true
+	default:
+		return false
+	}
 }

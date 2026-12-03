@@ -122,6 +122,12 @@ export type AudioCapabilityConfig = {
         minImages: number;
         maxImages: number;
         maxImageBytes: number;
+        minVideos: number;
+        maxVideos: number;
+        maxVideoBytes: number;
+        minVideoDurationSeconds: number;
+        maxVideoDurationSeconds: number;
+        maxVideoTotalDurationSeconds: number;
         minAudios: number;
         maxAudios: number;
         maxAudioBytes: number;

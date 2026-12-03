@@ -10,6 +10,7 @@ import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-s
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { projectCanvasGenerationSubmission, rebaseCanvasGenerationTarget } from "@/lib/canvas/canvas-generation-live-target";
+import { audioGeneratedNodeTitle, doubaoAudioOutputNodeTitle, doubaoAudioTrackLabel } from "@/lib/audio-generation";
 import { runningHubDoubaoProviderOptions } from "@/lib/runninghub-doubao-audio";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 
@@ -178,6 +179,7 @@ export async function executeVideoGeneration({
 }
 
 export async function executeAudioGeneration({
+    resolveReferenceLinks,
     nodeId,
     sourceNode,
     canvasNodes,
@@ -209,7 +211,7 @@ export async function executeAudioGeneration({
     const audioNode: CanvasNodeData = {
         id: audioId,
         type: CanvasNodeType.Audio,
-        title: effectivePrompt.slice(0, 32) || "Generated Audio",
+        title: audioGeneratedNodeTitle({ model: generationConfig.model, prompt: effectivePrompt, sourceTitle: sourceNode?.title }),
         position: reuseSourceNode ? sourceNode!.position : { x: parent.x + (sourceNode?.width || spec.width) + 96, y: parent.y + ((sourceNode?.height || spec.height) - spec.height) / 2 },
         width: reuseSourceNode ? sourceNode!.width : spec.width,
         height: reuseSourceNode ? sourceNode!.height : spec.height,
@@ -249,11 +251,39 @@ export async function executeAudioGeneration({
         const consumeAudioTask = async (task: Parameters<typeof applyGenerationTaskResult>[1]) => {
             await applyGenerationTaskResult(audioId, task);
             const outputCount = Math.max(1, task.outputs?.length || 0);
-            if (outputCount <= 1) return;
-            const currentNodes = nodesRef?.current?.length ? nodesRef.current : useCanvasStore.getState().projects.find((project) => project.id === projectId)?.nodes || canvasNodes;
+            const outputAt = (index: number) => task.outputs?.find((output) => output.outputIndex === index) || task.outputs?.[index];
+            const labelAudioTrackNodes = (current: CanvasNodeData[]) => current.map((node) => {
+                if (node.type !== CanvasNodeType.Audio || node.metadata?.taskId !== task.id) return node;
+                const index = node.id === audioId ? 0 : node.metadata?.taskOutputIndex ?? 0;
+                const output = outputAt(index);
+                const label = doubaoAudioTrackLabel(output);
+                return {
+                    ...node,
+                    title: doubaoAudioOutputNodeTitle(audioNode.title, output, index, outputCount),
+                    metadata: {
+                        ...node.metadata,
+                        taskOutputIndex: outputCount > 1 ? index : node.metadata?.taskOutputIndex,
+                        audioTrackLabel: label || undefined,
+                        audioTrackKey: output?.labelKey,
+                    },
+                };
+            });
+            const currentProject = projectId ? useCanvasStore.getState().projects.find((project) => project.id === projectId) : undefined;
+            const currentNodes = nodesRef?.current?.length ? nodesRef.current : currentProject?.nodes?.length ? currentProject.nodes : canvasNodes;
+            const currentConnections = currentProject?.connections?.length ? currentProject.connections : canvasConnections;
+            if (outputCount <= 1) {
+                const labeled = labelAudioTrackNodes(currentNodes);
+                if (nodesRef) nodesRef.current = labeled;
+                setNodes(labeled);
+                if (projectId) useCanvasStore.getState().updateProject(projectId, { nodes: labeled });
+                return;
+            }
             const base = currentNodes.find((node) => node.id === audioId) || audioNode;
+            const existingIds = new Set(currentNodes.map((node) => node.id));
             const extraNodes = Array.from({ length: outputCount - 1 }, (_, offset) => {
                 const index = offset + 1;
+                const output = outputAt(index);
+                const label = doubaoAudioTrackLabel(output);
                 const node = createCanvasNode(CanvasNodeType.Audio, {
                     x: base.position.x + (index % 2) * 360,
                     y: base.position.y + Math.floor(index / 2) * 180,
@@ -264,15 +294,24 @@ export async function executeAudioGeneration({
                     taskType: task.type,
                     taskStatus: task.status,
                     taskOutputIndex: index,
+                    audioTrackLabel: label || undefined,
+                    audioTrackKey: output?.labelKey,
                 });
-                node.title = `${audioNode.title} · ${index + 1}`;
+                node.title = doubaoAudioOutputNodeTitle(audioNode.title, output, index, outputCount);
                 return node;
-            });
+            }).filter((node) => !existingIds.has(node.id));
+            const extraConnections = extraNodes.map((node) => ({ id: nanoid(), fromNodeId: nodeId, toNodeId: node.id }));
             const nextNodes = [...currentNodes, ...extraNodes];
+            const nextConnections = [...currentConnections, ...extraConnections];
             if (nodesRef) nodesRef.current = nextNodes;
             setNodes(nextNodes);
-            setConnections((current) => [...current, ...extraNodes.map((node) => ({ id: nanoid(), fromNodeId: nodeId, toNodeId: node.id }))]);
+            setConnections(nextConnections);
+            if (projectId) useCanvasStore.getState().updateProject(projectId, { nodes: nextNodes, connections: nextConnections });
             await Promise.all(extraNodes.map((node) => applyGenerationTaskResult(node.id, task, true)));
+            const labeled = labelAudioTrackNodes(nodesRef?.current || nextNodes);
+            if (nodesRef) nodesRef.current = labeled;
+            setNodes(labeled);
+            if (projectId) useCanvasStore.getState().updateProject(projectId, { nodes: labeled, connections: nextConnections });
         };
         await runCanvasGenerationTaskToConsumer(
             {
@@ -281,8 +320,12 @@ export async function executeAudioGeneration({
                 ...retryContext,
                 ...(clientOperationId ? { clientOperationId } : {}),
                 mode: "audio",
+                resolveReferenceLinks,
                 prompt: effectivePrompt,
                 config: generationConfig,
+                referenceImages: generationContext.referenceImages,
+                referenceVideos: generationContext.referenceVideos,
+                referenceAudios: generationContext.referenceAudios,
                 signal: controller.signal,
                 metadata: { sourceNodeId: nodeId, ...taskContext, ...(sourceAudioDurationMs ? { sourceDurationMs: sourceAudioDurationMs } : {}), resolvedCharacterVersions: generationContext.resolvedCharacterVersions, resolvedCharacterVoiceKey: generationContext.resolvedCharacterVoices[0]?.voiceKey, ...skillMetadata },
             },

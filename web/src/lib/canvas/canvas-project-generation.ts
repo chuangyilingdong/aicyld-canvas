@@ -411,6 +411,7 @@ export function buildAudioGenerationMetadata(config: AiConfig): CanvasNodeMetada
         audioVolume: config.audioVolume,
         audioInstructions: config.audioInstructions,
         audioLyrics: config.audioLyrics,
+        audioDurationSeconds: config.audioDurationSeconds,
     };
 }
 

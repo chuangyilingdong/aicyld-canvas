@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, FileText, ImagePlus, Link2, LoaderCircle, Maximize2, Music2, SlidersHorizontal, Video, WandSparkles, X, Zap } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
+import { isDoubaoAudioVoiceOver } from "@/lib/audio-generation";
 import { modelCapabilityConfigFor, videoReferencesForOperation } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { buildGenerationConfig as buildNodeConfig, buildCanvasGenerationRequirements } from "@/lib/canvas/canvas-generation-config";
@@ -814,7 +815,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                             ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-2.5 text-[var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
                             : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-2.5 py-1.5 text-[var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"}
                         style={{ color: theme.node.text, outline: "none", boxShadow: "none", fontSize, lineHeight: `${Math.round(fontSize * 1.5)}px` }}
-                        placeholder={promptPlaceholder(mode, hasImageContent, hasTextContent)}
+                        placeholder={promptPlaceholder(mode, hasImageContent, hasTextContent, config.model)}
                         aria-label={`${modeDisplayName(mode)}提示词`}
                     />
                 </div>
@@ -1012,8 +1013,9 @@ function defaultMode(type: CanvasNodeData["type"]): CanvasNodeGenerationMode {
 
 export { buildNodeConfig };
 
-function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: boolean, hasTextContent: boolean) {
+function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: boolean, hasTextContent: boolean, model = "") {
     if (mode === "video") return "描述你想要生成的画面内容，可用 @ 引用图片、视频、音频或角色";
+    if (mode === "audio" && isDoubaoAudioVoiceOver(model)) return "填写完整朗读台词（例如：完整台词：“……”），并说明目标时长与氛围";
     if (mode === "audio") return "描述你想要的音频效果，可用 @ 引用音频";
     if (mode === "image") return hasImageContent ? "输入新提示词，重新生成当前图片" : "描述要生成的图片内容";
     return hasTextContent ? "请输入你想要将本段文本修改成什么" : "请输入你想要生成的文本内容";
@@ -1054,5 +1056,6 @@ function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
     if (key === "audioPitch") return { audioPitch: value };
     if (key === "audioVolume") return { audioVolume: value };
     if (key === "audioInstructions") return { audioInstructions: value };
-    return { audioLyrics: value };
+    if (key === "audioLyrics") return { audioLyrics: value };
+    return { audioDurationSeconds: value };
 }

@@ -530,7 +530,7 @@ func runningHubStandardCreate(namespace string, capability Capability, request G
 			delete(body, key)
 		}
 	}
-	if err := validateRunningHubStandardPayload(lowerEndpoint, body); err != nil {
+	if err := validateRunningHubStandardPayload(lowerEndpoint, body, request); err != nil {
 		return RequestSpec{}, err
 	}
 	return RequestSpec{Method: http.MethodPost, Path: path, OriginPath: true, ContentType: "application/json", Body: body}, nil
@@ -894,7 +894,11 @@ func runningHubSeedanceSupportsRealPersonMode(endpoint string) bool {
 
 func runningHubStandardAudioFields(body map[string]any, endpoint string, request GenerationRequest) {
 	if isRunningHubDoubaoAudioEndpoint(endpoint) {
-		runningHubDoubaoAudioFields(body, endpoint, request)
+		if normalizeRunningHubDoubaoEndpoint(endpoint) == RunningHubDoubaoVideoVoiceOverEndpoint {
+			runningHubDoubaoVideoFields(body, endpoint, request)
+		} else {
+			runningHubDoubaoAudioFields(body, endpoint, request)
+		}
 		return
 	}
 	if strings.Contains(endpoint, "text-to-audio/voice-clone") {
@@ -934,9 +938,9 @@ func runningHubStandardAudioFields(body map[string]any, endpoint string, request
 	body["stream"] = false
 }
 
-func validateRunningHubStandardPayload(endpoint string, body map[string]any) error {
+func validateRunningHubStandardPayload(endpoint string, body map[string]any, request GenerationRequest) error {
 	if isRunningHubDoubaoAudioEndpoint(endpoint) {
-		return validateRunningHubDoubaoPayload(endpoint, body)
+		return validateRunningHubDoubaoPayload(endpoint, body, request)
 	}
 	switch {
 	case strings.Contains(endpoint, "sand-ai/magi-2/"):
@@ -1172,6 +1176,7 @@ func parseRunningHubStandardPoll(context PollContext, capability Capability, pay
 		items = arrayValue(payload["outputs"])
 	}
 	result := &Result{Usage: object(payload["usage"])}
+	audioLabels := make([]MediaReference, 0)
 	for _, item := range items {
 		entry := object(item)
 		if entry == nil {
@@ -1194,12 +1199,35 @@ func parseRunningHubStandardPoll(context PollContext, capability Capability, pay
 		}
 		if text := firstString(entry, "text", "content", "output"); text != "" {
 			result.Text += text
+			if labelKey := firstString(entry, "name", "labelKey", "label_key"); labelKey != "" {
+				audioLabels = append(audioLabels, MediaReference{Name: text, Metadata: map[string]any{"labelKey": labelKey}})
+			}
 		}
+	}
+	if capability == CapabilityAudio && len(audioLabels) > 0 && len(audioLabels) == len(result.Audios) {
+		attachRunningHubAudioLabels(result.Audios, audioLabels)
 	}
 	if result.Text == "" && len(result.Images) == 0 && len(result.Videos) == 0 && len(result.Audios) == 0 {
 		return PollResult{}, fmt.Errorf("RunningHub 成功响应没有返回可识别产物")
 	}
 	return PollResult{TaskID: taskID, Status: status, Result: result, Message: message}, nil
+}
+
+func attachRunningHubAudioLabels(audios []MediaReference, labels []MediaReference) {
+	for index := range audios {
+		label := strings.TrimSpace(labels[index].Name)
+		if label == "" {
+			continue
+		}
+		audios[index].Name = label
+		if audios[index].Metadata == nil {
+			audios[index].Metadata = map[string]any{}
+		}
+		audios[index].Metadata["label"] = label
+		if key, _ := labels[index].Metadata["labelKey"].(string); strings.TrimSpace(key) != "" {
+			audios[index].Metadata["labelKey"] = strings.TrimSpace(key)
+		}
+	}
 }
 
 func runningHubOutputKind(outputType, rawURL string, fallback Capability) string {

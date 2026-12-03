@@ -97,6 +97,13 @@ test("unsupported image output format is removed from the request config", () =>
     expect(buildGenerationConfig(global, imageNode, "image").imageOutputFormat).toBe("");
 });
 
+test("doubao audio estimated duration survives canvas generation config", () => {
+    const model = "channel::rh-doubao-seed-audio-1.5-generation";
+    const global = { ...defaultConfig, model, audioModel: model, audioDurationSeconds: "30" };
+    const audioNode = { ...node, type: CanvasNodeType.Audio, metadata: { model } };
+    expect(buildGenerationConfig(global, audioNode, "audio").audioDurationSeconds).toBe("30");
+});
+
 for (const savedModel of [false, true]) {
     for (const mode of ["image", "video"] as const) {
         test(`new ${mode} nodes preserve parameters supported by another same-name model, saved model: ${savedModel}`, () => {

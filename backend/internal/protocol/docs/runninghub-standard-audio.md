@@ -16,10 +16,12 @@ MiniMax Speech 2.8 HD 与 Turbo 使用 `text`、`voice_id`、`speed` 等字段�
 
 - `bytedance/doubao-seed-audio-1.5/audio-generation`：音频生成，接收 `prompt`、可选 `audioUrls` 或单张 `imageUrl`，输出音频。
 - `bytedance/doubao-seed-audio-1.5/audio-separation`：音频分轨，接收 `prompt` 和 1 条源音频，可返回最多 6 条音轨；任务结果会保留全部 `results[].url`。
-- `bytedance/doubao-seed-audio-1.5/video-voice-over`：视频配音，接收 `prompt`、1 条源视频与可选参考音频，输出视频。
+- `bytedance/doubao-seed-audio-1.5/video-voice-over`：视频配音，接收 `prompt`、1 条源视频与可选参考音频，输出音频。
 - `bytedance/doubao-seed-audio-1.5/video-dubbing`：视频翻配，接收 1 条源视频和目标语言，不接受提示词或参考音频，输出视频。
 
-前两个端点使用音频能力；后两个端点虽然位于 RunningHub 的 Seed Audio 命名空间下，但产物是视频，因此渠道模型声明为 `video` 并使用 `runninghub-standard-video` 协议。分轨任务的成功结果同时写 `audio`（首条，兼容旧消费方）和 `audios`（全部音轨）。
+前三个端点使用音频能力；`video-dubbing` 虽然位于 RunningHub 的 Seed Audio 命名空间下，但产物是视频，因此渠道模型声明为 `video` 并使用 `runninghub-standard-video` 协议。分轨任务的成功结果同时写 `audio`（首条，兼容旧消费方）和 `audios`（全部音轨）。
+
+宿主会在提交前校验提示词长度、媒体数量、已知文件大小、已知时长、音频/视频 MIME 类型和视频像素范围。音频分轨只允许 WAV、MP3；音频生成与视频配音允许 WAV、MP3、PCM、OGG Opus。音频生成按生成时长计费，画布会使用用户选择的预估时长做报价与预扣；该选择不会作为上游生成参数发送。分轨按实际返回轨数累计计费，最多 6 个音频输出，报价按 6 轨保守预扣，结算时使用上游实际消费差额退回。
 
 ## 参数
 

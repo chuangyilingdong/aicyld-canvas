@@ -370,6 +370,7 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		}
 		audio := config.Audio
 		addInputConstraint(spec.Inputs, "image", audio.References.MinImages, audio.References.MaxImages)
+		addInputConstraint(spec.Inputs, "video", audio.References.MinVideos, audio.References.MaxVideos)
 		addInputConstraint(spec.Inputs, "audio", audio.References.MinAudios, audio.References.MaxAudios)
 	case "video":
 		if config.Video == nil {
@@ -455,16 +456,19 @@ func validateAudioCapabilityConfig(value *AudioCapabilityConfig) error {
 	if refs.PromptMaxChars < 0 || refs.PromptMaxChars > 1000000 {
 		return kernel.BadAuthRequest("音频提示词最大字符数必须在 0-1000000 之间")
 	}
-	for name, number := range map[string]int{"最小图片引用数": refs.MinImages, "最大图片引用数": refs.MaxImages, "最小音频引用数": refs.MinAudios, "最大音频引用数": refs.MaxAudios} {
+	for name, number := range map[string]int{"最小图片引用数": refs.MinImages, "最大图片引用数": refs.MaxImages, "最小视频引用数": refs.MinVideos, "最大视频引用数": refs.MaxVideos, "最小音频引用数": refs.MinAudios, "最大音频引用数": refs.MaxAudios} {
 		if number < 0 || number > 100 {
 			return kernel.BadAuthRequest(name + "必须在 0-100 之间")
 		}
 	}
-	if refs.MinImages > refs.MaxImages || refs.MinAudios > refs.MaxAudios {
+	if refs.MinImages > refs.MaxImages || refs.MinVideos > refs.MaxVideos || refs.MinAudios > refs.MaxAudios {
 		return kernel.BadAuthRequest("音频模型最小引用数不能大于最大引用数")
 	}
-	if refs.MaxImageBytes < 0 || refs.MaxAudioBytes < 0 || refs.MinAudioDurationSeconds < 0 || refs.MaxAudioDurationSeconds < 0 || refs.MaxAudioTotalDurationSeconds < 0 {
+	if refs.MaxImageBytes < 0 || refs.MaxVideoBytes < 0 || refs.MaxAudioBytes < 0 || refs.MinVideoDurationSeconds < 0 || refs.MaxVideoDurationSeconds < 0 || refs.MaxVideoTotalDurationSeconds < 0 || refs.MinAudioDurationSeconds < 0 || refs.MaxAudioDurationSeconds < 0 || refs.MaxAudioTotalDurationSeconds < 0 {
 		return kernel.BadAuthRequest("音频模型素材大小和时长限制不能小于 0")
+	}
+	if refs.MaxVideoDurationSeconds > 0 && refs.MinVideoDurationSeconds > refs.MaxVideoDurationSeconds {
+		return kernel.BadAuthRequest("音频模型视频最短时长不能大于最长时长")
 	}
 	if refs.MaxAudioDurationSeconds > 0 && refs.MinAudioDurationSeconds > refs.MaxAudioDurationSeconds {
 		return kernel.BadAuthRequest("音频最短时长不能大于最长时长")

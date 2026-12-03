@@ -20,6 +20,8 @@ export type GenerationTaskOutput = {
     materializedAssetId?: string;
     materializationErrorCode?: string;
     resourceId?: string;
+    label?: string;
+    labelKey?: string;
     effectKey?: string;
     targetBinding?: { source?: string; [key: string]: unknown };
 };

@@ -70,10 +70,9 @@ test("Doubao Seed Audio 1.5 exposes all four documented media endpoints", () => 
 
     const voiceOver = profile("aicyld-runninghub", "rh-doubao-seed-audio-1.5-voice-over");
     expect(voiceOver?.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/video-voice-over");
-    expect(voiceOver?.capability).toBe("video");
-    expect(voiceOver?.protocol).toBe("runninghub-standard-video");
-    expect(voiceOver?.capabilityConfig?.video).toMatchObject({ durationSupported: false, operations: ["reference_to_video"] });
-    expect(voiceOver?.capabilityConfig?.video?.references).toMatchObject({ maxVideos: 1, maxAudios: 6, minVideoDurationSeconds: 4, maxVideoDurationSeconds: 360 });
+    expect(voiceOver?.capability).toBe("audio");
+    expect(voiceOver?.protocol).toBe("runninghub-standard-audio");
+    expect(voiceOver?.capabilityConfig?.audio?.references).toMatchObject({ minVideos: 1, maxVideos: 1, maxAudios: 6, minVideoDurationSeconds: 4, maxVideoDurationSeconds: 360 });
 
     const dubbing = profile("aicyld-runninghub", "rh-doubao-seed-audio-1.5-dubbing");
     expect(dubbing?.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/video-dubbing");

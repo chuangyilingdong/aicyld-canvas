@@ -37,6 +37,12 @@ type AudioReferenceConfig struct {
 	MinImages                    int   `json:"minImages"`
 	MaxImages                    int   `json:"maxImages"`
 	MaxImageBytes                int64 `json:"maxImageBytes"`
+	MinVideos                    int   `json:"minVideos"`
+	MaxVideos                    int   `json:"maxVideos"`
+	MaxVideoBytes                int64 `json:"maxVideoBytes"`
+	MinVideoDurationSeconds      int   `json:"minVideoDurationSeconds"`
+	MaxVideoDurationSeconds      int   `json:"maxVideoDurationSeconds"`
+	MaxVideoTotalDurationSeconds int   `json:"maxVideoTotalDurationSeconds"`
 	MinAudios                    int   `json:"minAudios"`
 	MaxAudios                    int   `json:"maxAudios"`
 	MaxAudioBytes                int64 `json:"maxAudioBytes"`

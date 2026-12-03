@@ -258,7 +258,10 @@ export function modelCompatibilityError(config: AiConfig, model: string, require
     if (capability === "audio") {
         const audio = modelCapabilityConfigFor(config, model).audio;
         if (!audio || !hasDeclaredModelCapability(config, model, "audio")) return "";
-        if (input.videoCount > 0) return "音频模型不支持参考视频";
+        const minVideos = audio.references.minVideos ?? 0;
+        const maxVideos = audio.references.maxVideos ?? 0;
+        if (input.videoCount < minVideos) return `音频模型至少需要 ${minVideos} 个参考视频`;
+        if (input.videoCount > maxVideos) return maxVideos > 0 ? `最多支持 ${maxVideos} 个参考视频` : "音频模型不支持参考视频";
         if (visualInputCount > audio.references.maxImages) return audio.references.maxImages > 0 ? `最多支持 ${audio.references.maxImages} 张参考图` : "音频模型不支持参考图片";
         if (input.audioCount > audio.references.maxAudios) return audio.references.maxAudios > 0 ? `最多支持 ${audio.references.maxAudios} 个参考音频` : "音频模型不支持参考音频";
         return "";

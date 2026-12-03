@@ -84,6 +84,16 @@ func TestTargetBindingFromInputPreservesCanvasAndMessageSlots(t *testing.T) {
 	}
 }
 
+func TestCanonicalOutputsPreservesAudioTrackLabels(t *testing.T) {
+	outputs := CanonicalOutputs(`{"mode":"audio","audios":[{"dataUrl":"data:audio/wav;base64,YQ==","mimeType":"audio/wav","label":"人声","labelKey":"speaker"},{"dataUrl":"data:audio/wav;base64,Yg==","mimeType":"audio/wav","label":"合轨","labelKey":"composite"}]}`, "canvas_audio")
+	if len(outputs) != 2 {
+		t.Fatalf("outputs = %#v", outputs)
+	}
+	if outputs[0].Label != "人声" || outputs[0].LabelKey != "speaker" || outputs[1].Label != "合轨" || outputs[1].LabelKey != "composite" {
+		t.Fatalf("audio labels = %#v", outputs)
+	}
+}
+
 func TestResultStateAndDeliveryComplete(t *testing.T) {
 	pending := []CanonicalOutput{{OutputIndex: 0, MediaType: "image", ResourceID: "r1"}}
 	if state := ResultState(model.TaskStatusSucceeded, pending, false); state != ResultStatePendingMaterialization {
@@ -151,6 +161,19 @@ func TestInspectResultJSONAndUnsupportedShapes(t *testing.T) {
 	}
 	if !PersistableArtifactURL("https://upstream.example/a.png") || PersistableArtifactURL("blob:local") {
 		t.Fatal("persistable URL classification drifted")
+	}
+}
+
+func TestCanvasBindingIntentsLeavesExtraAudioTracksForClientNodes(t *testing.T) {
+	target := &TargetBinding{NodeID: "audio-source"}
+	outputs := []CanonicalOutput{
+		{OutputIndex: 0, MediaType: "audio", ResourceID: "r0", TargetBinding: target, Label: "人声", LabelKey: "speaker"},
+		{OutputIndex: 1, MediaType: "audio", ResourceID: "r1", TargetBinding: target, Label: "背景音乐", LabelKey: "bgm"},
+		{OutputIndex: 2, MediaType: "audio", ResourceID: "r2", TargetBinding: target, Label: "合轨", LabelKey: "composite"},
+	}
+	intents := CanvasBindingIntents("task-audio", outputs)
+	if len(intents) != 1 || intents[0].OutputIndex != 0 || intents[0].ResourceID != "r0" {
+		t.Fatalf("audio binding intents = %#v", intents)
 	}
 }
 

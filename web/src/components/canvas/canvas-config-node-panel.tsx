@@ -632,5 +632,6 @@ function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
     if (key === "audioPitch") return { audioPitch: value };
     if (key === "audioVolume") return { audioVolume: value };
     if (key === "audioInstructions") return { audioInstructions: value };
-    return { audioLyrics: value };
+    if (key === "audioLyrics") return { audioLyrics: value };
+    return { audioDurationSeconds: value };
 }

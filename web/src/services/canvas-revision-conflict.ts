@@ -86,6 +86,13 @@ export function setCanvasBackendSaveProgress(
     useSyncProgressStore.getState().setProjectProgress(id, { phase, message, errorCode, retryable }, scope);
 }
 
+/** 服务端已接受的新 revision 会淘汰同一或更旧的外部候选。 */
+export function canvasConflictSupersededByAcceptedRevision(
+    conflict: { remoteRevision: number } | undefined,
+    acceptedRevision: number | null | undefined,
+) {
+    return Boolean(conflict && acceptedRevision != null && conflict.remoteRevision <= acceptedRevision);
+}
 /** 画布已删除：不再保留它的保存进度。 */
 export function clearCanvasBackendSaveProgress(id: string, scope: string) {
     useSyncProgressStore.getState().setProjectProgress(id, null, scope);

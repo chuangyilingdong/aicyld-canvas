@@ -1,5 +1,5 @@
 import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, normalizeRunningHubCapability, type AiConfig, type WorkflowFieldMapping } from "@/stores/use-config-store";
-import { resolveAudioSpeechSettings } from "@/lib/audio-generation";
+import { normalizeAudioDurationValue, resolveAudioSpeechSettings } from "@/lib/audio-generation";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import { isH3Model, h3VideoOperation } from "@/lib/h3-video";
 import { seedancePortraitModel } from "@/lib/seedance-portrait";
@@ -31,7 +31,9 @@ export function buildCanvasGenerationRequirements(config: AiConfig, node: Canvas
         audioSpeed: node?.metadata?.audioSpeed ?? config.audioSpeed,
         audioPitch: node?.metadata?.audioPitch ?? config.audioPitch,
         audioVolume: node?.metadata?.audioVolume ?? config.audioVolume,
+        audioInstructions: node?.metadata?.audioInstructions ?? config.audioInstructions,
         audioLyrics: node?.metadata?.audioLyrics ?? config.audioLyrics,
+        audioDurationSeconds: node?.metadata?.audioDurationSeconds ?? config.audioDurationSeconds,
     };
     return resolvedCanvasGenerationRequirements(requestedConfig, node, mode, input);
 }
@@ -104,6 +106,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
             audioInstructions: node?.metadata?.audioInstructions ?? config.audioInstructions,
             audioLyrics: node?.metadata?.audioLyrics ?? config.audioLyrics,
         }),
+        audioDurationSeconds: normalizeAudioDurationValue(node?.metadata?.audioDurationSeconds ?? config.audioDurationSeconds ?? defaultConfig.audioDurationSeconds),
         count: String(node?.metadata?.count ?? (mode === "image" ? config.canvasImageCount || config.count || defaultConfig.count : config.count || defaultConfig.count)),
     };
     const imageSize = mode === "image" ? requestedConfig.size : undefined;

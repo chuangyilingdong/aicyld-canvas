@@ -34,6 +34,10 @@ const doubaoAudioFormatOptions = [
     { value: "ogg_opus", label: "OGG Opus" },
 ];
 
+const doubaoAudioSeparationFormatOptions = doubaoAudioFormatOptions.filter((item) => item.value === "wav" || item.value === "mp3");
+
+export const doubaoAudioDurationOptions = ["15", "30", "60", "120", "180", "360"];
+
 // BeefAPI MiniMax speech: voice is a MiniMax system/cloned ID, not OpenAI alloy.
 // Documented example is male-qn-qingse; these are the T2A 系统音色.
 export const minimaxSpeechVoiceOptions = [
@@ -89,6 +93,61 @@ export function audioSpeechKind(model: string): AudioSpeechKind {
     return "openai";
 }
 
+export function isDoubaoAudioGeneration(model = "") {
+    const id = audioModelId(model);
+    return (id.includes("doubao-seed-audio") || id.includes("seed-audio-1.5")) && id.includes("generation");
+}
+
+export function isDoubaoAudioSeparation(model = "") {
+    const id = audioModelId(model);
+    return (id.includes("doubao-seed-audio") || id.includes("seed-audio-1.5")) && id.includes("separation");
+}
+
+export function isDoubaoAudioVoiceOver(model = "") {
+    const id = audioModelId(model);
+    return (id.includes("doubao-seed-audio") || id.includes("seed-audio-1.5")) && id.includes("voice-over");
+}
+
+const doubaoAudioTrackLabels: Record<string, string> = {
+    speaker: "人声",
+    sfx: "音效",
+    bgm: "背景音乐",
+    composite: "合轨",
+};
+
+/** 上游分轨标签既可能是中文 text，也可能只有稳定的 name 类别。 */
+export function doubaoAudioTrackLabel(output?: { label?: string; labelKey?: string }) {
+    const label = output?.label?.trim();
+    if (label) return label;
+    return doubaoAudioTrackLabels[output?.labelKey?.trim().toLowerCase() || ""] || "";
+}
+
+export function doubaoAudioOutputNodeTitle(baseTitle: string, output: { label?: string; labelKey?: string } | undefined, index: number, outputCount: number) {
+    const label = doubaoAudioTrackLabel(output);
+    if (label) return label;
+    const fallback = baseTitle.trim() || "音频";
+    return outputCount > 1 ? `${fallback} · ${index + 1}` : fallback;
+}
+
+/** 视频配音的输出是音频，节点标题优先保留用户可读的来源名称，而不是长台词。 */
+export function audioGeneratedNodeTitle({ model = "", prompt = "", sourceTitle = "" }: { model?: string; prompt?: string; sourceTitle?: string }) {
+    if (isDoubaoAudioVoiceOver(model)) return sourceTitle.trim() || "视频配音";
+    return prompt.trim().slice(0, 32) || "Generated Audio";
+}
+
+export function doubaoAudioModelHint(model = "") {
+    if (isDoubaoAudioSeparation(model)) {
+        return "最多返回 6 个音频输出，可包含 1 条合轨和最多 5 条独立分轨；实际轨数由上游决定。";
+    }
+    if (isDoubaoAudioVoiceOver(model)) {
+        return "参考视频用于生成声音，结果输出 WAV 音频，不返回视频。提示词必须写明完整朗读台词（例如“完整台词：……”），并说明目标时长与氛围。";
+    }
+    if (isDoubaoAudioGeneration(model)) {
+        return "参考音频与参考图二选一；预计时长只用于报价，具体节奏请在提示词中描述。";
+    }
+    return "";
+}
+
 /** 音乐 / BGM 模型与语音合成模型共用音频能力，但生成操作和参数不同。 */
 export function isMusicAudioModel(model: string) {
     const id = audioModelId(model);
@@ -106,7 +165,7 @@ export function audioSpeechProfile(model = ""): AudioSpeechProfile {
         return {
             kind,
             voices: [],
-            formats: doubaoAudioFormatOptions,
+            formats: isDoubaoAudioSeparation(model) ? doubaoAudioSeparationFormatOptions : doubaoAudioFormatOptions,
             defaultVoice: "",
             defaultFormat: "wav",
             speedMin: 1,
@@ -232,6 +291,12 @@ export function normalizeAudioVolumeValue(value: string) {
     return String(Math.max(0, Math.min(1, Number(volume.toFixed(2)))));
 }
 
+export function normalizeAudioDurationValue(value: string) {
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds <= 0) return "60";
+    return String(Math.max(1, Math.min(360, Math.round(seconds))));
+}
+
 export function audioVoiceLabel(value: string, model?: string) {
     const profile = audioSpeechProfile(model);
     const voice = normalizeAudioVoiceValue(value, model);
@@ -281,12 +346,13 @@ export function resolveAudioSpeechSettings(
     };
 }
 
-export function audioSettingsSummary(config: { model?: string; audioVoice?: string; audioFormat?: string; audioSpeed?: string; audioPitch?: string; audioVolume?: string; audioLyrics?: string }) {
+export function audioSettingsSummary(config: { model?: string; audioVoice?: string; audioFormat?: string; audioSpeed?: string; audioPitch?: string; audioVolume?: string; audioLyrics?: string; audioDurationSeconds?: string }) {
     const model = config.model || "";
     const profile = audioSpeechProfile(model);
     const parts: string[] = [];
     if (profile.showVoice) parts.push(audioVoiceLabel(config.audioVoice || "", model));
     parts.push(audioFormatLabel(config.audioFormat || "", model));
+    if (isDoubaoAudioGeneration(model)) parts.push(`预计 ${normalizeAudioDurationValue(config.audioDurationSeconds || "")} 秒`);
     if (profile.kind === "minimax-music") parts.push("256 kbps");
     if (profile.showSpeed) parts.push(audioSpeedLabel(config.audioSpeed || "", model));
     if (profile.showPitch) parts.push(`音调${audioPitchLabel(config.audioPitch || "")}`);

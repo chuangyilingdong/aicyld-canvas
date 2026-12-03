@@ -92,6 +92,20 @@ func finishProtocolResult(ctx context.Context, config Config, mode string, taskI
 				attachOptionalProviderLastFrame(ctx, config, item, lastFrameURL, true)
 			}
 		}
+		if mode == "audio" {
+			label := strings.TrimSpace(reference.Name)
+			if label == "" && reference.Metadata != nil {
+				label, _ = reference.Metadata["label"].(string)
+			}
+			if label != "" {
+				item["label"] = label
+			}
+			if reference.Metadata != nil {
+				if key, _ := reference.Metadata["labelKey"].(string); strings.TrimSpace(key) != "" {
+					item["labelKey"] = strings.TrimSpace(key)
+				}
+			}
+		}
 		items = append(items, item)
 	}
 	switch mode {

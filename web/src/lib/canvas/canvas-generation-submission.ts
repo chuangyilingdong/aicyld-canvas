@@ -23,6 +23,7 @@ export type CanvasGenerationRequestFingerprintInput = {
     operation?: string;
     audioInstructions?: string;
     audioLyrics?: string;
+    audioDurationSeconds?: string;
     promptTemplateOperation?: string;
     promptTemplateVariables?: Record<string, string>;
     context: Pick<NodeGenerationContext, "referenceImages" | "referenceVideos" | "referenceAudios" | "characterReferences" | "resolvedCharacterVersions" | "resolvedCharacterVoices">;
@@ -49,6 +50,7 @@ export function canvasGenerationRequestFingerprint(input: CanvasGenerationReques
         operation: input.operation,
         audioInstructions: input.audioInstructions,
         audioLyrics: input.audioLyrics,
+        audioDurationSeconds: input.audioDurationSeconds,
         promptTemplateOperation: input.promptTemplateOperation,
         promptTemplateVariables: input.promptTemplateVariables,
         references: {

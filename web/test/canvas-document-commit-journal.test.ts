@@ -240,7 +240,7 @@ mock.module("@/services/workspace-mode", () => ({
 }));
 mock.module("@/services/api/resources", () => ({ resourceIdFromStorageKey: () => "" }));
 
-const { persistCanvasDocument, refreshLocalCanvasProjectIfChanged, resetLocalCanvasBackendSaveState, syncLocalCanvasProjectToBackend, hasUnconfirmedCanvasEdits, selectPreferredCanvasProject, adoptServerConfirmedGenerationPatch, openLocalCanvasProjectFromBackend, setCanvasProjectionStoreFlushForTest, CanvasBackendSubmitPausedError, CanvasProjectionError } = await import("@/services/local-workspace-repository");
+const { persistCanvasDocument, refreshLocalCanvasProjectIfChanged, holdExternalCanvasRevisionForEditor, resetLocalCanvasBackendSaveState, syncLocalCanvasProjectToBackend, hasUnconfirmedCanvasEdits, selectPreferredCanvasProject, adoptServerConfirmedGenerationPatch, openLocalCanvasProjectFromBackend, setCanvasProjectionStoreFlushForTest, CanvasBackendSubmitPausedError, CanvasProjectionError } = await import("@/services/local-workspace-repository");
 const { useCanvasStore, canvasDocumentBase, canvasExternalRevisionConflict, clearCanvasDocumentBase, clearCanvasExternalRevisionConflict, recordCanvasDocumentBase, CANVAS_STORE_KEY } = await import("@/stores/canvas/use-canvas-store");
 const { CanvasJournalError, clearCanvasPendingProjection, loadCanvasOperationJournal, peekCanvasOperationJournal, recordConfirmedCanvasCommit, resetCanvasOperationJournalMemory, saveCanvasOperationJournal, setCanvasJournalStorageDelay, updateCanvasOperationJournal } = await import("@/services/canvas-operation-journal");
 const { canvasBackendSubmitPaused, pauseCanvasBackendSubmit } = await import("@/services/canvas-revision-conflict");
@@ -325,6 +325,27 @@ test("多张图片的真实保存串行读取最新画布，不覆盖已完成�
     expect(document.nodes.map((item) => item.id)).toEqual([first.id, second.id]);
 });
 
+test("已发出的保存被接受后，追平旧外部候选并恢复生成提交", async () => {
+    server.revision = 2;
+    server.document = canvas("基线", 2);
+    server.enforceRevision = true;
+    await seedConfirmed(canvas("基线", 2));
+    useCanvasStore.getState().updateProject("c1", { title: "本地提交" });
+    let release!: () => void;
+    server.hold = new Promise<void>((resolve) => { release = resolve; });
+    const saving = syncLocalCanvasProjectToBackend("c1");
+    await waitUntil(() => server.postStarted === 1);
+    holdExternalCanvasRevisionForEditor(canvas("外部候选", 3) as never, activeScope);
+    expect(canvasExternalRevisionConflict(activeScope, "c1")?.remoteRevision).toBe(3);
+    expect(canvasBackendSubmitPaused("c1", activeScope)).toBe(true);
+
+    release();
+    await saving;
+
+    expect(server.revision).toBe(3);
+    expect(canvasExternalRevisionConflict(activeScope, "c1")).toBeUndefined();
+    expect(canvasBackendSubmitPaused("c1", activeScope)).toBe(false);
+});
 async function holdJournalWrite() {
     let release = () => {};
     let waiting = false;

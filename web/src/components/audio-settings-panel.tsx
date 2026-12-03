@@ -2,12 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Square, Volume2 } from "lucide-react";
 
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
-import { audioPitchLabel, audioSpeedLabel, audioSpeechProfile, audioVolumeLabel, normalizeAudioFormatValue, normalizeAudioPitchValue, normalizeAudioSpeedValue, normalizeAudioVolumeValue, normalizeAudioVoiceValue } from "@/lib/audio-generation";
+import { audioPitchLabel, audioSpeedLabel, audioSpeechProfile, audioVolumeLabel, doubaoAudioDurationOptions, doubaoAudioModelHint, isDoubaoAudioGeneration, normalizeAudioDurationValue, normalizeAudioFormatValue, normalizeAudioPitchValue, normalizeAudioSpeedValue, normalizeAudioVolumeValue, normalizeAudioVoiceValue } from "@/lib/audio-generation";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { getPlayingAudioVoiceId, previewAudioVoice, stopAudioVoicePreview } from "@/lib/voice-preview-player";
 import type { AiConfig } from "@/stores/use-config-store";
 
-type AudioSettingKey = "audioVoice" | "audioFormat" | "audioSpeed" | "audioPitch" | "audioVolume" | "audioInstructions" | "audioLyrics";
+type AudioSettingKey = "audioVoice" | "audioFormat" | "audioSpeed" | "audioPitch" | "audioVolume" | "audioInstructions" | "audioLyrics" | "audioDurationSeconds";
 
 type AudioSettingsPanelProps = {
     config: AiConfig;
@@ -25,6 +25,8 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const speed = normalizeAudioSpeedValue(config.audioSpeed, model);
     const pitch = normalizeAudioPitchValue(config.audioPitch);
     const volume = normalizeAudioVolumeValue(config.audioVolume);
+    const showDuration = isDoubaoAudioGeneration(model);
+    const duration = normalizeAudioDurationValue(config.audioDurationSeconds || "");
     const [playingVoice, setPlayingVoice] = useState<string | null>(() => getPlayingAudioVoiceId());
 
     useEffect(() => () => stopAudioVoicePreview(), []);
@@ -35,6 +37,11 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
+                {doubaoAudioModelHint(model) ? (
+                    <p className="rounded-xl border px-3 py-2 text-[11px] leading-5" style={{ borderColor: theme.node.stroke, color: theme.node.muted }}>
+                        {doubaoAudioModelHint(model)}
+                    </p>
+                ) : null}
                 {profile.showVoice ? (
                     <SettingGroup
                         title="音色"
@@ -61,6 +68,20 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                 </OptionPill>
                             ))}
                         </div>
+                    </SettingGroup>
+                ) : null}
+                {showDuration ? (
+                    <SettingGroup title="预计时长" color={theme.node.muted}>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            {doubaoAudioDurationOptions.map((value) => (
+                                <OptionPill key={value} selected={duration === value} theme={theme} onClick={() => onConfigChange("audioDurationSeconds", value)}>
+                                    {Number(value) >= 60 ? `${Number(value) / 60} 分钟` : `${value} 秒`}
+                                </OptionPill>
+                            ))}
+                        </div>
+                        <p className="text-[11px] leading-4" style={{ color: theme.node.muted }}>
+                            仅用于报价与预扣，不改变上游生成参数；提示词里仍请写清目标时长。
+                        </p>
                     </SettingGroup>
                 ) : null}
                 <SettingGroup title="格式" color={theme.node.muted}>

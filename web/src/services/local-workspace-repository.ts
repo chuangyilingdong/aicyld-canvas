@@ -5,7 +5,7 @@ import type { CanvasDocumentPatchResult } from "@/services/api/operations";
 import { beginCanvasHydration,finishCanvasHydration } from "./canvas-hydration-health";
 import { restoreCanvasHistory } from "@/services/api/workspace-data";
 import { notifyCanvasRefresh } from "@/services/local-workspace-sync";
-import { canvasBackendSubmitPaused, CanvasBackendSubmitPausedError, clearCanvasBackendSaveProgress, handleRejectedCanvasBackendSave, isCanvasRevisionConflict, isCanvasSubmitControlError, pauseCanvasBackendSubmit, preserveCanvasConflictDraft, resumeCanvasBackendSubmit, sameCanvasDocumentValue, setCanvasBackendSaveProgress } from "@/services/canvas-revision-conflict";
+import { canvasBackendSubmitPaused, CanvasBackendSubmitPausedError, canvasConflictSupersededByAcceptedRevision, clearCanvasBackendSaveProgress, handleRejectedCanvasBackendSave, isCanvasRevisionConflict, isCanvasSubmitControlError, pauseCanvasBackendSubmit, preserveCanvasConflictDraft, resumeCanvasBackendSubmit, sameCanvasDocumentValue, setCanvasBackendSaveProgress } from "@/services/canvas-revision-conflict";
 import { CanvasJournalError, clearCanvasOperationJournal, clearCanvasPendingProjection, loadCanvasOperationJournal, newCanvasCommitOperationId, peekCanvasOperationJournal, recordConfirmedCanvasCommit, updateCanvasOperationJournal, type CanvasCommitPayload } from "@/services/canvas-operation-journal";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -496,7 +496,6 @@ function syncLocalCanvasProject(id: string): Promise<void> {
 async function applyAcceptedCanvasSave(id: string, submitted: CanvasProject, saved: CanvasSaveSummary, ackOperationId?: string) {
     const scope = getActiveUserScope();
     const confirmed = saved.revision != null ? { ...submitted, revision: saved.revision, updatedAt: saved.updatedAt ?? submitted.updatedAt } : submitted;
-    const pendingExternal = canvasExternalRevisionConflict(scope, id);
     const journal = await recordConfirmedCanvasCommit(confirmed, scope, ackOperationId ? { ackOperationId } : {});
     recordServerConfirmedCanvas(journal.confirmedSnapshot ?? confirmed, scope);
     useCanvasStore.setState((state) => ({
@@ -508,7 +507,13 @@ async function applyAcceptedCanvasSave(id: string, submitted: CanvasProject, sav
             }
             : current),
     }));
-    if (!pendingExternal && !canvasExternalRevisionConflict(scope, id)) {
+    // 这里必须在 revision 已推进后再读取冲突：请求发出前捕获的候选可能已经被
+    // 本次成功回执追平或覆盖，不能继续用旧快照阻塞后续生成。
+    const remainingConflict = canvasExternalRevisionConflict(scope, id);
+    if (canvasConflictSupersededByAcceptedRevision(remainingConflict, saved.revision)) {
+        clearCanvasExternalRevisionConflict(scope, id);
+    }
+    if (!canvasExternalRevisionConflict(scope, id)) {
         resumeCanvasBackendSubmit(id, scope);
         // A successful save may have been followed by a duplicate debounce tick.
         // Clear it only when there is no newer document edit to protect.

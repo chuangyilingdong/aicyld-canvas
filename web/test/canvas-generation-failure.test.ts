@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildNodeGenerationContext } from "../src/components/canvas/canvas-node-generation";
-import { canvasGenerationFailureMetadata, canvasTaskFailureMetadata, canvasGenerationTaskNodes } from "../src/pages/canvas/canvas-generation-failure";
+import { canvasGenerationFailureMessage, canvasGenerationFailureMetadata, canvasTaskFailureMetadata, canvasGenerationTaskNodes } from "../src/pages/canvas/canvas-generation-failure";
 import { canReloadCanvasNodeResource, canvasNodeHasPendingOutcomeResult, isNodeRegenerateBlocked, isNodeRegenerateConfirm, isTaskRegenerateBlocked, readTaskOutcome } from "../src/lib/task-outcome";
 import { taskAttentionReason } from "../src/pages/tasks/task-shared";
 import { resolveMetadataReferences, generationTaskMetadata, resetGenerationTaskMetadata } from "../src/lib/canvas/canvas-project-generation";
@@ -12,6 +12,20 @@ import moderationFixtures from "../../fixtures/moderation-errors.json";
 
 const rejection = { code: "content_policy_violation", message: "opaque" };
 
+test("task failure reason takes precedence over a stale canvas save message", () => {
+    const moderation = canvasGenerationFailureMetadata(
+        { code: "moderation_output", message: "生成结果未通过内容安全审核。请调整提示词或参考素材后重新生成。" },
+        { prompt: "draw", mode: "image" },
+    );
+    const message = canvasGenerationFailureMessage({
+        representativeFailure: moderation,
+        saveFailureMessage: "画布保存已暂停，本次未开始生成。",
+        hasSuccess: false,
+    });
+    expect(message).toContain("内容安全审核");
+    expect(message).not.toContain("画布保存已暂停");
+    expect(canvasGenerationFailureMessage({ saveFailureMessage: "画布保存已暂停，本次未开始生成。", hasSuccess: false })).toContain("画布保存已暂停");
+});
 test("confirmed unsent submission remains retryable after restoring the task", () => {
     const task = { id: "unsent-task", type: "canvas_video", status: "failed", stage: "任务失败", errorCode: "request_not_sent", error: "未能连接服务，本次请求尚未提交。请检查网络或代理后重试。" } as GenerationTask;
     const metadata = { ...generationTaskMetadata(task), ...canvasTaskFailureMetadata(task) };
