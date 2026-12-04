@@ -634,7 +634,7 @@
               "maxImageBytes": 52428800,
               "maxVideos": 10,
               "maxVideoBytes": 52428800,
-              "minVideoDurationSeconds": 10,
+              "minVideoDurationSeconds": 4,
               "maxVideoDurationSeconds": 30,
               "maxVideoTotalDurationSeconds": 30,
               "maxAudios": 10,
@@ -721,7 +721,7 @@
                 "maxAudios": 0
               },
               "inpaint": {
-                "maxImages": 0,
+                "maxImages": 1,
                 "maxVideos": 1,
                 "maxAudios": 0
               }

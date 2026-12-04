@@ -19,7 +19,7 @@ func SanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {
 	if err != nil {
 		return PublicChannelModel{}, err
 	}
-	if normalized != nil {
+	if normalized != nil && audioCapabilityHasConstraints(normalized.Audio) || normalized != nil && normalizeCapability(cm.Capability) != "audio" {
 		capabilityConfig, err = ModelCapabilityConfigToMap(normalized)
 		if err != nil {
 			return PublicChannelModel{}, fmt.Errorf("投影渠道模型能力配置失败：%w", err)
@@ -201,4 +201,17 @@ func NewCatalogResponse(source CatalogSource, models []PublicLogicalModel, chann
 		response.Channels = channels
 	}
 	return response
+}
+
+func audioCapabilityHasConstraints(config *AudioCapabilityConfig) bool {
+	if config == nil {
+		return false
+	}
+	refs := config.References
+	return config.PromptRequired || refs.PromptMaxChars > 0 ||
+		refs.MinImages > 0 || refs.MaxImages > 0 || refs.MaxImageBytes > 0 ||
+		refs.MinVideos > 0 || refs.MaxVideos > 0 || refs.MaxVideoBytes > 0 ||
+		refs.MinVideoDurationSeconds > 0 || refs.MaxVideoDurationSeconds > 0 || refs.MaxVideoTotalDurationSeconds > 0 ||
+		refs.MinAudios > 0 || refs.MaxAudios > 0 || refs.MaxAudioBytes > 0 ||
+		refs.MinAudioDurationSeconds > 0 || refs.MaxAudioDurationSeconds > 0 || refs.MaxAudioTotalDurationSeconds > 0
 }

@@ -1,8 +1,9 @@
-import { explainGenerationError, generationFailureMetadata, type GenerationFailureMetadata } from "@/lib/generation-error";
+import { explainGenerationError, generationFailureMetadata, type GenerationFailureDiagnostics, type GenerationFailureMetadata } from "@/lib/generation-error";
 import { readNodeTaskOutcome, readTaskOutcome, taskOutcomeCopy, type TaskOutcome } from "@/lib/task-outcome";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
 import { CanvasGenerationTargetSaveError } from "@/services/canvas-generation-errors";
+import { GenerationSubmissionUnknownError } from "@/services/api/generation-submission";
 import { generationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { attachNodeEffectKey } from "@/services/generation-task-materializer";
 
@@ -31,6 +32,21 @@ const CLIENT_DELIVERY_FAILURE_CODES = new Set(["canvas_conflict", "download_fail
 
 export function canvasGenerationFailureMetadata(error: unknown, input: CanvasGenerationFailureInput) {
     const failure = generationFailureMetadata(error, input.prompt, submittedReferences(input));
+    if (error instanceof GenerationSubmissionUnknownError) {
+        return {
+            ...failure,
+            taskClientOperationId: error.operationId,
+            taskFailureDiagnostics: error.traceId ? {
+                source: "local_network" as const,
+                requestId: error.requestId,
+                summary: failure.generationErrorSummary,
+                stage: "提交结果待确认",
+                capturedAt: new Date().toISOString(),
+            } satisfies GenerationFailureDiagnostics : undefined,
+            taskTraceId: error.traceId,
+            taskOutcome: { phase: "retrievable" as const, regenerate: "blocked" as const, reason: "submission_unknown" },
+        };
+    }
     if (failure.generationErrorCode === "result_target_unavailable") {
         return {
             ...failure,

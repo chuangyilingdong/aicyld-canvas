@@ -240,6 +240,7 @@ export function generationTaskMetadata(task: GenerationTask): CanvasNodeMetadata
     const progress = normalizeTaskProgress(task.progress, task.status);
     return {
         taskId: task.id,
+        taskTraceId: task.traceId,
         taskType: task.type,
         taskOutcome: task.outcome,
         taskOutcomeSource: undefined,
@@ -280,6 +281,7 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
         failedInputFingerprint: undefined,
     };
     delete next.taskId;
+    delete next.taskTraceId;
     delete next.taskType;
     delete next.taskOutcome;
     delete next.taskOutputIndex;

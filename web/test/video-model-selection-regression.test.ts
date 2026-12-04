@@ -133,3 +133,18 @@ describe("video model-first selection regression", () => {
         expect(operationForModelSelection(config, magi, input(2), "reference_to_video")).toBe("reference_to_video");
     });
 });
+
+
+describe("single source video defaults to editing", () => {
+    test("one video without an explicit creative-reference choice resolves to inpaint", () => {
+        const singleVideo = { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 };
+        expect(resolveVideoOperation(singleVideo)).toBe("inpaint");
+        expect(resolveVideoOperation(singleVideo, "text_to_video")).toBe("inpaint");
+        expect(resolveVideoOperation(singleVideo, "inpaint")).toBe("inpaint");
+    });
+
+    test("explicit all-reference mode remains possible for one video", () => {
+        const singleVideo = { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 };
+        expect(resolveVideoOperation(singleVideo, "reference_to_video")).toBe("reference_to_video");
+    });
+});

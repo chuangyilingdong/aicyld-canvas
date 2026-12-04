@@ -592,9 +592,9 @@ export function modelGroupReferenceLimits(config: AiConfig, selected: string, ca
 
 export function inferVideoOperation(input: ModelInputSummary) {
     const visualInputCount = input.imageCount + input.characterCount;
-    // 单图/单角色及“图片 + 音频”都可继续使用图生视频，并携带参考音频；
-    // 参考视频、多图或超过两帧的视觉输入才需要全能参考。
-    // 纯音频输入才使用独立的 audio_to_video 能力。
+    // 单条源视频的默认意图是编辑原视频；只有用户显式选择全能参考时才按
+    // “参考生成”处理。多视频、多图或超过两帧的视觉输入仍进入全能参考。
+    if (input.videoCount === 1 && visualInputCount === 0 && input.audioCount === 0) return "inpaint";
     if (input.videoCount > 0 || visualInputCount > 2) return "reference_to_video";
     if (visualInputCount === 2) return "first_last_frame";
     if (visualInputCount > 0) return "image_to_video";

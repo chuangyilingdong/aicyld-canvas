@@ -401,6 +401,7 @@ export type CanvasNodeMetadata = {
     taskOutcomeSource?: "local";
     generationFailure?: import("@/lib/canvas/canvas-node-failure-state").CanvasFailureRecord;
     taskClientOperationId?: string;
+    taskTraceId?: string;
     taskOutputIndex?: number;
     generationSubmissionState?: "submitting" | "unknown" | "accepted" | "rejected";
     taskClientOperationInput?: string;

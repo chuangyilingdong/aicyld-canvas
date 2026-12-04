@@ -46,7 +46,7 @@ afterAll(async () => { await browser?.close(); server?.stop(true); }, 30000);
 async function open(): Promise<Page> {
     const page = await browser.newPage({ viewport: { width: 520, height: 260 } });
     await page.goto(server.url.toString());
-    await page.getByRole("button", { name: "首尾帧模式" }).waitFor();
+    await page.getByRole("button", { name: "首尾帧模式" }).first().waitFor();
     return page;
 }
 
@@ -54,10 +54,27 @@ test("top reference-mode switch changes from all-reference to frames without sta
     const page = await open();
     try {
         expect(await page.getByTestId("operation").textContent()).toBe("reference_to_video");
-        await page.getByRole("button", { name: "首尾帧模式" }).click();
+        await page.getByRole("button", { name: "首尾帧模式" }).first().click();
         expect(await page.getByTestId("operation").textContent()).toBe("image_to_video");
-        expect(await page.getByRole("button", { name: "首尾帧模式" }).getAttribute("aria-pressed")).toBe("true");
+        expect(await page.getByRole("button", { name: "首尾帧模式" }).first().getAttribute("aria-pressed")).toBe("true");
         expect(await page.evaluate(() => Boolean((window as any).parentMouseDown))).toBe(false);
+    } finally {
+        await page.close();
+    }
+}, 30000);
+
+test("single-video editing and creative-reference modes write distinct operations", async () => {
+    const page = await open();
+    try {
+        expect(await page.getByTestId("video-operation").textContent()).toBe("inpaint");
+        await page.getByRole("button", { name: "全能参考模式" }).nth(1).click();
+        expect(await page.getByTestId("video-operation").textContent()).toBe("reference_to_video");
+        const editButtons = page.getByRole("button", { name: "视频编辑模式" });
+        console.log("edit-buttons", await editButtons.count(), await editButtons.allTextContents());
+        const allButtons = page.getByRole("button", { name: "全能参考模式" });
+        console.log("all-buttons", await allButtons.count(), await allButtons.allTextContents());
+        await editButtons.first().click();
+        expect(await page.getByTestId("video-operation").textContent()).toBe("inpaint");
     } finally {
         await page.close();
     }

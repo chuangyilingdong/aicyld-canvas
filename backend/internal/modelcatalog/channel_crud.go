@@ -148,7 +148,7 @@ func ValidateChannelModelDeleteSelection(ids []string, items []model.ChannelMode
 }
 
 func PrepareChannelModelSave(channelID, id string, req ChannelModelRequest, modelKey, providerModelKey, capability string, protocol model.ChannelInterfaceType, existing *model.ChannelModel, nextID IDGen) (*model.ChannelModel, []model.ChannelModelVariant, error) {
-	if capability == "text" || capability == "image" || capability == "video" {
+	if capability == "text" || capability == "image" || capability == "video" || capability == "audio" {
 		if _, err := NormalizeModelCapabilityConfigForModel(capability, string(protocol), providerModelKey, req.CapabilityConfig); err != nil {
 			return nil, nil, err
 		}
@@ -190,7 +190,7 @@ func PrepareChannelModelSave(channelID, id string, req ChannelModelRequest, mode
 	item.Icon = strings.TrimSpace(req.Icon)
 	item.Capability = capability
 	item.Protocol = protocol
-	if capability == "text" || capability == "image" || capability == "video" {
+	if capability == "text" || capability == "image" || capability == "video" || capability == "audio" {
 		capabilityConfig, normalizeErr := NormalizeModelCapabilityConfigForModel(capability, string(protocol), providerModelKey, req.CapabilityConfig)
 		if normalizeErr != nil {
 			return nil, nil, normalizeErr

@@ -4,7 +4,7 @@ import { getDiagnosticTraceId, recordDiagnosticEvent } from "./client-diagnostic
 
 export function canvasNodeDiagnosticContext(node: CanvasNodeData) {
     const candidates = useCanvasStore.getState().projects.filter(project => project.nodes.some(item => item.id === node.id && item.metadata?.taskId === node.metadata?.taskId));
-    return { nodeId: node.id, taskId: node.metadata?.taskId, clientOperationId: node.metadata?.taskClientOperationId, canvasId: candidates.length === 1 ? candidates[0].id : undefined, traceId: getDiagnosticTraceId(node.metadata?.taskId) };
+    return { nodeId: node.id, taskId: node.metadata?.taskId, clientOperationId: node.metadata?.taskClientOperationId, canvasId: candidates.length === 1 ? candidates[0].id : undefined, traceId: node.metadata?.taskTraceId || getDiagnosticTraceId(node.metadata?.taskId) };
 }
 
 export function recordCanvasVideoDiagnostic(node: CanvasNodeData, phase: "load_requested" | "metadata_loaded" | "first_frame" | "playback_failed" | "source_failed" | "load_stalled", video?: HTMLVideoElement | null) {

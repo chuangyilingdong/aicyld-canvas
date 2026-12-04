@@ -3,6 +3,7 @@ import { GENERATION_RESULT_FETCH_STAGE } from "@/lib/generation-delivery-progres
 import { ApiError, http, apiBaseURL, type BackendEnvelope, type HttpRequestConfig } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
 import { getDiagnosticTraceId, recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
+import { createDiagnosticTrace, diagnosticTraceHeaders } from "@/services/diagnostics/diagnostic-trace";
 import { publishGenerationDeliveryProgress } from "@/stores/use-generation-delivery-progress";
 import { beginTaskReferenceObservation, publishTaskReferenceProgress } from "@/services/task-reference-progress";
 import { normalizeTaskOutcome, taskOutcomeCopy, type TaskOutcome } from "@/lib/task-outcome";
@@ -133,6 +134,8 @@ export type TaskLog = {
     createdAt: string;
 };
 
+export const TASK_ADMISSION_TIMEOUT_MS = 120_000;
+
 export type CreateTaskInput = {
     projectId?: string;
     type?: string;
@@ -143,12 +146,33 @@ export type CreateTaskInput = {
 	logicalModelId?: string;
     input?: Record<string, unknown>;
 };
-export function createGenerationTask(input: CreateTaskInput, config?: HttpRequestConfig) {
-    return http.post<GenerationTask>("/tasks", input, config).then((task) => {
-        recordDiagnosticEvent({ level: "info", category: "task", code: "task_created", message: "任务已创建", taskId: task.id, projectId: task.projectId, canvasId: task.projectId, nodeId: task.clientContext?.nodeId, clientOperationId: task.clientOperationId, traceId: task.traceId || getDiagnosticTraceId(task.id) });
+export async function createGenerationTask(input: CreateTaskInput, config?: HttpRequestConfig) {
+    const trace = createDiagnosticTrace();
+    try {
+        const task = await http.post<GenerationTask>("/tasks", input, {
+            timeout: TASK_ADMISSION_TIMEOUT_MS,
+            ...config,
+            headers: { ...(typeof config?.headers === "object" && !Array.isArray(config.headers) ? config.headers : {}), ...diagnosticTraceHeaders(trace) },
+        });
+        recordDiagnosticEvent({ level: "info", category: "task", code: "task_created", message: "任务已创建", taskId: task.id, projectId: task.projectId, canvasId: task.projectId, nodeId: task.clientContext?.nodeId, clientOperationId: task.clientOperationId, traceId: task.traceId || trace.traceId || getDiagnosticTraceId(task.id) });
         notifyCanvasTaskCreated(task);
         return task;
-    });
+    } catch (error) {
+        if (error instanceof ApiError && !error.traceId) {
+            throw new ApiError(error.message, {
+                status: error.status,
+                code: error.code,
+                reason: error.reason,
+                details: error.details,
+                requestId: error.requestId,
+                traceId: trace.traceId,
+                retryable: error.retryable,
+                retryAfterMs: error.retryAfterMs,
+                cause: error,
+            });
+        }
+        throw error;
+    }
 }
 
 export type GenerationTaskPageRequest = {
@@ -162,7 +186,7 @@ export type GenerationTaskPageRequest = {
 export async function findGenerationTaskByOperation(operationId: string, projectId: string, signal?: AbortSignal): Promise<GenerationTask | undefined> {
     if (typeof operationId !== "string" || !operationId.trim()) throw new Error("缺少提交标识，无法查询原任务");
     try {
-        return await http.get<GenerationTask>(`/tasks/by-operation/${encodeURIComponent(operationId)}`, { params: { projectId }, signal });
+        return await http.get<GenerationTask>(`/tasks/by-operation/${encodeURIComponent(operationId)}`, { params: { projectId }, signal, timeout: TASK_ADMISSION_TIMEOUT_MS });
     } catch (error) {
         if (error instanceof ApiError && error.status === 404) return undefined;
         throw error;

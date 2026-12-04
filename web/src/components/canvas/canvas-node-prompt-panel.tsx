@@ -197,13 +197,14 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         ? (h3Model ? !isH3Style(config.model) : videoFamilyOperations.includes("image_to_video") || videoFamilyOperations.includes("first_last_frame"))
         : false;
     const videoModeState = useMemo(() => {
-        if (mode !== "video" || simpleMode || !["image_to_video", "first_last_frame", "reference_to_video"].includes(effectiveVideoOperation || "")) return undefined;
+        if (mode !== "video" || simpleMode || !["image_to_video", "first_last_frame", "reference_to_video", "inpaint"].includes(effectiveVideoOperation || "")) return undefined;
         return resolveVideoReferenceModeState({
             metadata: node.metadata,
             references: resolvedMentionReferences,
             endFrameSupported,
             referenceVideoSupported,
             framesSupported: referenceFramesSupported,
+            editSupported: videoFamilyOperations.includes("inpaint"),
             h3Model,
             h3Style: isH3Style(config.model),
             prompt,
@@ -211,7 +212,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     }, [config.model, effectiveVideoOperation, endFrameSupported, h3Model, mode, node.metadata, prompt, referenceFramesSupported, referenceVideoSupported, resolvedMentionReferences, simpleMode]);
     const videoModeWarning = useMemo(() => {
         if (!videoModeState || !videoProfile) return "";
-        const operation = videoModeState.mode === "all" ? "reference_to_video" : "image_to_video";
+        const operation = videoModeState.mode === "all" ? "reference_to_video" : videoModeState.mode === "edit" ? "inpaint" : "image_to_video";
         const limits = videoReferencesForOperation(videoProfile, operation);
         return videoReferenceModeWarning(videoModeState.mode, resolvedMentionReferences, {
             minImages: limits.minImages,
@@ -405,7 +406,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         }
     };
 
-    const handleSelectVideoReferenceMode = (nextMode: "frames" | "all") => {
+    const handleSelectVideoReferenceMode = (nextMode: "frames" | "all" | "edit") => {
         if (nextMode === "frames" && videoModeState?.promptFirstFrameNodeId) {
             updatePrompt(stripPromptFirstFrameClauses(prompt));
         }

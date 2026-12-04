@@ -38,6 +38,7 @@ export type CanvasNodeOutcomeMetadata = {
     taskId?: string;
     taskType?: string;
     taskClientOperationId?: string;
+    taskTraceId?: string;
     generationSubmissionState?: string;
     taskStatus?: string;
     taskStage?: string;

@@ -291,3 +291,31 @@ describe("VideoReferenceModeSwitch & ConnectedReferenceShelf UI", () => {
         expect(state.promptFirstFrameNodeId).toBe("img-5");
     });
 });
+
+
+describe("single source video edit mode", () => {
+    test("a single connected video selects editing instead of all-reference", () => {
+        const state = resolveVideoReferenceModeState({
+            references: [{ nodeId: "video-1", kind: "video", label: "视频1", title: "源视频", active: true }],
+        });
+        expect(state.mode).toBe("edit");
+        expect(state.canSelectFrames).toBe(false);
+        expect(state.canSelectAll).toBe(true);
+    });
+});
+
+
+describe("video edit with a target image", () => {
+    test("one source video and one target image can stay in edit mode", () => {
+        const state = resolveVideoReferenceModeState({
+            metadata: { videoEditOperation: "inpaint" },
+            editSupported: true,
+            references: [
+                { nodeId: "video-1", kind: "video", label: "视频1", title: "源视频", active: true },
+                { nodeId: "img-1", kind: "image", label: "图片1", title: "目标图", active: true },
+            ],
+        });
+        expect(state.mode).toBe("edit");
+        expect(state.canSelectEdit).toBe(true);
+    });
+});

@@ -300,6 +300,36 @@ func TestPersistedRunningHubChannelReceivesNewBuiltinProfiles(t *testing.T) {
 	}
 }
 
+func TestPersistedBuiltinProfileCapabilityIsRepairedFromShippedDefaults(t *testing.T) {
+	channels := []Channel{{
+		ID: "aicyld-runninghub", Name: "RunningHub 标准模型", BaseURL: "https://www.runninghub.cn",
+		Models: []string{"rh-doubao-seed-audio-1.5-generation", "rh-doubao-seed-audio-1.5-separation", "rh-doubao-seed-audio-1.5-voice-over", "operator-custom-audio"},
+		ModelProfiles: []ModelProfile{
+			{Model: "rh-doubao-seed-audio-1.5-generation", Capability: "audio", Protocol: "runninghub-standard-audio", ProviderModelKey: "bytedance/doubao-seed-audio-1.5/audio-generation"},
+			{Model: "rh-doubao-seed-audio-1.5-separation", Capability: "audio", Protocol: "runninghub-standard-audio", ProviderModelKey: "bytedance/doubao-seed-audio-1.5/audio-separation"},
+			{Model: "rh-doubao-seed-audio-1.5-voice-over", Capability: "video", Protocol: "runninghub-standard-video", ProviderModelKey: "bytedance/doubao-seed-audio-1.5/video-voice-over"},
+			{Model: "operator-custom-audio", Capability: "audio", Protocol: "runninghub-standard-audio", ProviderModelKey: "operator/custom-audio"},
+		},
+	}}
+	merged := mergeMissingBuiltinProfiles(channels)
+	byModel := make(map[string]ModelProfile)
+	for _, profile := range merged[0].ModelProfiles {
+		byModel[profile.Model] = profile
+	}
+	for _, model := range []string{"rh-doubao-seed-audio-1.5-generation", "rh-doubao-seed-audio-1.5-separation", "rh-doubao-seed-audio-1.5-voice-over"} {
+		profile := byModel[model]
+		if profile.Capability != "audio" || profile.Protocol != "runninghub-standard-audio" {
+			t.Fatalf("builtin %s was not repaired: %+v", model, profile)
+		}
+		if len(profile.CapabilityConfig) == 0 {
+			t.Fatalf("builtin %s lost its capability config", model)
+		}
+	}
+	if byModel["operator-custom-audio"].ProviderModelKey != "operator/custom-audio" {
+		t.Fatal("operator profile was overwritten")
+	}
+}
+
 func TestSeedance25ProfileAllowsThirtySeconds(t *testing.T) {
 	type durationConfig struct {
 		Video struct {
