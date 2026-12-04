@@ -46,6 +46,7 @@ import { CanvasPresetPicker, type CanvasPromptPreset } from "./canvas-preset-pic
 import { CanvasPortraitTexturePopover } from "./canvas-portrait-texture-popover";
 import { CanvasPromptOptimizerDrawer } from "./canvas-prompt-optimizer-drawer";
 import { CanvasNodeType, type CanvasConnection, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoEditOperation, type CanvasWorkspaceMode } from "@/types/canvas";
+import { canvasVideoGenerationOperations } from "@/lib/canvas/video-creative-tools";
 import { autoMentionCanvasResourceReferences, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getCanvasNodePromptSelection, insertCanvasResourceMentionAtSelection, setCanvasNodePromptSelection, useCanvasPickConnectStore } from "@/lib/canvas/canvas-text-mention";
 import { resolveVideoReferenceModeState, stripPromptFirstFrameClauses, togglePromptFirstFrameMention, videoReferenceModeWarning } from "@/lib/canvas/video-reference-mode";
@@ -74,13 +75,7 @@ const canvasVideoModeOptions: Array<{ label: string; value: CanvasVideoEditOpera
     { label: "图生视频", value: "image_to_video" },
     { label: "首尾帧", value: "first_last_frame" },
     { label: "全能参考", value: "reference_to_video" },
-    { label: "视频续写", value: "extend" },
-    { label: "局部修改", value: "inpaint" },
-    { label: "元素替换", value: "replace_element" },
-    { label: "运镜调整", value: "camera_motion" },
-    { label: "风格迁移", value: "style_transfer" },
     { label: "音频生视频", value: "audio_to_video" },
-    { label: "版本对比", value: "compare_versions" },
 ];
 
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
@@ -632,7 +627,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                                         className="canvas-node-composer-mode-select !h-7 !w-[104px] shrink-0 [&_.ant-select-selector]:!h-7 [&_.ant-select-selection-item]:!text-[var(--fs-tiny)] [&_.ant-select-selection-item]:!leading-7"
                                         value={displayVideoOperation(effectiveVideoOperation || resolveVideoOperation(videoInputSummary, node.metadata?.videoEditOperation))}
                                         options={canvasVideoModeOptions
-                                            .filter((option) => declaredOperations.includes(option.value))
+                                            .filter((option) => canvasVideoGenerationOperations.includes(option.value) && declaredOperations.includes(option.value))
                                             .map((option) => {
                                                 return {
                                                     ...option,
@@ -732,32 +727,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                                     onConfigChange(node.id, videoConfigPatch(key, value));
                                 }}
                             >
-                                {h3Model ? <><CanvasH3Controls model={config.model} value={node.metadata?.videoH3Options} onChange={(videoH3Options) => onConfigChange(node.id, { videoH3Options })} /><CanvasH3UnsupportedFrames model={config.model} metadata={node.metadata} onChange={(patch) => onConfigChange(node.id, patch)} /></> : (requirements.input?.videoCount || 0) > 0 && (modelCapabilityConfigFor(config, config.model).video?.operations.includes("extend") || modelCapabilityConfigFor(config, config.model).video?.operations.includes("inpaint")) ? (
-                                    <div className="space-y-1.5 border-t pt-2.5" style={{ borderColor: theme.toolbar.border }}>
-                                        <div className="text-[var(--fs-tiny)] font-semibold" style={{ color: theme.node.muted }}>参考视频模式</div>
-                                        <div className="grid grid-cols-3 gap-1.5">
-                                            {([
-                                                { value: undefined, label: "参考生成" },
-                                                { value: "extend", label: "视频续写" },
-                                                { value: "inpaint", label: "视频局部修改" },
-                                            ] as const).map((item) => {
-                                                const active = (node.metadata?.videoEditOperation || undefined) === item.value;
-                                                return (
-                                                    <button
-                                                        key={item.label}
-                                                        type="button"
-                                                        className="h-8 cursor-pointer rounded-md px-1.5 text-[var(--fs-label)] font-medium transition-colors"
-                                                        style={{ background: active ? theme.toolbar.activeBg : theme.toolbar.itemHover, color: theme.node.text }}
-                                                        onMouseDown={(event) => event.stopPropagation()}
-                                                        onClick={() => onConfigChange(node.id, { videoEditOperation: item.value, size: item.value ? "adaptive" : node.metadata?.size })}
-                                                    >
-                                                        {item.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ) : null}
+                                {h3Model ? <><CanvasH3Controls model={config.model} value={node.metadata?.videoH3Options} onChange={(videoH3Options) => onConfigChange(node.id, { videoH3Options })} /><CanvasH3UnsupportedFrames model={config.model} metadata={node.metadata} onChange={(patch) => onConfigChange(node.id, patch)} /></> : null}
                             </CanvasVideoSettingsPopover>
                         </>
                     ) : mode === "audio" ? (

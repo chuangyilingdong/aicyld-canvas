@@ -23,21 +23,12 @@ export function VideoReferenceModeSwitch({
 }) {
     const framesActive = state.mode === "frames";
     const allActive = state.mode === "all";
-    const editActive = state.mode === "edit";
-    const applyMode = (nextMode: "frames" | "all" | "edit") => {
+    const applyMode = (nextMode: "frames" | "all") => {
         onSelectMode?.(nextMode);
         if (!onChange) return;
         if (nextMode === "all") {
             onChange({
                 videoEditOperation: "reference_to_video",
-                videoStartFrameNodeId: undefined,
-                videoEndFrameNodeId: undefined,
-            });
-            return;
-        }
-        if (nextMode === "edit") {
-            onChange({
-                videoEditOperation: "inpaint",
                 videoStartFrameNodeId: undefined,
                 videoEndFrameNodeId: undefined,
             });
@@ -99,33 +90,9 @@ export function VideoReferenceModeSwitch({
         </button>
     );
 
-    const editButton = (
-        <button
-            type="button"
-            aria-pressed={editActive}
-            aria-disabled={!state.canSelectEdit}
-            aria-label="视频编辑模式"
-            data-canvas-no-drag
-            className={`inline-flex h-6 items-center rounded-[var(--r-sm)] px-2.5 text-[var(--fs-tiny)] font-medium leading-none transition-colors ${state.canSelectEdit ? "cursor-pointer opacity-100" : "cursor-not-allowed opacity-45"}`}
-            style={{
-                background: editActive ? theme.node.panel : "transparent",
-                color: editActive ? theme.node.text : theme.node.muted,
-                boxShadow: editActive ? "0 1px 2px rgba(0, 0, 0, 0.14)" : undefined,
-            }}
-            onClick={(event) => {
-                event.stopPropagation();
-                if (!state.canSelectEdit || editActive) return;
-                applyMode("edit");
-            }}
-            onMouseDown={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-        >
-            视频编辑
-        </button>
-    );
-
-    // 仅当模型同时支持「全能参考」时才展示顶部模式切换器；
-    // 纯首帧/首尾帧模型（如 Veo、即梦、Wan 3.0、Novita、H3 Styles）只展示缩略图帧角标，不渲染多余切换栏。
+    // 顶部切换器只负责普通视频生成方式（首帧/首尾帧 vs 全能参考）。
+    // 视频编辑、续写和元素替换统一从生成后的“视频二创”工具栏进入，
+    // 不再作为第四个生成模式出现在这里。
     if (!state.canSelectAll) return null;
 
     return (
@@ -140,7 +107,6 @@ export function VideoReferenceModeSwitch({
         >
             {state.framesDisabledReason ? <Tooltip title={state.framesDisabledReason}>{framesButton}</Tooltip> : framesButton}
             {allButton}
-            {state.canSelectEdit ? editButton : null}
         </div>
     );
 }

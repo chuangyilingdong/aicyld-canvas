@@ -135,16 +135,15 @@ describe("video model-first selection regression", () => {
 });
 
 
-describe("single source video defaults to editing", () => {
-    test("one video without an explicit creative-reference choice resolves to inpaint", () => {
+describe("single source video generation and editing separation", () => {
+    test("ordinary single-video generation resolves to all-reference instead of edit", () => {
         const singleVideo = { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 };
-        expect(resolveVideoOperation(singleVideo)).toBe("inpaint");
-        expect(resolveVideoOperation(singleVideo, "text_to_video")).toBe("inpaint");
-        expect(resolveVideoOperation(singleVideo, "inpaint")).toBe("inpaint");
+        expect(resolveVideoOperation(singleVideo)).toBe("reference_to_video");
+        expect(resolveVideoOperation(singleVideo, "text_to_video")).toBe("reference_to_video");
     });
 
-    test("explicit all-reference mode remains possible for one video", () => {
+    test("an explicit edit operation from the creative tool remains available", () => {
         const singleVideo = { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 };
-        expect(resolveVideoOperation(singleVideo, "reference_to_video")).toBe("reference_to_video");
+        expect(resolveVideoOperation(singleVideo, "inpaint")).toBe("inpaint");
     });
 });

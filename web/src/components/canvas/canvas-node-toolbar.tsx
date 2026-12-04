@@ -14,6 +14,7 @@ import { useCanvasGenerationQuote } from "@/hooks/use-canvas-generation-quote";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData, type CanvasWorkspaceMode, type ViewportTransform } from "@/types/canvas";
+import { canvasVideoCreativeToolOptions, type CanvasVideoCreativeOperation } from "@/lib/canvas/video-creative-tools";
 import { buildImageToolbarTools } from "./canvas-image-toolbar-tools";
 import { CanvasGridSplitPicker } from "./canvas-grid-split-picker";
 import { resolveMediaNodeSettingsTools, resolveVideoToolbarSections, type ToolbarTool } from "./canvas-video-toolbar-tools";
@@ -42,7 +43,7 @@ type CanvasNodeToolbarProps = {
     onUpscale: (node: CanvasNodeData) => void;
     onSuperResolve: (node: CanvasNodeData) => void;
     onDraftToFinal?: (node: CanvasNodeData) => void;
-    onVideoEditOperation?: (node: CanvasNodeData, operation: "extend" | "inpaint") => void;
+    onVideoEditOperation?: (node: CanvasNodeData, operation: CanvasVideoCreativeOperation) => void;
     onAngle: (node: CanvasNodeData) => void;
     onLighting: (node: CanvasNodeData) => void;
     onPanorama: (node: CanvasNodeData) => void;
@@ -421,11 +422,8 @@ export function CanvasNodeToolbar({
                                 icon={<WandSparkles className="size-3.5" />}
                                 iconOnly={narrow}
                                 tools={[
-                                    ...(onVideoEditOperation ? [
-                                        { id: "video-extend", label: "视频续写", icon: null, group: "process" as const, order: 1, onClick: () => onVideoEditOperation(node, "extend") },
-                                        { id: "video-inpaint", label: "视频局部修改", icon: null, group: "process" as const, order: 2, onClick: () => onVideoEditOperation(node, "inpaint") },
-                                    ] : []),
-                                    { id: "video-reverse-prompt", label: "反推提示词", icon: null, group: "process" as const, order: 3, onClick: () => onReversePrompt(node) },
+                                    ...(onVideoEditOperation ? canvasVideoCreativeToolOptions.map((tool, index) => ({ id: `video-${tool.value}`, label: tool.label, icon: null, group: "process" as const, order: index + 1, onClick: () => onVideoEditOperation(node, tool.value) })) : []),
+                                    { id: "video-reverse-prompt", label: "反推提示词", icon: null, group: "process" as const, order: canvasVideoCreativeToolOptions.length + 1, onClick: () => onReversePrompt(node) },
                                 ]}
                                 openMenuId={openMenuId}
                                 onOpenChange={handleMenuOpenChange}

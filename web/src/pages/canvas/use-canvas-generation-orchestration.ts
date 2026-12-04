@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { modelCompatibilityError } from "@/lib/model-selection";
+import { canvasVideoCreativeInputSummary, canvasVideoCreativeTool, type CanvasVideoCreativeOperation } from "@/lib/canvas/video-creative-tools";
 
 import { promoteLegacyBatchTableSize } from "@/lib/canvas/canvas-batch-table";
 import { persistCanvasDocument } from "@/services/local-workspace-repository";
@@ -409,15 +410,15 @@ export function useCanvasGenerationOrchestration({
     );
 
     const createVideoEditNodeFromVideo = useCallback(
-        (node: CanvasNodeData, operation: "extend" | "inpaint") => {
+        (node: CanvasNodeData, operation: CanvasVideoCreativeOperation) => {
             if (!node.metadata?.content && !node.metadata?.storageKey) {
                 message.warning("视频节点为空，无法发起视频二创");
                 return;
             }
-            const label = operation === "extend" ? "视频续写" : "视频局部修改";
-            const defaultPrompt = operation === "extend"
-                ? `基于 @视频1 自然顺延后续动作、镜头运动与环境氛围，保持人物与画风一致`
-                : `基于 @视频1 进行画面修改：保持原有构图与节奏，将主体调整为 `;
+            const tool = canvasVideoCreativeTool(operation);
+            if (!tool) return;
+            const label = tool.title;
+            const defaultPrompt = tool.prompt;
             const editSeconds = videoEditNodeSeconds(operation, node.metadata?.seconds, effectiveConfig.videoSeconds);
             const editQuality = node.metadata?.vquality || "720p";
             const editRequirements = {
@@ -425,7 +426,7 @@ export function useCanvasGenerationOrchestration({
                 videoOperation: operation,
                 videoSeconds: editSeconds,
                 options: { vquality: editQuality },
-                input: { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 },
+                input: canvasVideoCreativeInputSummary(tool),
             };
             const candidateModels = [node.metadata?.model, effectiveConfig.videoModel, ...selectableModelsByCapability(effectiveConfig, "video")].filter((item): item is string => Boolean(item));
             const targetModel =

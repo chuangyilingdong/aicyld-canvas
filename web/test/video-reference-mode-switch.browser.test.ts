@@ -63,18 +63,12 @@ test("top reference-mode switch changes from all-reference to frames without sta
     }
 }, 30000);
 
-test("single-video editing and creative-reference modes write distinct operations", async () => {
+test("single-video generation uses all-reference while existing edit operations stay explicit", async () => {
     const page = await open();
     try {
         expect(await page.getByTestId("video-operation").textContent()).toBe("inpaint");
-        await page.getByRole("button", { name: "全能参考模式" }).nth(1).click();
-        expect(await page.getByTestId("video-operation").textContent()).toBe("reference_to_video");
-        const editButtons = page.getByRole("button", { name: "视频编辑模式" });
-        console.log("edit-buttons", await editButtons.count(), await editButtons.allTextContents());
-        const allButtons = page.getByRole("button", { name: "全能参考模式" });
-        console.log("all-buttons", await allButtons.count(), await allButtons.allTextContents());
-        await editButtons.first().click();
-        expect(await page.getByTestId("video-operation").textContent()).toBe("inpaint");
+        expect(await page.getByRole("button", { name: "视频编辑模式" }).count()).toBe(0);
+        expect(await page.getByRole("button", { name: "全能参考模式" }).count()).toBe(2);
     } finally {
         await page.close();
     }

@@ -132,8 +132,7 @@ export function resolveVideoReferenceModeState({
         && videoCount === 0
         && audioCount <= allowedFrameAudios;
     const hasReference = visualCount + videoCount + audioCount > 0;
-    const shouldAutoSelectEdit = videoCount === 1 && visualCount === 0 && audioCount === 0;
-    const shouldAutoSelectAll = hasReference && !frameReferencesCompatible && !shouldAutoSelectEdit && referenceVideoSupported;
+    const shouldAutoSelectAll = hasReference && !frameReferencesCompatible && referenceVideoSupported;
     const canSelectFrames = framesSupported && (frameReferencesCompatible || !hasReference);
     const canSelectAll = !h3Style && referenceVideoSupported;
     const canSelectEdit = editSupported && videoCount === 1 && audioCount === 0 && visualCount <= 1;
@@ -156,21 +155,19 @@ export function resolveVideoReferenceModeState({
         : metadata?.videoEditOperation === "image_to_video" || metadata?.videoEditOperation === "first_last_frame"
           ? "frames"
           : undefined;
+    // edit 只由视频二创子节点显式声明，普通节点接入视频时不再自动进入编辑。
     const explicitEdit = metadata?.videoEditOperation === "inpaint";
-    const hasExplicitOperation = explicitEdit || metadata?.videoEditOperation === "reference_to_video" || metadata?.videoEditOperation === "image_to_video" || metadata?.videoEditOperation === "first_last_frame";
     const mode: "frames" | "all" | "edit" = explicitEdit && canSelectEdit
         ? "edit"
         : selectedMode === "all" && canSelectAll
           ? "all"
           : selectedMode === "frames" && canSelectFrames
             ? "frames"
-            : shouldAutoSelectEdit && !hasExplicitOperation
-              ? "edit"
-              : canSelectFrames
-                ? "frames"
-                : canSelectAll
-                  ? "all"
-                  : "frames";
+            : canSelectFrames
+              ? "frames"
+              : canSelectAll
+                ? "all"
+                : "frames";
 
     if (mode === "all" || mode === "edit") {
         return {

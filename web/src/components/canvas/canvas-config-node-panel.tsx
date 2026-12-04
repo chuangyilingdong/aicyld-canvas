@@ -50,6 +50,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { workflowProviderPluginEnabled } from "@/lib/plugins/builtin/workflows";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata, CanvasVideoEditOperation, CanvasWorkspaceMode } from "@/types/canvas";
+import { canvasVideoGenerationOperations } from "@/lib/canvas/video-creative-tools";
 
 type CanvasConfigNodePanelProps = {
     node: CanvasNodeData;
@@ -75,13 +76,7 @@ const videoOperationOptions: Array<{ label: string; value: CanvasVideoEditOperat
     { label: "图生视频", value: "image_to_video" },
     { label: "首尾帧", value: "first_last_frame" },
     { label: "全能参考", value: "reference_to_video" },
-    { label: "视频续写", value: "extend" },
-    { label: "局部修改", value: "inpaint" },
-    { label: "元素替换", value: "replace_element" },
-    { label: "运镜调整", value: "camera_motion" },
-    { label: "风格迁移", value: "style_transfer" },
     { label: "音频生视频", value: "audio_to_video" },
-    { label: "版本对比", value: "compare_versions" },
 ];
 
 function capabilityLabel(capability: RunningHubCapability) {
@@ -282,7 +277,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                             options={videoOperationOptions
                                 .filter(
                                     (option) =>
-                                        ["text_to_video", "image_to_video", "first_last_frame", "reference_to_video", "inpaint", "extend", "audio_to_video"].includes(option.value) && videoFamilyOperations.includes(option.value),
+                                        canvasVideoGenerationOperations.includes(option.value) && videoFamilyOperations.includes(option.value),
                                 )
                                 .map((option) => {
                                     const reason = videoOperationInputError(inputSummary, option.value);

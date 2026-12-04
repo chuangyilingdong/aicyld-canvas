@@ -293,12 +293,13 @@ describe("VideoReferenceModeSwitch & ConnectedReferenceShelf UI", () => {
 });
 
 
-describe("single source video edit mode", () => {
-    test("a single connected video selects editing instead of all-reference", () => {
+describe("single source video generation mode", () => {
+    test("a single connected video stays in all-reference unless a creative tool explicitly selects edit", () => {
         const state = resolveVideoReferenceModeState({
+            editSupported: true,
             references: [{ nodeId: "video-1", kind: "video", label: "视频1", title: "源视频", active: true }],
         });
-        expect(state.mode).toBe("edit");
+        expect(state.mode).toBe("all");
         expect(state.canSelectFrames).toBe(false);
         expect(state.canSelectAll).toBe(true);
     });

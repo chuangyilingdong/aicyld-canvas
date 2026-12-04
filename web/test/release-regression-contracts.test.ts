@@ -207,6 +207,33 @@ describe("release regression source contracts", () => {
         expect(css).toMatch(/\.canvas-node-composer-actions\s*\{[\s\S]*?flex-wrap:\s*wrap/);
     });
 
+    test("keeps video generation modes separate from post-generation creative tools", () => {
+        const promptPanel = source("components/canvas/canvas-node-prompt-panel.tsx");
+        const configPanel = source("components/canvas/canvas-config-node-panel.tsx");
+        const toolbar = source("components/canvas/canvas-node-toolbar.tsx");
+        const creativeTools = source("lib/canvas/video-creative-tools.ts");
+        const modelSelection = source("lib/model-selection.ts");
+        for (const mode of ["文生视频", "图生视频", "首尾帧", "全能参考", "音频生视频"]) {
+            expect(promptPanel).toContain(`{ label: "${mode}"`);
+            expect(configPanel).toContain(`{ label: "${mode}"`);
+        }
+        for (const duplicate of ["视频续写", "局部修改", "元素替换", "运镜调整", "风格迁移"]) {
+            expect(promptPanel).not.toContain(`{ label: "${duplicate}"`);
+            expect(configPanel).not.toContain(`{ label: "${duplicate}"`);
+        }
+        expect(promptPanel).not.toContain("参考视频模式");
+        expect(promptPanel).not.toContain('{ value: "extend", label: "视频续写" }');
+        expect(toolbar).toContain('label="视频二创"');
+        expect(toolbar).toContain("canvasVideoCreativeToolOptions.map");
+        expect(toolbar).toContain("onReversePrompt(node)");
+        expect(creativeTools).toContain('value: "extend"');
+        expect(creativeTools).toContain('value: "inpaint"');
+        expect(creativeTools).toContain('value: "replace_element"');
+        expect(creativeTools).toContain('label: "视频局部修改"');
+        expect(creativeTools).toContain("input: { imageCount: 1, videoCount: 1, audioCount: 0, characterCount: 0 }");
+        expect(modelSelection).toContain("元素替换至少需要 1 张替换素材图");
+    });
+
     test("keeps image settings controls free of explanatory helper paragraphs", () => {
         expect(source("components/image-settings-panel.tsx")).not.toContain("按实际批次计费");
         expect(source("components/image-settings-panel.tsx")).not.toContain("悠船质量对应");
