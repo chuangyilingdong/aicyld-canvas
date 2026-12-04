@@ -15,7 +15,7 @@ import type { GenerationTask } from "@/services/api/task-center";
 import type { SmartFilmBatch, SmartFilmProductionRun } from "@/services/api/smart-film-batches";
 import { controlSmartFilmProductionRun } from "@/services/api/smart-film-batches";
 
-import { promptAssetDisplayTitle, promptAssetIds, promptWithoutAssetMentions } from "./smart-film-storyboard-prompt";
+import { promptAssetDisplayTitle, promptWithoutAssetMentions, storyboardReferenceAssetIds } from "./smart-film-storyboard-prompt";
 import { autoMentionShotAssetReferences, buildShotAssetReferenceContext, ensureShotAssetMentionPrompt } from "./workflow-shot-references";
 import { ArtifactStatus, currentArtifact, currentRevision, formatDuration } from "./workflow-shared";
 import { storyboardImageTaskState } from "./smart-film-storyboard-status";
@@ -146,7 +146,12 @@ export function SmartFilmStoryboardBoard({ detail, batch, shots, readyCount, bus
                     const deliveryFailed = taskState === "delivery-failed";
                     const deliveryLate = taskState === "sync-delayed";
                     const taskRunning = taskState === "generating" || taskState === "syncing";
-                    const references = promptAssetIds(imagePrompt).flatMap((assetId) => assetById.get(assetId) || []).slice(0, 8);
+                    // 分镜脚本实际绑定的资产才是参考图事实来源。部分历史镜头只把
+                    // @[asset:...] 留在视频提示词里，图片提示词仅保留“图片1=角色”文案；
+                    // 若只读 imagePrompt 会误显示“无参考图”，并漏掉真实绑定的角色/道具。
+                    const references = storyboardReferenceAssetIds(imagePrompt, revision?.videoPrompt)
+                        .flatMap((assetId) => assetById.get(assetId) || [])
+                        .slice(0, 8);
                     const generatePrompt = editingPrompt ? promptDraft : undefined;
                     const generateImage = () => {
                         if (generatePrompt !== undefined) setEditingPromptShotId(undefined);
