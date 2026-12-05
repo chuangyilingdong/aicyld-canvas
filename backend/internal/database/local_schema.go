@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 53
+const CurrentSchemaVersion int64 = 54
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -58,7 +58,7 @@ func LocalModels() []any {
 		&model.Shot{}, &model.ShotRevision{}, &model.ShotArtifact{}, &model.ShotAssetReference{}, &model.ProjectUnitArtifact{},
 		&model.WorkflowTemplateVersion{}, &model.WorkflowInstance{}, &model.WorkflowStepInstance{}, &model.WorkflowStepTask{}, &model.ProductionTaskLink{},
 		&model.CanvasProject{}, &model.CanvasSnapshot{}, &model.CanvasSnapshotResource{}, &model.AgentOpRecord{}, &model.CanvasOnboardingEvent{},
-		&model.AssistantTurn{},
+		&model.AssistantTurn{}, &model.AssistantModelRoute{},
 		&model.AssistantContinuation{},
 		&model.AssistantSkillContext{}, &model.AssistantSkillContextMutation{},
 		&model.CreationConversation{},
@@ -205,6 +205,9 @@ func canonicalLocalMigrations() []localMigration {
 		}},
 		{version: 53, name: "assistant-tool-approvals", apply: func(tx *gorm.DB) error {
 			return tx.AutoMigrate(&model.AssistantToolApproval{})
+		}},
+		{version: 54, name: "assistant-model-routes", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.AssistantModelRoute{})
 		}},
 	}
 }

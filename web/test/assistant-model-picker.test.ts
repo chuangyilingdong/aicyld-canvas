@@ -3,8 +3,9 @@ import { expect, test } from "bun:test";
 import { assistantModelPickerSelection } from "@/lib/assistant-model";
 import { defaultConfig, encodeChannelModel, type AiConfig } from "@/stores/use-config-store";
 
-const textProfile = (model: string) => ({ model, capability: "text" as const, protocol: "chat-completion" as const });
+const textProfile = (model: string, protocol: "chat-completion" | "claude-api" | "responses" = "chat-completion") => ({ model, capability: "text" as const, protocol });
 const deepseek = encodeChannelModel("llm-cn", "deepseek/deepseek-v4.1-flash");
+const gpt = encodeChannelModel("llm-global", "openai/gpt-6.2-sol-saver");
 const runtime = { id: "openai/gpt-6.2-sol-saver", channelId: "llm-global", channelName: "RunningHub LLM · 全球站" };
 const config: AiConfig = {
     ...defaultConfig,
@@ -16,24 +17,38 @@ const config: AiConfig = {
     ],
 };
 
-test("hosted assistant picker shows and locks the runtime model instead of a stale local preference", () => {
+test("hosted assistant picker keeps the user-selected model instead of the runtime default", () => {
     const selection = assistantModelPickerSelection(config, { hosted: true, runtimeModel: runtime });
-    expect(selection.locked).toBe(true);
-    expect(selection.value).toBe(encodeChannelModel("llm-global", "openai/gpt-6.2-sol-saver"));
-    expect(selection.values).toEqual([selection.value!]);
+    expect(selection.locked).toBe(false);
+    expect(selection.value).toBe(deepseek);
+    expect(selection.values).toContain(deepseek);
+    expect(selection.values).toContain(gpt);
 });
 
-test("hosted assistant picker never falls back to a stale local model when runtime status is missing", () => {
+test("hosted assistant picker remains selectable when runtime status is missing", () => {
     const selection = assistantModelPickerSelection(config, { hosted: true, runtimeModel: null });
-    expect(selection.locked).toBe(true);
-    expect(selection.value).toBeUndefined();
-    expect(selection.values).toEqual([]);
+    expect(selection.locked).toBe(false);
+    expect(selection.value).toBe(deepseek);
+    expect(selection.values).toContain(gpt);
 });
 
-test("local assistant picker keeps the user-selectable model list", () => {
+test("hosted gateway only offers openai chat-completion models", () => {
+    const mixed: AiConfig = {
+        ...config,
+        channels: [{
+            id: "mixed", name: "Mixed", baseUrl: "fixture", apiKey: "", apiFormat: "openai",
+            models: ["chat", "claude", "responses"],
+            modelProfiles: [textProfile("chat"), textProfile("claude", "claude-api"), textProfile("responses", "responses")],
+        }],
+    };
+    expect(assistantModelPickerSelection(mixed, { hosted: true }).values).toEqual([encodeChannelModel("mixed", "chat")]);
+    expect(assistantModelPickerSelection(mixed, { hosted: false }).values).toContain(encodeChannelModel("mixed", "claude"));
+});
+
+test("local assistant picker keeps the full user-selectable model list", () => {
     const selection = assistantModelPickerSelection(config, { hosted: false, runtimeModel: runtime });
     expect(selection.locked).toBe(false);
     expect(selection.value).toBe(deepseek);
     expect(selection.values).toContain(deepseek);
-    expect(selection.values).toContain(encodeChannelModel("llm-global", "openai/gpt-6.2-sol-saver"));
+    expect(selection.values).toContain(gpt);
 });

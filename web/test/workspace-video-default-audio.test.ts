@@ -19,7 +19,7 @@ function configWithVideoModels(): AiConfig {
 
 function clearPreferences() {
     useCreationPreferencesStore.setState({ preferences: {} });
-    useWorkspacePreferencesStore.setState({ videoDefaultAudio: "model", revision: 0, loaded: true });
+    useWorkspacePreferencesStore.setState({ videoDefaultAudio: "model", assistantModel: "", revision: 0, loaded: true });
 }
 
 afterEach(clearPreferences);

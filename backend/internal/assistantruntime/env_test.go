@@ -128,3 +128,40 @@ func TestHostEnvBYOKProtocolAliasesAndHeaders(t *testing.T) {
 		t.Fatalf("expected BEEFTV_AGENT_HEADERS to carry normalized header, got %q", got)
 	}
 }
+
+func TestHostEnvRoutesModelsThroughGatewayWithoutUpstreamCredential(t *testing.T) {
+	h := New(Options{
+		DataDir:      t.TempDir(),
+		ModelGateway: true,
+		BackendAddr:  func() string { return "127.0.0.1:8080" },
+		Environ:      func() []string { return nil },
+	})
+	provider := assistant.Provider{
+		ChannelID: "aicyld-runninghub-llm-global",
+		Model:     "openai/gpt-6.2-sol-saver",
+		Protocol:  "chat-completion",
+		BaseURL:   "https://llm.runninghub.ai/v1",
+		APIKey:    "must-not-reach-host",
+	}
+	env := h.buildEnv(provider, childPin{Port: 18099})
+	if got := envValue(env, "BEEFTV_AGENT_BASE_URL"); got != "http://127.0.0.1:8080/api/assistant/model-gateway/v1" {
+		t.Fatalf("gateway base URL = %q", got)
+	}
+	if got := envValue(env, "BEEFTV_AGENT_API"); got != "openai-completions" {
+		t.Fatalf("gateway API = %q", got)
+	}
+	if got := envValue(env, "BEEFTV_AGENT_API_KEY"); got != "aicyld-model-gateway" {
+		t.Fatalf("gateway placeholder key = %q", got)
+	}
+	if got := envValue(env, "BEEFTV_AGENT_MODEL_GATEWAY"); got != "1" {
+		t.Fatalf("gateway flag = %q", got)
+	}
+	if got := envValue(env, "BEEFTV_AGENT_HEADERS"); got != "" {
+		t.Fatalf("gateway must not receive upstream custom headers, got %q", got)
+	}
+	for _, entry := range env {
+		if strings.Contains(entry, "must-not-reach-host") {
+			t.Fatal("upstream API key leaked into Agent Host environment")
+		}
+	}
+}

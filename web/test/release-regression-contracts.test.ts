@@ -460,7 +460,38 @@ describe("release regression source contracts", () => {
         expect(media).toContain("ConsumeApprovedToolApprovalForCallInTx");
         expect(media).toContain("single-call approval is itself the paid authorization");
         expect(schema).toContain('name: "assistant-tool-approvals"');
-        expect(schema).toContain("CurrentSchemaVersion int64 = 53");
+        expect(schema).toContain("CurrentSchemaVersion int64 = 54");
+    });
+
+    test("keeps hosted assistant model selection user-scoped, pinned per turn, and routed through the Go gateway", () => {
+        const preferencesStore = source("stores/use-workspace-preferences-store.ts");
+        const configRepository = source("services/model-config-repository.ts");
+        const picker = source("pages/canvas/canvas-assistant-model-picker.tsx");
+        const pickerContract = source("lib/assistant-model.ts");
+        const gateway = rootSource("backend/internal/handler/assistant_model_gateway.go");
+        const proxy = rootSource("backend/internal/handler/agent_proxy.go");
+        const schema = rootSource("backend/internal/database/local_schema.go");
+        const runtimeEnv = rootSource("backend/internal/assistantruntime/env.go");
+        const hostProxy = rootSource("agent-host/model-fetch-proxy.mjs");
+        expect(preferencesStore).toContain("updateAssistantModel");
+        expect(preferencesStore).toContain("withoutModelConfigAutosave");
+        expect(configRepository).toContain("export function withoutModelConfigAutosave");
+        expect(configRepository).toContain("hostedAssistantModelBaseline");
+        expect(configRepository).toContain("configForModelConfigWrite");
+        expect(picker).toContain("updateAssistantModel(value)");
+        expect(picker).toContain("下一回合生效");
+        expect(pickerContract).toContain("locked: false");
+        expect(pickerContract).toContain("HOSTED_ASSISTANT_MODEL_PROTOCOLS");
+        expect(gateway).toContain('r.POST("/assistant/model-gateway/*path"');
+        expect(gateway).toContain("payload[\"model\"] = modelJSON");
+        expect(gateway).toContain("assistant_session_mismatch");
+        expect(proxy).toContain("resolveAssistantModelRoute");
+        expect(proxy).toContain("modelRoutes.Ensure");
+        expect(schema).toContain('name: "assistant-model-routes"');
+        expect(runtimeEnv).toContain("BEEFTV_AGENT_MODEL_GATEWAY");
+        expect(runtimeEnv).toContain("aicyld-model-gateway");
+        expect(hostProxy).toContain("X-Beeftv-Agent-Token");
+        expect(hostProxy).toContain("X-Beeftv-Agent-Session");
     });
 
     test("keeps active summaries and the workspace capsule wired to in-place approvals", () => {

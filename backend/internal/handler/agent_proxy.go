@@ -19,11 +19,13 @@ import (
 
 	"infinite-canvas/backend/internal/agentops"
 	"infinite-canvas/backend/internal/app"
+	"infinite-canvas/backend/internal/assistantrouting"
 	"infinite-canvas/backend/internal/assistantruntime"
 	"infinite-canvas/backend/internal/assistantturns"
 	"infinite-canvas/backend/internal/operations"
 	"infinite-canvas/backend/internal/skills"
 	httptransport "infinite-canvas/backend/internal/transport/http"
+	"infinite-canvas/backend/internal/workspacesettings"
 )
 
 // agentProxyMaxBody 限制转发体积；解析失败或超限都按真实失败返回。
@@ -98,8 +100,11 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 		return true
 	}
 
-	// 助手行为设置改变脚本确认方式，写入必须与助手入口共用同一套身份与只读校验。
-	RegisterAssistantSettingsRoutes(r, svc, guard)
+	// 设置与模型网关共享同一份存储实例，避免并发写入时各自缓存 revision。
+	workspacePreferences := workspacesettings.NewStore(svc.DataDir())
+	modelRoutes := assistantrouting.NewStore(svc.Database())
+	RegisterAssistantSettingsRoutes(r, svc, workspacePreferences, guard)
+	RegisterAssistantModelGatewayRoutes(r, svc, workspacePreferences, modelRoutes)
 
 	// hostOpsURL 用请求自身的 Host 推导操作层基址：桌面形态监听随机端口，猜端口会指向别处。
 	hostOpsURL := func(c *gin.Context) string { return "http://" + c.Request.Host + "/api" }
@@ -640,8 +645,26 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 		input := assistantTurnInput(payload.SelectedNodeIDs, references)
 		input.PermissionMode = assistantturns.Mode(payload.PermissionMode)
 		input.SkillPins = pins
+		userID := c.GetString("agentUserId")
+		var pinnedModel *assistantrouting.Route
+		if !svc.IsLocalMode() {
+			route, modelErr := resolveAssistantModelRoute(svc, workspacePreferences, userID)
+			if modelErr != nil {
+				c.Header("X-Beeftv-Turn-Admission", "rejected")
+				status := http.StatusBadRequest
+				var gatewayErr *assistantModelGatewayError
+				if errors.As(modelErr, &gatewayErr) && gatewayErr.Status > 0 {
+					status = gatewayErr.Status
+				}
+				fail(c, status, app.BadAuthRequest(modelErr.Error()))
+				return
+			}
+			route.UserID = userID
+			route.TurnID = turnID
+			pinnedModel = &route
+		}
 		c.Header("X-Beeftv-Turn-Admission", "unknown")
-		revisionBefore, snapshotErr := svc.BeginAssistantTurn(c.GetString("agentUserId"), payload.CanvasID, turnID, input)
+		revisionBefore, snapshotErr := svc.BeginAssistantTurn(userID, payload.CanvasID, turnID, input)
 		if snapshotErr != nil {
 			// No request has reached the host, even if saving the turn snapshot
 			// failed ambiguously. There can be no model or operation to recover.
@@ -650,6 +673,13 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 			return
 		}
 		c.Header("X-Beeftv-Turn-Admission", "admitted")
+		if pinnedModel != nil {
+			if _, routeErr := modelRoutes.Ensure(*pinnedModel); routeErr != nil {
+				settleAssistantTurn(turnID, svc)
+				failService(c, app.BadAuthRequest("无法固定本轮助手模型，请重试"))
+				return
+			}
+		}
 		// 回合状态由自己的回执结算，和浏览器流是两件事：无论下面走哪条返回路径
 		// （宿主不可达、宿主拒绝、浏览器中途断开、正常结束），都已经落地的操作都要可追溯。
 		settle := false

@@ -58,6 +58,7 @@ if (!LISTEN_FD && !PORT_RAW && !LISTEN_PIPE) {
 const PORT = Number(PORT_RAW || 0);
 const MODEL_ID = (process.env.BEEFTV_AGENT_MODEL || '').trim();
 const MODEL_API = (process.env.BEEFTV_AGENT_API || 'openai-completions').trim();
+const MODEL_GATEWAY = process.env.BEEFTV_AGENT_MODEL_GATEWAY === '1';
 const { baseUrl: BASE_URL, isRaw: IS_RAW_BASE_URL } = parseHostBaseUrlEnv(process.env.BEEFTV_AGENT_BASE_URL || '');
 const API_KEY = process.env.BEEFTV_AGENT_API_KEY || '';
 const CUSTOM_HEADERS = parseHostHeadersEnv(process.env.BEEFTV_AGENT_HEADERS || '');
@@ -130,6 +131,8 @@ const modelFetchProxy = createModelFetchProxy({
   lifetimeBudget,
   dispatchDiagnostics,
   getOps: () => ops,
+  gatewayMode: MODEL_GATEWAY,
+  gatewayToken: HOST_TOKEN,
 });
 const { outbound, getDispatched } = modelFetchProxy;
 

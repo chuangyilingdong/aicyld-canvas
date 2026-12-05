@@ -24,6 +24,7 @@ type Options struct {
 	OwnerToken      func() string
 	Environ         func() []string
 	BackendAddr     func() string
+	ModelGateway    bool
 	Executable      func() (string, error)
 	GOOS            string
 	ReadyTimeout    time.Duration

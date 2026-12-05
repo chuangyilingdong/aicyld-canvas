@@ -21,8 +21,10 @@ type assistantSettingsService interface {
 // RegisterAssistantSettingsRoutes exposes assistant behavior preferences and
 // per-user workspace preferences. Writes change assistant or creation behavior,
 // so both use the /assistant route identity and read-only client guard.
-func RegisterAssistantSettingsRoutes(r gin.IRouter, svc assistantSettingsService, guard func(*gin.Context, bool) bool) {
-	workspacePreferences := workspacesettings.NewStore(svc.DataDir())
+func RegisterAssistantSettingsRoutes(r gin.IRouter, svc assistantSettingsService, workspacePreferences *workspacesettings.Store, guard func(*gin.Context, bool) bool) {
+	if workspacePreferences == nil {
+		workspacePreferences = workspacesettings.NewStore(svc.DataDir())
+	}
 
 	r.GET("/assistant/settings", func(c *gin.Context) {
 		if !guard(c, false) {
@@ -69,8 +71,8 @@ func RegisterAssistantSettingsRoutes(r gin.IRouter, svc assistantSettingsService
 		var req workspacesettings.Patch
 		decoder := jsonDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil || req.VideoDefaultAudio == nil {
-			fail(c, http.StatusBadRequest, kernel.BadAuthRequest("请填写有效的视频默认声音设置"))
+		if err := decoder.Decode(&req); err != nil || (req.VideoDefaultAudio == nil && req.AssistantModel == nil) {
+			fail(c, http.StatusBadRequest, kernel.BadAuthRequest("请填写有效的工作区偏好设置"))
 			return
 		}
 		userID := strings.TrimSpace(c.GetString("agentUserId"))

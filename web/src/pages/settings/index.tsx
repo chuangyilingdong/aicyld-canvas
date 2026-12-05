@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { ChannelSettingsPane, channelValidationError, focusInvalidChannelField, isChannelReady } from "./channel-settings-pane";
-import { ModelDefaultGrid } from "./model-default-grid";
+import { ModelDefaultGrid, type DefaultModelKey } from "./model-default-grid";
 import DiagnosticsPanel from "./diagnostics-panel";
 import { StorageSettingsPane } from "./storage-settings-pane";
 import { AssistantSettingsPane } from "./assistant-settings-pane";
@@ -14,7 +14,8 @@ import { ReferenceStoragePane } from "./reference-storage-pane";
 import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import { getDesktopAppBinding } from "@/services/desktop-runtime";
 import { PageHeader } from "@/components/layout/workspace-page";
-import { canOpenLocalStorageSettings } from "@/services/workspace-mode";
+import { canOpenLocalStorageSettings, workspaceCapabilities } from "@/services/workspace-mode";
+import { useWorkspacePreferencesStore } from "@/stores/use-workspace-preferences-store";
 
 type ConfigSectionKey = "channels" | "models" | "assistant" | "prompts" | "storage" | "diagnostics";
 
@@ -37,6 +38,16 @@ export default function SettingsPage() {
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const shouldPromptContinue = searchParams.get("continue") === "1";
     const userChannels = config.channels.filter((channel) => channel.scope !== "system");
+    const changeDefaultModel = (key: DefaultModelKey, model: string) => {
+        if (key !== "assistantModel" || workspaceCapabilities().local) {
+            updateConfig(key, model);
+            return;
+        }
+        void useWorkspacePreferencesStore.getState().updateAssistantModel(model).then((saved) => {
+            if (saved) message.success("助手模型已保存，下一回合生效");
+            else message.error("助手模型保存失败，请重试");
+        });
+    };
     useLayoutEffect(() => {
         document.body.classList.add("app-user-overlays");
         return () => document.body.classList.remove("app-user-overlays");
@@ -80,7 +91,7 @@ export default function SettingsPage() {
                             <h2>默认模型</h2>
                         </div>
                     </div>
-                    <ModelDefaultGrid config={effectiveConfig} onChange={(key, model) => updateConfig(key, model)} />
+                    <ModelDefaultGrid config={effectiveConfig} onChange={changeDefaultModel} />
                 </div>
             </SettingsPane>
         ),
@@ -114,7 +125,7 @@ export default function SettingsPage() {
                     </div>
                 </div>
                 <div className="settings-section">
-                            <ModelDefaultGrid config={effectiveConfig} onChange={(key, model) => updateConfig(key, model)} onOpenChannels={customChannelsEnabled ? () => selectSection("channels") : undefined} />
+                            <ModelDefaultGrid config={effectiveConfig} onChange={changeDefaultModel} onOpenChannels={customChannelsEnabled ? () => selectSection("channels") : undefined} />
                 </div>
             </SettingsPane>
         ),

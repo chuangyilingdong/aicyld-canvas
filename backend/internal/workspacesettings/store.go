@@ -19,11 +19,13 @@ const preferencesFileName = "workspace-preferences.json"
 // owner so hosted accounts cannot leak UI preferences into each other.
 type Preferences struct {
 	VideoDefaultAudio string `json:"videoDefaultAudio"`
+	AssistantModel    string `json:"assistantModel"`
 }
 
 // Patch is a partial update; nil fields remain unchanged.
 type Patch struct {
 	VideoDefaultAudio *string `json:"videoDefaultAudio,omitempty"`
+	AssistantModel    *string `json:"assistantModel,omitempty"`
 }
 
 type storedEnvelope struct {
@@ -48,13 +50,32 @@ func DefaultPreferences() Preferences {
 	return Preferences{VideoDefaultAudio: "model"}
 }
 
+func normalizeAssistantModel(value string) string {
+	return strings.TrimSpace(value)
+}
+
 func normalizePreferences(in Preferences) Preferences {
 	out := DefaultPreferences()
 	switch strings.ToLower(strings.TrimSpace(in.VideoDefaultAudio)) {
 	case "model", "on", "off":
 		out.VideoDefaultAudio = strings.ToLower(strings.TrimSpace(in.VideoDefaultAudio))
 	}
+	out.AssistantModel = normalizeAssistantModel(in.AssistantModel)
 	return out
+}
+
+func validAssistantModel(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 256 || strings.ContainsAny(value, "\r\n\x00") {
+		return false
+	}
+	if strings.Contains(value, "::") {
+		channelID, modelID, _ := strings.Cut(value, "::")
+		return strings.TrimSpace(channelID) != "" && strings.TrimSpace(modelID) != ""
+	}
+	return true
 }
 
 func applyPatch(current Preferences, patch Patch) (Preferences, error) {
@@ -65,6 +86,13 @@ func applyPatch(current Preferences, patch Patch) (Preferences, error) {
 			return current, validationErr("视频默认声音只支持 model（跟随模型）、on（始终开启）或 off（始终关闭）")
 		}
 		next.VideoDefaultAudio = value
+	}
+	if patch.AssistantModel != nil {
+		value := normalizeAssistantModel(*patch.AssistantModel)
+		if !validAssistantModel(value) {
+			return current, validationErr("助手模型格式无效")
+		}
+		next.AssistantModel = value
 	}
 	return next, nil
 }

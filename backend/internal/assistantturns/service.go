@@ -185,6 +185,31 @@ func (s *Service) Begin(userID, canvasID, turnID string, input Input) (int64, er
 
 // OwnerForHost 按 turnId 解析回合归属工作区。内置助手宿主没有主站会话，
 // 用户身份只能来自后端登记且仍处于进行中的回合记录。
+// SessionForHost resolves the immutable durable session bound to an open turn.
+// The model gateway uses it to reject a host request that mixes one turn with
+// another conversation or another user's session.
+func (s *Service) SessionForHost(userID, turnID string) (string, bool, error) {
+	if strings.TrimSpace(userID) == "" || NormalizeTurnID(turnID) == "" {
+		return "", false, nil
+	}
+	rec, err := s.load(nil, turnID)
+	if err != nil {
+		if isMissing(err) {
+			return "", false, nil
+		}
+		var turnErr *Error
+		if errors.As(err, &turnErr) && turnErr.Reason == ReasonNotFound {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if rec.UserID != userID || rec.Undone || rec.effectiveState() != StateOpen {
+		return "", false, nil
+	}
+	sessionID := strings.TrimSpace(rec.DurableSessionID)
+	return sessionID, sessionID != "", nil
+}
+
 func (s *Service) OwnerForHost(turnID string) (string, bool, error) {
 	rec, err := s.load(nil, turnID)
 	if err != nil {

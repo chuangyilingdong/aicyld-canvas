@@ -43,6 +43,22 @@ func TestAssistantWorkspaceVideoDefaultAudioRoundTrip(t *testing.T) {
 		t.Fatalf("expected persisted off, got %q", value)
 	}
 
+	assistantUpdate := env.call(t, http.MethodPatch, "/assistant/workspace-preferences", `{"assistantModel":"aicyld-test::deepseek-v4.1-flash"}`)
+	if assistantUpdate.Code != http.StatusOK {
+		t.Fatalf("PATCH assistant model returned %d: %s", assistantUpdate.Code, assistantUpdate.Body.String())
+	}
+	var assistantEnvelope struct {
+		Code int `json:"code"`
+		Data struct {
+			Preferences struct {
+				AssistantModel string `json:"assistantModel"`
+			} `json:"preferences"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(assistantUpdate.Body.Bytes(), &assistantEnvelope); err != nil || assistantEnvelope.Data.Preferences.AssistantModel != "aicyld-test::deepseek-v4.1-flash" {
+		t.Fatalf("assistant model did not round-trip: %s err=%v", assistantUpdate.Body.String(), err)
+	}
+
 	invalid := env.call(t, http.MethodPatch, "/assistant/workspace-preferences", `{"videoDefaultAudio":"always"}`)
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatalf("expected invalid enum rejection, got %d: %s", invalid.Code, invalid.Body.String())
@@ -50,6 +66,10 @@ func TestAssistantWorkspaceVideoDefaultAudioRoundTrip(t *testing.T) {
 	unknown := env.call(t, http.MethodPatch, "/assistant/workspace-preferences", `{"unexpected":true}`)
 	if unknown.Code != http.StatusBadRequest {
 		t.Fatalf("expected unknown field rejection, got %d: %s", unknown.Code, unknown.Body.String())
+	}
+	invalidModel := env.call(t, http.MethodPatch, "/assistant/workspace-preferences", `{"assistantModel":"channel::"}`)
+	if invalidModel.Code != http.StatusBadRequest {
+		t.Fatalf("expected invalid assistant model rejection, got %d: %s", invalidModel.Code, invalidModel.Body.String())
 	}
 }
 

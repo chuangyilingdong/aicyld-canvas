@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { assistantModelOptions, normalizeAssistantModel, resolveAssistantModel } from "@/lib/assistant-model";
 import { agentClientLastUsedLabel, agentClientModeLabel, agentClientModeSummary, agentClientSetupBlock } from "@/pages/agents/agent-client-presentation";
 import { createAgentClient, listAgentClients, revokeAgentClient } from "@/services/api/agent-clients";
+import { normalizeAssistantModelPreference } from "@/services/api/workspace-preferences";
 import { ApiError, apiClient } from "@/services/api/request";
 import { createModelChannel, defaultConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 
@@ -186,5 +187,14 @@ describe("助手模型的保存值", () => {
 
     test("默认配置带上助手模型字段，默认为空", () => {
         expect(defaultConfig.assistantModel).toBe("");
+    });
+});
+
+describe("workspace assistant model preference", () => {
+    test("keeps a valid channel::model value and rejects malformed control data", () => {
+        expect(normalizeAssistantModelPreference(" llm::deepseek-v4.1-flash ")).toBe("llm::deepseek-v4.1-flash");
+        expect(normalizeAssistantModelPreference("llm::")).toBe("");
+        expect(normalizeAssistantModelPreference("llm::model\nnext")).toBe("");
+        expect(normalizeAssistantModelPreference("x".repeat(257))).toBe("");
     });
 });

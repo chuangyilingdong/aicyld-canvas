@@ -19,6 +19,8 @@ export function createModelFetchProxy({
   lifetimeBudget,
   dispatchDiagnostics,
   getOps,
+  gatewayMode = false,
+  gatewayToken = '',
   baseFetch = globalThis.fetch,
 }) {
   const outbound = [];
@@ -110,13 +112,24 @@ export function createModelFetchProxy({
       outbound.push(entry);
       if (outbound.length > 200) outbound.shift();
       dispatchDiagnostics.record(entry);
-      if (Array.isArray(customHeaders) && customHeaders.length > 0) {
+      const needsHeaderMerge = gatewayMode || (Array.isArray(customHeaders) && customHeaders.length > 0);
+      if (needsHeaderMerge) {
         const merged = new Headers(typeof input !== 'string' ? input.headers : undefined);
         if (options.headers) {
           new Headers(options.headers).forEach((value, key) => merged.set(key, value));
         }
-        for (const [name, value] of customHeaders) {
-          merged.set(name, value);
+        if (Array.isArray(customHeaders)) {
+          for (const [name, value] of customHeaders) {
+            merged.set(name, value);
+          }
+        }
+        if (gatewayMode) {
+          if (!gatewayToken) throw new Error('model_gateway_token_missing');
+          if (!budget?.turnId || !budget?.sessionId) throw new Error('model_gateway_turn_identity_missing');
+          merged.set('X-Beeftv-Agent-Token', gatewayToken);
+          merged.set('X-Beeftv-Agent-Turn', budget.turnId);
+          merged.set('X-Beeftv-Agent-Session', budget.sessionId);
+          if (budget.canvasId) merged.set('X-Beeftv-Agent-Canvas', budget.canvasId);
         }
         options = { ...options, headers: merged };
       }

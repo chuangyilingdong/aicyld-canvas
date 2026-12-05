@@ -164,6 +164,25 @@ func (s *Service) ResolveAssistantProvider() (AssistantProvider, error) {
 	return modelcatalog.ResolveAssistantProvider(snapshot, s.assistantManagedCredentialLookup())
 }
 
+// ResolveAssistantProviderForModel resolves an explicit user selection through
+// the same server-side catalog and credential path as the default assistant
+// provider. The model gateway never accepts a client-supplied base URL or key.
+func (s *Service) ResolveAssistantProviderForModel(modelKey string) (AssistantProvider, error) {
+	modelKey = strings.TrimSpace(modelKey)
+	if modelKey == "" {
+		return s.ResolveAssistantProvider()
+	}
+	snapshot, err := s.assistantConfig()
+	if err != nil {
+		return AssistantProvider{}, err
+	}
+	provider, reason := s.resolveAssistantChannelModel(snapshot, modelKey)
+	if reason != "" {
+		return AssistantProvider{}, assistantUnavailable(reason, assistantReasonMessage(reason))
+	}
+	return provider, nil
+}
+
 func (s *Service) assistantManagedCredentialLookup() modelcatalog.ManagedCredentialLookup {
 	return func(channelID, credentialRef, baseURL string) (string, string, bool) {
 		if !(beefapi.IsManagedChannel(channelID, credentialRef, baseURL) || channelID == beefapi.ChannelID) {
