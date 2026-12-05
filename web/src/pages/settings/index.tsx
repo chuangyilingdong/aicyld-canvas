@@ -11,14 +11,15 @@ import DiagnosticsPanel from "./diagnostics-panel";
 import { StorageSettingsPane } from "./storage-settings-pane";
 import { AssistantSettingsPane } from "./assistant-settings-pane";
 import { ReferenceStoragePane } from "./reference-storage-pane";
+import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import { getDesktopAppBinding } from "@/services/desktop-runtime";
 import { PageHeader } from "@/components/layout/workspace-page";
 import { canOpenLocalStorageSettings } from "@/services/workspace-mode";
 
-type ConfigSectionKey = "channels" | "models" | "assistant" | "storage" | "diagnostics";
+type ConfigSectionKey = "channels" | "models" | "assistant" | "prompts" | "storage" | "diagnostics";
 
 export function isConfigSection(value: string | null): value is ConfigSectionKey {
-    return value === "channels" || value === "assistant" || value === "storage" || value === "diagnostics";
+    return value === "channels" || value === "assistant" || value === "prompts" || value === "storage" || value === "diagnostics";
 }
 
 export default function SettingsPage() {
@@ -87,6 +88,12 @@ export default function SettingsPage() {
             <SettingsPane>
                 <PageHeader title="助手设置" />
                 <AssistantSettingsPane />
+            </SettingsPane>
+        ),
+        prompts: (
+            <SettingsPane>
+                <PageHeader title="提示词偏好" />
+                <PromptPreferencesPane />
             </SettingsPane>
         ),
         storage: (

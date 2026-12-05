@@ -3,6 +3,7 @@ import type { CanvasGenerationMode } from "@/types/canvas";
 import { normalizeImageValue } from "@/lib/model-capabilities";
 import { mergedImageCapabilityConfig } from "@/lib/model-selection";
 import { getGenerationCount } from "@/lib/canvas/canvas-project-generation";
+import { normalizeVideoGenerationCount } from "@/lib/video-generation-options";
 
 export type GenerationQuotePlan = {
     quoteConfig: AiConfig;
@@ -15,6 +16,10 @@ export type GenerationQuotePlan = {
  * must not round a combined batch as a single request.
  */
 export function buildGenerationQuotePlan(mode: CanvasGenerationMode, config: AiConfig): GenerationQuotePlan {
+    if (mode === "video") {
+        const taskCount = normalizeVideoGenerationCount(config.count);
+        return { quoteConfig: { ...config, count: "1" }, taskCount };
+    }
     if (mode !== "image") return { quoteConfig: config, taskCount: 1 };
     const profile = mergedImageCapabilityConfig(config, config.model || config.imageModel);
     const nativeOutputCount = profile.fixedOutputs || 0;

@@ -1,6 +1,7 @@
 import { buildLibTVVideoPreviewUrl } from "@/lib/canvas/libtv-import";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { parseVideoBoolean } from "@/lib/video-generation-options";
+import { ownedResourceStorageKey } from "@/services/api/resources";
 import { isSilentDirectorClayVideo } from "@/lib/canvas/director/director-clay-output";
 
 export function inferVideoHasAudio(metadata: CanvasNodeData["metadata"]): boolean | undefined {
@@ -24,6 +25,15 @@ export function canvasNodeVideoPreviewUrl(node: CanvasNodeData) {
     return ownedResourceVideoPosterUrl(node.metadata?.storageKey, content) || buildLibTVVideoPreviewUrl(content);
 }
 
+export function canvasNodeVideoPreviewStorageKey(node: CanvasNodeData) {
+    if (node.type !== CanvasNodeType.Video) return "";
+    const content = node.metadata?.content || "";
+    const generatedPreview = node.metadata?.videoPreview?.content || "";
+    if (generatedPreview && generatedPreview !== content) {
+        return ownedResourceStorageKey(node.metadata?.videoPreview?.storageKey, generatedPreview);
+    }
+    return ownedResourceStorageKey(undefined, canvasNodeVideoPreviewUrl(node));
+}
 export function canvasVideoAssetPreviewUrl(videoUrl: string, coverUrl?: string) {
     const explicitCover = coverUrl?.trim() || "";
     if (explicitCover && explicitCover !== videoUrl) return explicitCover;

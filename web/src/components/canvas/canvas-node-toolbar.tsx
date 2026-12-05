@@ -52,6 +52,9 @@ type CanvasNodeToolbarProps = {
     onExtractAudioFromVideo: (node: CanvasNodeData) => void;
     onTrimVideoSegments: (node: CanvasNodeData) => void;
     onSubtitleErase: (node: CanvasNodeData) => void;
+    onStemSeparation?: (node: CanvasNodeData) => void;
+    onVideoDubbing?: (node: CanvasNodeData) => void;
+    onVideoTranslation?: (node: CanvasNodeData) => void;
     onSubtitles: (node: CanvasNodeData) => void;
     onTimeline: (node: CanvasNodeData) => void;
     extractingVideoFrames: boolean;
@@ -98,6 +101,9 @@ export function CanvasNodeToolbar({
     onExtractAudioFromVideo,
     onTrimVideoSegments,
     onSubtitleErase,
+    onStemSeparation,
+    onVideoDubbing,
+    onVideoTranslation,
     onSubtitles,
     onTimeline,
     extractingVideoFrames,
@@ -270,6 +276,9 @@ export function CanvasNodeToolbar({
         onNodeTrimVideoSegments: onTrimVideoSegments,
         onNodeCropVideo: onCrop,
         onNodeSubtitleErase: onSubtitleErase,
+        onNodeStemSeparation: onStemSeparation ?? (() => {}),
+        onNodeVideoDubbing: onVideoDubbing ?? (() => {}),
+        onNodeVideoTranslation: onVideoTranslation ?? (() => {}),
         onNodeReversePrompt: onReversePrompt,
         onNodeToggleFreeResize: onToggleFreeResize,
         onNodeSubtitles: onSubtitles,
@@ -687,4 +696,3 @@ function NodeDockMenuButton({
         </Dropdown>
     );
 }
-

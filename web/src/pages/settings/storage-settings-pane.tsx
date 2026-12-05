@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { App, Button, Input, Switch } from "antd";
-import { FolderOpen } from "lucide-react";
+import { App, Button, Input, Select, Switch } from "antd";
+import { FolderOpen, Volume2 } from "lucide-react";
 import { getDesktopAppBinding, type DesktopStorageUsage } from "@/services/desktop-runtime";
 import {
     DEFAULT_CANVAS_DOCUMENT_LIMIT_MB,
@@ -15,6 +15,11 @@ import { useUserStore } from "@/stores/use-user-store";
 import { startOperation } from "@/stores/use-operation-progress";
 import { createTransferSampler } from "@/lib/operation-progress";
 import {
+    getTaskCompletionSoundPreset,
+    normalizeTaskCompletionSoundPreset,
+    setTaskCompletionSoundPreset,
+    TASK_COMPLETION_SOUND_PRESETS,
+    type TaskCompletionSoundPreset,
     getTaskCompletionSoundEnabled,
     onTaskCompletionSoundChange,
     playTaskCompletionChime,
@@ -38,8 +43,12 @@ export function StorageSettingsPane() {
     const [savingCanvasLimit, setSavingCanvasLimit] = useState(false);
     const [canvasLimitError, setCanvasLimitError] = useState("");
     const [taskCompletionSoundEnabled, setTaskCompletionSoundEnabledState] = useState<boolean>(() => getTaskCompletionSoundEnabled());
+    const [taskCompletionSoundPreset, setTaskCompletionSoundPresetState] = useState<TaskCompletionSoundPreset>(() => normalizeTaskCompletionSoundPreset(getTaskCompletionSoundPreset()));
     const [errorSummary, ...errorDetails] = error.split("\n\n");
-    useEffect(() => onTaskCompletionSoundChange(() => setTaskCompletionSoundEnabledState(getTaskCompletionSoundEnabled())), []);
+    useEffect(() => onTaskCompletionSoundChange(() => {
+        setTaskCompletionSoundEnabledState(getTaskCompletionSoundEnabled());
+        setTaskCompletionSoundPresetState(normalizeTaskCompletionSoundPreset(getTaskCompletionSoundPreset()));
+    }), []);
     useEffect(() => {
         let active = true;
         void getCanvasDocumentLimitMB().then((limitMB) => {
@@ -213,16 +222,40 @@ export function StorageSettingsPane() {
                         <div className="text-sm font-medium">任务完成提示音</div>
                         <p className="text-sm leading-6 text-foreground/60">画布或创作任务生成完成后播放轻柔提示音，多任务同时完成时自动合并提醒</p>
                     </div>
-                    <Switch
-                        checked={taskCompletionSoundEnabled}
-                        aria-label="任务完成提示音"
-                        onChange={(checked) => {
-                            setTaskCompletionSoundEnabled(checked);
-                            setTaskCompletionSoundEnabledState(checked);
-                            if (checked) playTaskCompletionChime({ force: true });
-                            message.success(checked ? "已开启任务完成提示音" : "已关闭任务完成提示音");
-                        }}
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Select
+                            className="min-w-32"
+                            aria-label="提示音样式"
+                            value={taskCompletionSoundPreset}
+                            options={TASK_COMPLETION_SOUND_PRESETS.map((item) => ({
+                                value: item.value,
+                                label: item.label,
+                            }))}
+                            onChange={(value) => {
+                                const next = normalizeTaskCompletionSoundPreset(value);
+                                setTaskCompletionSoundPresetState(next);
+                                setTaskCompletionSoundPreset(next);
+                                playTaskCompletionChime({ force: true, preset: next });
+                            }}
+                        />
+                        <Button
+                            aria-label="试听提示音"
+                            icon={<Volume2 size={14} strokeWidth={1.8} aria-hidden="true" />}
+                            onClick={() => playTaskCompletionChime({ force: true, preset: taskCompletionSoundPreset })}
+                        >
+                            试听
+                        </Button>
+                        <Switch
+                            checked={taskCompletionSoundEnabled}
+                            aria-label="任务完成提示音"
+                            onChange={(checked) => {
+                                setTaskCompletionSoundEnabled(checked);
+                                setTaskCompletionSoundEnabledState(checked);
+                                if (checked) playTaskCompletionChime({ force: true, preset: taskCompletionSoundPreset });
+                                message.success(checked ? "已开启任务完成提示音" : "已关闭任务完成提示音");
+                            }}
+                        />
+                    </div>
                 </div>
             </section>
             {hasNativeStorage ? (

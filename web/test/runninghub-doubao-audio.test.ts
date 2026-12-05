@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { audioGeneratedNodeTitle, audioSpeechKind, audioSpeechProfile, doubaoAudioDurationOptions, doubaoAudioModelHint, doubaoAudioOutputNodeTitle, doubaoAudioTrackLabel, isDoubaoAudioGeneration, normalizeAudioDurationValue } from "@/lib/audio-generation";
+import { allowedFormatsFromCapability, findDeclaredMediaTool } from "@/lib/seed-audio-tools";
+import { resolveToolbarTools } from "@/lib/canvas/tool-registry";
 import { canvasConnectionError } from "@/lib/canvas/canvas-connection-policy";
 import { modelCapabilityConfigFor, videoPromptRequired } from "@/lib/model-capabilities";
 import { runningHubDoubaoProviderOptions } from "@/lib/runninghub-doubao-audio";
@@ -75,6 +77,57 @@ test("Doubao dubbing sends target language through the RunningHub video provider
     expect(promptRequired).toBe(false);
 });
 
+test("RunningHub capability config exposes the BeefTV media tools", () => {
+    const makeProfile = (model: string, capability: "audio" | "video", providerModelKey: string) => ({
+        model,
+        capability,
+        protocol: capability === "audio" ? "runninghub-standard-audio" as const : "runninghub-standard-video" as const,
+        providerModelKey,
+        capabilityConfig: capability === "audio"
+            ? { version: 1, audio: { promptRequired: true, references: { promptMaxChars: 5000, minImages: 0, maxImages: 0, maxImageBytes: 0, minVideos: model.includes("voice-over") ? 1 : 0, maxVideos: model.includes("voice-over") ? 1 : 0, maxVideoBytes: 209715200, minVideoDurationSeconds: 0, maxVideoDurationSeconds: 360, maxVideoTotalDurationSeconds: 360, minAudios: 1, maxAudios: 1, maxAudioBytes: 94371840, minAudioDurationSeconds: 2, maxAudioDurationSeconds: 360, maxAudioTotalDurationSeconds: 360 } } }
+            : { version: 1, video: { references: { promptMaxChars: 0, minImages: 0, maxImages: 0, maxImageBytes: 0, maxVideos: 1, maxVideoBytes: 209715200, minVideoDurationSeconds: 4, maxVideoDurationSeconds: 360, maxVideoTotalDurationSeconds: 360, minAudios: 0, maxAudios: 0, maxAudioBytes: 0, minAudioDurationSeconds: 0, maxAudioDurationSeconds: 0, maxAudioTotalDurationSeconds: 0 }, durationSupported: false, ratios: [], defaultRatio: "", resolutions: [], defaultResolution: "", generateAudio: { supported: false, default: false }, watermark: { supported: false, default: false }, operations: ["reference_to_video"], defaultOperation: "reference_to_video", optionalPromptOperations: ["reference_to_video"] } },
+    });
+    const profiles = [
+        makeProfile("rh-doubao-seed-audio-1.5-separation", "audio", "bytedance/doubao-seed-audio-1.5/audio-separation"),
+        makeProfile("rh-doubao-seed-audio-1.5-voice-over", "audio", "bytedance/doubao-seed-audio-1.5/video-voice-over"),
+        makeProfile("rh-doubao-seed-audio-1.5-dubbing", "video", "bytedance/doubao-seed-audio-1.5/video-dubbing"),
+    ];
+    const mediaConfig: AiConfig = { ...defaultConfig, channels: [{ id: "rh", name: "RunningHub", baseUrl: "fixture", apiKey: "", apiFormat: "openai", models: profiles.map((item) => item.model), modelProfiles: profiles }] };
+    expect(findDeclaredMediaTool(mediaConfig, "audio", "stem_separation")?.modelId).toBe("rh-doubao-seed-audio-1.5-separation");
+    expect(findDeclaredMediaTool(mediaConfig, "audio", "video_dubbing")?.modelId).toBe("rh-doubao-seed-audio-1.5-voice-over");
+    const separation = findDeclaredMediaTool(mediaConfig, "audio", "stem_separation")!.capability;
+    expect(separation.maxOutputs).toBe(6);
+    expect(allowedFormatsFromCapability(separation).map((item) => item.value)).toEqual(["wav", "mp3"]);
+});
+test("audio and video toolbars expose the BeefTV media tool entries", () => {
+    const makeCtx = (node: CanvasNodeData, handlers: Record<string, unknown> = {}) => ({
+        selectedCount: 1,
+        selectedNodeTypes: new Set([node.type]),
+        selectedVideoCount: node.type === CanvasNodeType.Video ? 1 : 0,
+        canvasTool: "move" as const,
+        workspaceMode: "professional" as const,
+        isProjectLinked: false,
+        canUndo: false,
+        canRedo: false,
+        node,
+        nodeMetadata: node.metadata,
+        extractingVideoFrames: false,
+        extractingAudio: false,
+        trimmingVideo: false,
+        mergingVideos: false,
+        addPanelOpen: false,
+        appearancePanelOpen: false,
+        settingsPanelOpen: false,
+        handlers: handlers as never,
+    });
+    const video = { id: "video", type: CanvasNodeType.Video, title: "video", position: { x: 0, y: 0 }, width: 100, height: 100, metadata: { content: "video.mp4" } } as CanvasNodeData;
+    const audio = { id: "audio", type: CanvasNodeType.Audio, title: "audio", position: { x: 0, y: 0 }, width: 100, height: 100, metadata: { content: "audio.mp3" } } as CanvasNodeData;
+    const videoIds = resolveToolbarTools("node-hover", makeCtx(video), null).map((tool) => tool.id);
+    const audioIds = resolveToolbarTools("node-hover", makeCtx(audio), null).map((tool) => tool.id);
+    expect(videoIds).toContain("videoDubbing");
+    expect(videoIds).toContain("videoTranslation");
+    expect(audioIds).toContain("stemSeparation");
+});
 test("Doubao provider endpoint key survives backend task config projection", () => {
     const projected = backendProviderConfig(config, "video");
     expect(projected.providerModelKey).toBe("bytedance/doubao-seed-audio-1.5/video-dubbing");

@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -36,7 +37,7 @@ func runManagedAudioTask(ctx context.Context, client *beefapi.MediaClient, input
 		request.Operation = capability.Operations[0]
 	}
 	request.Input.Prompt = WithSystemPrompt(input.Config, input.Prompt)
-	if input.Config.AudioFormat != "" && input.Config.AudioFormat != "mp3" {
+	if request.Operation != "stem_separation" && input.Config.AudioFormat != "" && input.Config.AudioFormat != "mp3" {
 		return nil, RequestPreparationError{Cause: errors.New("当前模型不支持所选音频格式，请选择 MP3")}
 	}
 	if strings.TrimSpace(input.Config.AudioInstructions) != "" {
@@ -44,6 +45,12 @@ func runManagedAudioTask(ctx context.Context, client *beefapi.MediaClient, input
 	}
 	request.Options = map[string]any{}
 	switch request.Operation {
+	case "stem_separation":
+		request, refs, err := managedAudioStemSeparationRequest(ctx, input, request)
+		if err != nil {
+			return nil, err
+		}
+		return executeManagedMedia(ctx, client, request, refs)
 	case "synthesize":
 		voice := strings.TrimSpace(input.Config.AudioVoice)
 		if voice == "" || voice == "auto" {
@@ -67,4 +74,38 @@ func runManagedAudioTask(ctx context.Context, client *beefapi.MediaClient, input
 		return nil, RequestPreparationError{Cause: errors.New("请选择当前音频模型支持的操作")}
 	}
 	return executeManagedMedia(ctx, client, request, nil)
+}
+
+func managedAudioStemSeparationRequest(ctx context.Context, input Input, request beefapi.MediaRequest) (beefapi.MediaRequest, []beefapi.LocalMediaReference, error) {
+	if len(input.ReferenceAudios) != 1 {
+		return request, nil, RequestPreparationError{Cause: errors.New("音频分轨需要且仅需要 1 条源音频")}
+	}
+	format := strings.ToLower(strings.TrimSpace(input.Config.AudioFormat))
+	if format == "" {
+		format = "mp3"
+	}
+	if format != "mp3" && format != "wav" {
+		return request, nil, RequestPreparationError{Cause: fmt.Errorf("音频分轨仅支持 MP3 或 WAV，当前为 %s", format)}
+	}
+	sampleRate := strings.TrimSpace(metadataString(input.Metadata, "audioSampleRate"))
+	if sampleRate == "" {
+		sampleRate = "44100"
+	}
+	sampleRateValue, err := strconv.Atoi(sampleRate)
+	if err != nil {
+		return request, nil, RequestPreparationError{Cause: errors.New("音频采样率必须是整数")}
+	}
+	request.Options = map[string]any{
+		"output_format": format,
+		"sample_rate":   sampleRateValue,
+	}
+	request.Input.Prompt = WithSystemPrompt(input.Config, input.Prompt)
+	ref := managedReference(input.ReferenceAudios[0], "source")
+	ref.Kind = "audio"
+	if runtime, _ := RuntimeFromContext(ctx); runtime.Limits != nil {
+		if limit, err := runtime.Limits.ResourceUploadBytes(ctx); err == nil {
+			ref.MaxBytes = limit
+		}
+	}
+	return request, []beefapi.LocalMediaReference{ref}, nil
 }

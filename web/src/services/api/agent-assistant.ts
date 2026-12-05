@@ -253,6 +253,47 @@ export type AgentTurnEnd = {
     metrics?: { firstTokenMs: number | null; totalMs: number };
 };
 
+export type AssistantActiveSessionPhase = "running" | "gpu_parked" | "approval" | "retrying" | "idle";
+
+export type AssistantActiveSessionSummary = {
+    canvasId: string;
+    sessionId?: string | null;
+    turnId?: string | null;
+    busy: boolean;
+    phase: AssistantActiveSessionPhase;
+    lifecycle?: AgentLifecycleEvent | null;
+    parkedCount?: number;
+    pendingApprovalCount?: number;
+};
+
+export type AssistantActiveSummaryResponse = {
+    sessions: AssistantActiveSessionSummary[];
+    pendingApprovals: AssistantPendingApproval[];
+    hostReachable?: boolean;
+};
+
+export type AssistantPendingApproval = {
+    proposalId: string;
+    canvasId?: string;
+    sessionId?: string;
+    turnId?: string;
+    durableTaskId?: number;
+    toolCallId?: string;
+    toolName: string;
+    opName?: string;
+    kind?: string;
+    kinds?: string[];
+    nodeIds?: string[];
+    summary?: string;
+    reason?: string;
+    message?: string;
+    estimatedPoints?: number;
+    estimatedCny?: number;
+    unquotedCount?: number;
+    suggestedCapCny?: number;
+    status?: string;
+    createdAt?: string;
+};
 export type AssistantTurn = {
     proposalsInvalidated?: boolean;
     turnId: string;
@@ -360,6 +401,26 @@ export function agentAssistantFailureText(reason: string | undefined, fallback =
     }
 }
 
+export async function getAssistantActiveSummary(options?: { signal?: AbortSignal }): Promise<AssistantActiveSummaryResponse> {
+    const data = await http.get<AssistantActiveSummaryResponse>("/assistant/active-summary", {
+        ...(await uiSessionConfig()),
+        timeout: 25_000,
+        signal: options?.signal,
+    });
+    return {
+        sessions: Array.isArray(data?.sessions) ? data.sessions : [],
+        pendingApprovals: Array.isArray(data?.pendingApprovals) ? data.pendingApprovals : [],
+        hostReachable: data?.hostReachable !== false,
+    };
+}
+
+export async function decideAssistantApproval(proposalId: string, payload: { decision: "approve" | "reject"; reason?: string }) {
+    return http.post<{ approval: AssistantPendingApproval; signaled?: boolean }>(
+        `/assistant/approvals/${encodeURIComponent(proposalId)}/decide`,
+        payload,
+        { ...(await uiSessionConfig()), timeout: 30_000 },
+    );
+}
 export async function getAgentHostStatus(): Promise<AgentHostStatus> {
     const data = await http.get<AgentHostStatus>("/assistant/status");
     return data;
@@ -504,7 +565,7 @@ export function resetAgentUiSession() {
 
 export type AgentLifecycleEvent = {
     type: "lifecycle";
-    phase: "compaction" | "compaction_end" | "retry" | "retry_end" | "tool" | "tool_end" | "business";
+    phase: "compaction" | "compaction_end" | "retry" | "retry_end" | "tool" | "tool_end" | "business" | "approval";
     stage?: "processing" | "downloading" | "saving" | "saved" | "binding" | "rendering" | "exporting" | "checking" | "observation_unavailable";
     saved?: number;
     total?: number;

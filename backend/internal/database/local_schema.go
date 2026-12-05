@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 52
+const CurrentSchemaVersion int64 = 53
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -202,6 +202,9 @@ func canonicalLocalMigrations() []localMigration {
 		{version: 51, name: "recovery-scan-indexes", apply: ensureRecoveryScanIndexes},
 		{version: 52, name: "assistant-production-mandates", apply: func(tx *gorm.DB) error {
 			return tx.AutoMigrate(&model.AssistantProductionMandate{}, &model.AssistantMandateReservation{})
+		}},
+		{version: 53, name: "assistant-tool-approvals", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.AssistantToolApproval{})
 		}},
 	}
 }
@@ -904,6 +907,12 @@ func requireReconciledSchema(db *gorm.DB) error {
 		if !db.Migrator().HasTable(&model.CanvasWorkflowRevision{}) || !db.Migrator().HasColumn(&model.CanvasWorkflow{}, "revision") || !db.Migrator().HasColumn(&model.CanvasWorkflowRun{}, "template_revision") {
 			return fmt.Errorf("本地工作流版本结构缺失，请启用自动迁移")
 		}
+	}
+	if version >= 52 && (!db.Migrator().HasTable(&model.AssistantProductionMandate{}) || !db.Migrator().HasTable(&model.AssistantMandateReservation{})) {
+		return fmt.Errorf("本地助手制作预算结构缺失，请启用自动迁移")
+	}
+	if version >= 53 && !db.Migrator().HasTable(&model.AssistantToolApproval{}) {
+		return fmt.Errorf("本地助手工具审批结构缺失，请启用自动迁移")
 	}
 	return nil
 }

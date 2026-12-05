@@ -47,6 +47,8 @@ export type AssistantComposerRequest = {
     id: number;
     text: string;
     nodeIds?: string[];
+    autoSend?: boolean;
+    insertNodeTokens?: boolean;
 };
 
 export type ProposalLowResSampleAction = {

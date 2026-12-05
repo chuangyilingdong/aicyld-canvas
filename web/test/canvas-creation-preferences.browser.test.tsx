@@ -76,3 +76,27 @@ test("canvas model picker is a flat unique list without internal supplier groups
         await page.close();
     }
 }, 30000);
+
+test("video node bottom bar toggles generated audio without submitting", async () => {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", route => new URL(route.request().url()).origin === server.url.origin ? route.continue() : route.abort());
+    try {
+        await page.goto(`${server.url}?mode=video`);
+        const panel = page.getByTestId("node-panel");
+        const toggle = panel.getByRole("button", { name: /生成声音：已/ });
+        await toggle.waitFor();
+        expect(await toggle.getAttribute("aria-pressed")).toBe("false");
+        expect(await toggle.textContent()).toContain("静音");
+        await toggle.click();
+        expect(await toggle.getAttribute("aria-pressed")).toBe("true");
+        expect(await toggle.textContent()).toContain("有声");
+        await page.getByRole("button", { name: "New node", exact: true }).click();
+        const next = JSON.parse((await page.getByTestId("next-config").textContent())!);
+        expect(next.videoGenerateAudio).toBe("true");
+        expect(errors).toEqual([]);
+    } finally {
+        await page.close();
+    }
+}, 30000);

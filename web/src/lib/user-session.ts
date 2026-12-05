@@ -8,6 +8,7 @@ import { ASSET_STORE_KEY, flushAssetStorePersistence, useAssetStore } from "@/st
 import { preserveLegacyCacheOnlyAssetDrafts, usesWorkspaceAssetLibraryApi } from "@/services/workspace-asset-read";
 import { CONFIG_STORE_KEY, defaultConfig, normalizeConfigSnapshot, useConfigStore, type AiConfig } from "@/stores/use-config-store";
 import { CREATION_PREFERENCES_STORE_KEY, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
+import { useWorkspacePreferencesStore } from "@/stores/use-workspace-preferences-store";
 import { PLUGIN_STORE_KEY, usePluginStore } from "@/stores/use-plugin-store";
 import { defaultFeatureAvailability, useUserStore } from "@/stores/use-user-store";
 import type { WorkspaceBootstrapPayload } from "@/services/api/workspace";
@@ -89,6 +90,7 @@ async function hydrateLocalWorkspace(payload: WorkspaceBootstrapPayload) {
         }
         if (!persistedPlugins) usePluginStore.setState({ installations: [], runtimeStatuses: {}, pluginStates: {} });
         if (!persistedCreationPreferences) useCreationPreferencesStore.setState({ preferences: {} });
+        void useWorkspacePreferencesStore.getState().hydrate();
         if (!persistedConfig && !hosted) useConfigStore.getState().replaceConfig(localWorkspaceConfig(defaultConfig));
     } finally {
         useUserStore.getState().setHydrated(true);

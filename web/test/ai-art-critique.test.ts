@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import "../src/lib/plugins/builtin/ai-art-critique";
 import { getNodeAcceptedInputKind, getNodeDefinition } from "../src/lib/canvas/node-registry";
-import { resolveAddNodeMenuCommands, type AddNodeMenuContext } from "../src/lib/canvas/tool-registry";
+import { registerAddNodeMenuCommands, resolveAddNodeMenuCommands, type AddNodeMenuContext } from "../src/lib/canvas/tool-registry";
 import { ART_CRITIQUE_NODE_TYPE, ART_CRITIQUE_RUBRIC_VERSION } from "../src/lib/art-critique/contracts";
 import { ART_CRITIQUE_SEVERITY_COLORS, isRenderableArtCritiqueTarget, referenceTargetForIssue, repairIssueTarget, targetBounds, targetPolygon } from "../src/lib/art-critique/annotation";
 import { artCritiqueMessages, parseArtCritiqueResponse } from "../src/lib/art-critique/review";
@@ -51,6 +51,30 @@ describe("AI 审美批改插件注册", () => {
     });
 });
 
+describe("插件节点菜单去重", () => {
+    test("显式插件菜单命令优先于自动生成的节点项", () => {
+        const nodeType = ART_CRITIQUE_NODE_TYPE;
+        registerAddNodeMenuCommands([{
+            id: "plugin:ai-art-critique:addNodeMenu:review",
+            label: "AI 审美批改",
+            icon: null,
+            targetNodeType: nodeType,
+            section: "node",
+            defaultOrder: 5,
+            run: () => undefined,
+        }]);
+        const commands = resolveAddNodeMenuCommands({
+            workspaceMode: "professional",
+            isProjectLinked: false,
+            enabledPluginIds: new Set(["ai-art-critique"]),
+            handlers: {} as AddNodeMenuContext["handlers"],
+        });
+        const matches = commands.filter((command) => command.id === nodeType || command.targetNodeType === nodeType);
+        expect(matches).toHaveLength(1);
+        expect(matches[0]?.id).toBe("plugin:ai-art-critique:addNodeMenu:review");
+        expect(commands.filter((command) => command.id === nodeType)).toHaveLength(0);
+    });
+});
 describe("AI 审美批改报告解析", () => {
     test("解析 AI 生成的局部编辑提示词并按问题 ID 应用", () => {
         const issue = {

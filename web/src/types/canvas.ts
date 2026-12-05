@@ -313,6 +313,7 @@ export type CanvasNodeMetadata = {
     draft?: string;
     audioVoice?: string;
     audioFormat?: string;
+    audioSampleRate?: string;
     audioSpeed?: string;
     /** 原版 LibTV 音频节点的音高/音量控制；以字符串保存以兼容工作流字段。 */
     audioPitch?: string;
@@ -320,6 +321,7 @@ export type CanvasNodeMetadata = {
     audioInstructions?: string;
     audioLyrics?: string;
     /** 豆包音频分轨返回的轨名称与稳定类别。 */
+    seedAudioToolOperation?: "stem_separation" | "video_dubbing" | "video_translation";
     audioTrackLabel?: string;
     audioTrackKey?: string;
     /** 豆包音频生成的报价/预扣估算时长；不是上游生成参数。 */

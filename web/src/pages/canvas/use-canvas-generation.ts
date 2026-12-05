@@ -226,6 +226,17 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         if (request?.controller === controller) generationRequestsRef.current.delete(targetNodeId);
     }, []);
 
+    const cancelNodeGeneration = useCallback((nodeId: string) => {
+        for (const [key, request] of generationRequestsRef.current.entries()) {
+            if (key === nodeId || request.targetNodeId === nodeId || request.originNodeId === nodeId || request.runningNodeId === nodeId) {
+                request.controller.abort();
+                generationRequestsRef.current.delete(key);
+            }
+        }
+        recoveringNodesRef.current.delete(nodeId);
+        setRunningNodeId((current) => (current === nodeId ? null : current));
+    }, []);
+
     const openNodeTaskDetails = useCallback(
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
@@ -755,6 +766,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     return {
         applyGenerationTaskResult,
         bindGenerationTask,
+        cancelNodeGeneration,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,

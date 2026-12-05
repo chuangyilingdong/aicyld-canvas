@@ -102,6 +102,9 @@ export type ToolbarHandlers = {
     onNodeTrimVideoSegments: (node: CanvasNodeData) => void;
     onNodeCropVideo: (node: CanvasNodeData) => void;
     onNodeSubtitleErase: (node: CanvasNodeData) => void;
+    onNodeStemSeparation: (node: CanvasNodeData) => void;
+    onNodeVideoDubbing: (node: CanvasNodeData) => void;
+    onNodeVideoTranslation: (node: CanvasNodeData) => void;
     onNodeSubtitles: (node: CanvasNodeData) => void;
     onNodeTimeline: (node: CanvasNodeData) => void;
     onNodeReversePrompt: (node: CanvasNodeData) => void;
@@ -211,6 +214,8 @@ export type AddNodeMenuCommand = {
     label: string;
     icon: ReactNode;
     badge?: string;
+    /** 显式关联的插件画布节点类型，用于抑制自动生成的重复节点项。 */
+    targetNodeType?: string;
     /** 前端保留入口但暂时不可用时的说明；不会执行 run。 */
     disabledReason?: string;
     // extension：展示与加工类扩展节点。单独一区，避免挤散 node 区调好的四列网格。

@@ -3,17 +3,29 @@ import { normalizeAudioDurationValue, resolveAudioSpeechSettings } from "@/lib/a
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import { isH3Model, h3VideoOperation } from "@/lib/h3-video";
 import { seedancePortraitModel } from "@/lib/seedance-portrait";
-import { workflowFieldCurrentValue, workflowFieldHasStoredValue, workflowFieldKey, workflowFieldRandomKey, workflowFieldSubmissionValue, workflowOutputSizeValue, workflowVideoFieldsFromJson } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, workflowFieldCurrentValue, workflowFieldHasStoredValue, workflowFieldKey, workflowFieldRandomKey, workflowFieldSubmissionValue, workflowOutputSizeValue, workflowVideoFieldsFromJson } from "@/lib/model-capabilities";
 import { modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, resolveModelVideoBooleanOptions, type ModelGenerationDefaults, type ModelInputSummary, type ModelRequirements } from "@/lib/model-selection";
 import { mediaGeneratorMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { resolveCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
 import { canvasFeatureModelForMode } from "@/lib/canvas/feature-models";
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
+import { resolveWorkspaceVideoAudioOverride, useWorkspacePreferencesStore } from "@/stores/use-workspace-preferences-store";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
+
+function resolveCanvasVideoAudio(config: AiConfig, model: string, nodeGenerateAudio: CanvasNodeMetadata["generateAudio"]): "true" | "false" | undefined {
+    const supported = modelCapabilityConfigFor(config, model).video?.generateAudio.supported === true;
+    const override = resolveWorkspaceVideoAudioOverride(supported, nodeGenerateAudio);
+    if (override !== undefined) return override;
+    if (!supported || useWorkspacePreferencesStore.getState().videoDefaultAudio !== "model") return undefined;
+    const remembered = useCreationPreferencesStore.getState().preferences.video?.generateAudio;
+    return remembered === "true" || remembered === "false" ? remembered : undefined;
+}
 
 // Preview counts may reserve character images; resolved counts contain the actual
 // representations. Callers choose their input summary for each validation stage.
 export function buildCanvasGenerationRequirements(config: AiConfig, node: CanvasNodeData | undefined, mode: CanvasGenerationMode, input: ModelInputSummary): ModelRequirements {
+    const videoModel = mode === "video" ? resolveCanvasGenerationModel(config, node?.metadata?.model, "video") || resolveCanvasGenerationModel(config, config.videoModel, "video") || defaultConfig.videoModel : "";
+    const videoAudio = mode === "video" ? resolveCanvasVideoAudio(config, videoModel, node?.metadata?.generateAudio) : undefined;
     const requestedConfig = {
         ...config,
         size: node?.metadata?.size ?? config.size,
@@ -22,7 +34,7 @@ export function buildCanvasGenerationRequirements(config: AiConfig, node: Canvas
         transparentBackground: node?.metadata?.transparentBackground ?? config.transparentBackground,
         videoSeconds: node?.metadata?.seconds ?? config.videoSeconds,
         vquality: node?.metadata?.vquality ?? config.vquality,
-        videoGenerateAudio: node?.metadata?.generateAudio ?? config.videoGenerateAudio,
+        videoGenerateAudio: videoAudio ?? config.videoGenerateAudio,
         videoWatermark: node?.metadata?.watermark ?? config.videoWatermark,
         videoDraft: node?.metadata?.draft ?? config.videoDraft,
         videoReturnLastFrame: node?.metadata?.returnLastFrame ?? config.videoReturnLastFrame,
@@ -73,6 +85,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         const value = workflowParameters[`source:${source}`];
         return value === undefined || value === null ? undefined : String(value);
     };
+    const requestedVideoAudio = mode === "video" ? resolveCanvasVideoAudio(config, preferredModel, node?.metadata?.generateAudio) : undefined;
     const requestedConfig: AiConfig = {
         ...config,
         quality: node?.metadata?.quality ?? workflowParameterValue("quality") ?? config.quality ?? defaultConfig.quality,
@@ -92,7 +105,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
             workflowProvider === "model"
                 ? normalizeVideoResolution(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality)
                 : String(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality),
-        videoGenerateAudio: node?.metadata?.generateAudio ?? config.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
+        videoGenerateAudio: requestedVideoAudio ?? config.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
         videoWatermark: node?.metadata?.watermark ?? config.videoWatermark ?? defaultConfig.videoWatermark,
         videoDraft: node?.metadata?.draft ?? config.videoDraft ?? defaultConfig.videoDraft,
         videoReturnLastFrame: node?.metadata?.returnLastFrame ?? config.videoReturnLastFrame ?? defaultConfig.videoReturnLastFrame,
@@ -134,7 +147,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
                             size: node?.metadata?.size,
                             videoSeconds: node?.metadata?.seconds,
                             vquality: node?.metadata?.vquality,
-                            videoGenerateAudio: node?.metadata?.generateAudio,
+                            videoGenerateAudio: requestedVideoAudio ?? node?.metadata?.generateAudio,
                             videoWatermark: node?.metadata?.watermark,
                         },
                   {
@@ -179,7 +192,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         imageOutputFormat: generationDefaults.imageOutputFormat ?? requestedConfig.imageOutputFormat,
         videoSeconds: generationDefaults.videoSeconds || requestedConfig.videoSeconds,
         vquality: resolvedVquality,
-        videoGenerateAudio: generationDefaults.videoGenerateAudio || requestedConfig.videoGenerateAudio,
+        videoGenerateAudio: requestedVideoAudio ?? generationDefaults.videoGenerateAudio ?? requestedConfig.videoGenerateAudio,
         videoWatermark: generationDefaults.videoWatermark || requestedConfig.videoWatermark,
         videoDraft: requestedConfig.videoDraft === "true" && (!resolvedVquality || /^480p?$/i.test(String(resolvedVquality))) ? "true" : "false",
         videoReturnLastFrame: requestedConfig.videoReturnLastFrame,
@@ -240,11 +253,12 @@ export function preferredMediaGeneratorMetadata(
             || resolveCanvasGenerationModel(config, config.videoModel, "video")
             || config.videoModel
             || defaultConfig.videoModel;
+        const forcedAudio = resolveWorkspaceVideoAudioOverride(modelCapabilityConfigFor(config, preferredModel).video?.generateAudio.supported === true, overrides.generateAudio);
         const requested = {
             size: overrides.size ?? prefs.video.ratio,
             videoSeconds: overrides.seconds ?? prefs.video.seconds,
             vquality: overrides.vquality ?? prefs.video.videoQuality,
-            videoGenerateAudio: overrides.generateAudio ?? prefs.video.generateAudio,
+            videoGenerateAudio: forcedAudio ?? prefs.video.generateAudio,
             videoWatermark: overrides.watermark ?? prefs.video.watermark,
         };
         const model = resolveCompatibleModel(config, preferredModel, {
@@ -260,10 +274,15 @@ export function preferredMediaGeneratorMetadata(
             ...(prefs.video.ratio && normalized.size ? { size: normalized.size } : {}),
             ...(prefs.video.seconds && normalized.videoSeconds ? { seconds: normalized.videoSeconds } : {}),
             ...(prefs.video.videoQuality && normalized.vquality ? { vquality: normalized.vquality } : {}),
-            ...(prefs.video.generateAudio !== undefined ? { generateAudio: booleans.videoGenerateAudio } : {}),
+            ...(prefs.video.generateAudio !== undefined || forcedAudio !== undefined ? { generateAudio: booleans.videoGenerateAudio } : {}),
             ...(prefs.video.watermark !== undefined ? { watermark: booleans.videoWatermark } : {}),
             ...overrides,
         });
+    }
+    if (mode === "video") {
+        const supported = modelCapabilityConfigFor(config, overrides.model || config.videoModel || defaultConfig.videoModel).video?.generateAudio.supported === true;
+        const forcedAudio = resolveWorkspaceVideoAudioOverride(supported, overrides.generateAudio);
+        if (forcedAudio !== undefined) return mediaGeneratorMetadata({ generationMode: mode, ...overrides, generateAudio: forcedAudio });
     }
     return mediaGeneratorMetadata({ generationMode: mode, ...overrides });
 }
@@ -289,4 +308,3 @@ function applyWorkflowParameterValues(fields: WorkflowFieldMapping[] | undefined
         };
     });
 }
-

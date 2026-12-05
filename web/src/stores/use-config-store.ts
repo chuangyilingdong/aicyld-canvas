@@ -421,6 +421,7 @@ export type AiConfig = {
     mediaReviewModel: string;
     audioVoice: string;
     audioFormat: string;
+    audioSampleRate?: string;
     audioSpeed: string;
     audioPitch: string;
     audioVolume: string;
@@ -812,6 +813,7 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
             assistantModel: typeof config.assistantModel === "string" ? config.assistantModel.trim() : "",
             mediaReviewModel: typeof config.mediaReviewModel === "string" ? config.mediaReviewModel.trim() : "",
             audioVoice: config.audioVoice || defaultConfig.audioVoice,
+            audioSampleRate: typeof config.audioSampleRate === "string" ? config.audioSampleRate : defaultConfig.audioSampleRate,
             audioFormat: config.audioFormat || defaultConfig.audioFormat,
             audioSpeed: config.audioSpeed || defaultConfig.audioSpeed,
             audioPitch: config.audioPitch || defaultConfig.audioPitch,

@@ -1,7 +1,7 @@
 import { App, Button, InputNumber, Modal, Popover, Select } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, FileText, ImagePlus, Link2, LoaderCircle, Maximize2, Music2, SlidersHorizontal, Video, WandSparkles, X, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, FileText, ImagePlus, Link2, LoaderCircle, Maximize2, Music2, SlidersHorizontal, Video, WandSparkles, X, Zap, Volume2, VolumeX } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
 import { isDoubaoAudioVoiceOver } from "@/lib/audio-generation";
@@ -652,6 +652,26 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                     )}
                 </div>
                 <div className="canvas-node-composer-actions ml-auto flex min-w-0 items-center gap-1">
+                    {mode === "video" && modelCapabilityConfigFor(config, config.model).video?.generateAudio.supported ? (
+                        <Tooltip title={config.videoGenerateAudio === "true" ? "当前生成有声视频（点击切换为静音）" : "当前生成静音视频（点击开启生成声音）"}>
+                            <button
+                                type="button"
+                                className={`canvas-node-composer-audio-toggle inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[var(--fs-tiny)] font-normal transition-colors${config.videoGenerateAudio === "true" ? " is-active" : ""}`}
+                                style={{ backgroundColor: config.videoGenerateAudio === "true" ? theme.toolbar.activeBg : "transparent", color: config.videoGenerateAudio === "true" ? theme.toolbar.activeText : theme.node.muted }}
+                                aria-pressed={config.videoGenerateAudio === "true"}
+                                aria-label={config.videoGenerateAudio === "true" ? "生成声音：已开启，点击关闭" : "生成声音：已关闭，点击开启"}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onClick={() => {
+                                    const next = config.videoGenerateAudio === "true" ? "false" : "true";
+                                    onConfigChange(node.id, { generateAudio: next });
+                                    if (config.model) rememberVideoSettings({ model: config.model, ratio: node.metadata?.size ?? config.size, seconds: node.metadata?.seconds ?? config.videoSeconds, videoQuality: node.metadata?.vquality ?? config.vquality, generateAudio: next, watermark: node.metadata?.watermark ?? config.videoWatermark });
+                                }}
+                            >
+                                {config.videoGenerateAudio === "true" ? <Volume2 className="size-3.5 shrink-0" aria-hidden="true" /> : <VolumeX className="size-3.5 shrink-0" aria-hidden="true" />}
+                                <span>{config.videoGenerateAudio === "true" ? "有声" : "静音"}</span>
+                            </button>
+                        </Tooltip>
+                    ) : null}
                     <ReferenceToolsPopover
                         canAutoMention={canAutoMention}
                         autoLinkEnabled={autoLinkEnabled}

@@ -46,6 +46,9 @@ import { CanvasProjectStatusDialogs } from "./canvas-project-status-dialogs";
 
 const CanvasDirectorWorkbench = lazy(() => import("@/components/canvas/director/canvas-director-workbench").then((module) => ({ default: module.CanvasDirectorWorkbench })));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
+const CanvasAudioStemSeparationDialog = lazy(() => import("@/components/canvas/canvas-audio-stem-separation-dialog").then((module) => ({ default: module.CanvasAudioStemSeparationDialog })));
+const CanvasVideoDubbingDialog = lazy(() => import("@/components/canvas/canvas-video-dubbing-dialog").then((module) => ({ default: module.CanvasVideoDubbingDialog })));
+const CanvasVideoTranslationDialog = lazy(() => import("@/components/canvas/canvas-video-translation-dialog").then((module) => ({ default: module.CanvasVideoTranslationDialog })));
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
@@ -119,6 +122,9 @@ export function CanvasProjectEditorDialogs({
     const folderBrowserChildren = folderBrowserNode ? renderModel.frameChildrenById.get(folderBrowserNode.id) || [] : [];
     const subtitleNode = findNode(dialogs.subtitleNodeId);
     const subtitleEraseNode = findNode(mediaTools.subtitleEraseNodeId);
+    const stemSeparationNode = findNode(mediaTools.stemSeparationNodeId);
+    const videoDubbingNode = findNode(mediaTools.videoDubbingNodeId);
+    const videoTranslationNode = findNode(mediaTools.videoTranslationNodeId);
     const timelineNode = findNode(dialogs.timelineNodeId);
     const frameNode = findNode(mediaTools.frameDialogNodeId);
     const characterNode = findNode(dialogs.characterReferenceNodeId);
@@ -188,6 +194,9 @@ export function CanvasProjectEditorDialogs({
             <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => dialogs.setInfoNodeId(null)} onMetadataChange={nodeEditor.handleConfigNodeChange} />
             {subtitleNode ? <CanvasSubtitleDialog node={subtitleNode} open={Boolean(subtitleNode)} projectId={projectId} config={config} onClose={() => dialogs.setSubtitleNodeId(null)} onSave={saveSubtitles} /> : null}
             {subtitleEraseNode ? <CanvasVideoSubtitleEraseDialog node={subtitleEraseNode} open={Boolean(subtitleEraseNode)} onClose={() => mediaTools.setSubtitleEraseNodeId(null)} onPrepareResource={mediaTools.prepareUpscaleResource} onConfirm={mediaTools.submitVideoSubtitleErase} /> : null}
+            {stemSeparationNode ? <Suspense fallback={null}><CanvasAudioStemSeparationDialog node={stemSeparationNode} open onClose={() => mediaTools.setStemSeparationNodeId(null)} onConfirm={mediaTools.submitAudioStemSeparation} /></Suspense> : null}
+            {videoDubbingNode ? <Suspense fallback={null}><CanvasVideoDubbingDialog node={videoDubbingNode} allNodes={nodes} open onClose={() => mediaTools.setVideoDubbingNodeId(null)} onConfirm={mediaTools.submitVideoDubbing} /></Suspense> : null}
+            {videoTranslationNode ? <Suspense fallback={null}><CanvasVideoTranslationDialog node={videoTranslationNode} open onClose={() => mediaTools.setVideoTranslationNodeId(null)} onConfirm={mediaTools.submitVideoTranslation} /></Suspense> : null}
             {frameNode ? <CanvasVideoFrameDialog node={frameNode} open={Boolean(frameNode)} onClose={mediaTools.closeFrameDialog} onConfirm={params => { if (frameNode) void mediaTools.extractVideoFrames(frameNode, params); }} /> : null}
             {timelineNode ? (
                 <CanvasTimelineDialog

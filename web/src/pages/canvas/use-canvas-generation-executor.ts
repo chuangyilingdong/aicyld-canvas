@@ -82,6 +82,7 @@ export type CanvasNodeGenerationOptions = {
     onTaskUpdate?: (task: GenerationTask) => void;
     onSubmissionPlan?: (manifest: import("@/services/api/assistant-continuation").AssistantSubmissionManifest) => Promise<void>;
     skipDuplicateConfirmation?: boolean;
+    rememberVideoDefaults?: boolean;
 };
 
 export function useCanvasGenerationExecutor({
@@ -262,6 +263,9 @@ export function useCanvasGenerationExecutor({
                         }
                         const hasLiveBatchChildren =
                             sourceNode?.type === CanvasNodeType.Image && (sourceNode.metadata?.batchChildIds || []).some((childId) => inputNodes.some((node) => node.id === childId && node.metadata?.batchRootId === sourceNode.id));
+                        const videoBatchCount = mode === "video" && options?.rememberVideoDefaults && !options.retryContext
+                            ? Math.max(1, Math.min(15, Math.floor(Number(generationConfig.count) || 1)))
+                            : 1;
                         const hasStaleImageBatchState =
                             mode === "image" && sourceNode?.type === CanvasNodeType.Image && !sourceNode.metadata?.content && Boolean(sourceNode.metadata?.isBatchRoot || sourceNode.metadata?.batchChildIds?.length) && !hasLiveBatchChildren;
                         if (hasStaleImageBatchState) {
@@ -506,7 +510,7 @@ export function useCanvasGenerationExecutor({
                             const quoteMessageKey = `canvas-billing-quote-${nodeId}`;
                             message.loading({ key: quoteMessageKey, content: "正在计算本次生成所需积分", duration: 0 });
                             try {
-                                const quotePlan = buildGenerationQuotePlan(mode, generationConfig);
+                                const quotePlan = buildGenerationQuotePlan(mode, videoBatchCount > 1 ? { ...generationConfig, count: String(videoBatchCount) } : generationConfig);
                                 const quoteInput = buildCanvasGenerationQuoteInput({
                                     projectId,
                                     mode,
@@ -612,6 +616,7 @@ export function useCanvasGenerationExecutor({
                             prompt,
                             effectivePrompt,
                             generationConfig,
+                            videoBatchCount,
                             generationContext,
                             controller,
                             editingTextNode,

@@ -28,6 +28,7 @@ import { CanvasActiveTaskPanel } from "@/components/canvas/canvas-active-task-pa
 import { CanvasAssetTray } from "@/components/canvas/canvas-asset-tray";
 import { CanvasProjectSidebar } from "@/components/canvas/canvas-project-sidebar";
 import { CanvasNodeToolbar } from "@/components/canvas/canvas-node-toolbar";
+import { CanvasNodeOutlinePanel } from "@/components/canvas/canvas-node-outline-panel";
 import { canRecoverManagedToolNode, isVideoSubtitleEraseNode } from "@/lib/canvas/canvas-ai-upscale-task";
 import { canvasNodeFailureView } from "@/lib/canvas/canvas-node-failure-view";
 import { useCanvasUpscaleBatch } from "./use-canvas-upscale-batch";
@@ -267,6 +268,7 @@ function InfiniteCanvasPage() {
     const scriptScrollTopById = pageUi((state) => state.scriptScrollTopById);
     const [shortcutRequestNonce, setShortcutRequestNonce] = useState(0);
     const [workspaceView, setWorkspaceView] = useState<"workflow" | "storyboard">("workflow");
+    const [outlineOpen, setOutlineOpen] = useState(false);
 
     const { tasks: activeTasks } = useCanvasActiveTasks(projectId, projectLoaded);
     const selectedNodeIdsRef = useRef(selectedNodeIds);
@@ -394,11 +396,17 @@ function InfiniteCanvasPage() {
         versions.close();
         assistant.setOpen(true);
     }, [assistant, exitFocusMode, versions]);
+
     const closeAssistant = useCallback(() => assistant.setOpen(false), [assistant]);
     const [assistantSelectionRequest, setAssistantSelectionRequest] = useState(0);
     const composerRequestSeqRef = useRef(0);
     const [pendingComposerRequest, setPendingComposerRequest] = useState<AssistantComposerRequest | null>(null);
     useEffect(() => { setPendingComposerRequest(null); }, [projectId]);
+    const requestAssistantNodeDrop = useCallback((nodeIds: string[]) => {
+        if (!nodeIds.length || readOnly) return;
+        openAssistant();
+        setPendingComposerRequest({ id: ++composerRequestSeqRef.current, text: "", nodeIds, insertNodeTokens: true });
+    }, [openAssistant, readOnly]);
     const requestAssistantDraft = useCallback((text: string, nodeIds?: string[]) => {
         if (nodeIds?.length) {
             const selection = new Set(nodeIds);
@@ -768,6 +776,7 @@ function InfiniteCanvasPage() {
             const clearDeletedId = (current: string | null) => (current && removedIds.has(current) ? null : current);
             clearDeletedNodeIds(removedIds);
             clearDeletedMediaToolNodes(removedIds);
+            removedIds.forEach((id) => generation.cancelNodeGeneration(id));
             setRunningNodeId(clearDeletedId);
             cleanupCanvasFiles({ projectId, nodes: nextNodes, chatSessions: chatSessionsRef.current });
         },
@@ -775,6 +784,7 @@ function InfiniteCanvasPage() {
             cleanupCanvasFiles,
             clearDeletedMediaToolNodes,
             clearDeletedNodeIds,
+            generation.cancelNodeGeneration,
             message,
             projectId,
             setRunningNodeId,
@@ -1246,6 +1256,17 @@ function InfiniteCanvasPage() {
                 else setGenerationHistoryOpen(true);
                 return;
             }
+            if (node.metadata?.seedAudioToolOperation) {
+                const source = nodesRef.current.find(item => item.id === node.metadata?.generatedFromNodeId);
+                if (source && !canvasNodeFailureView(node).regenerateBlocked) {
+                    if (node.metadata.seedAudioToolOperation === "stem_separation") mediaTools.openAudioStemSeparation(source);
+                    else if (node.metadata.seedAudioToolOperation === "video_dubbing") mediaTools.openVideoDubbing(source);
+                    else mediaTools.openVideoTranslation(source);
+                } else {
+                    setGenerationHistoryOpen(true);
+                }
+                return;
+            }
             const plan = canvasNodeRetryPlan(node, nodesRef.current);
             if (plan.kind === "history") {
                 setGenerationHistoryOpen(true);
@@ -1522,6 +1543,25 @@ function InfiniteCanvasPage() {
                         ) : null}
 
                         <div className="relative flex min-h-0 min-w-0 flex-1">
+                            {!focusMode && !versions.preview ? <CanvasNodeOutlinePanel
+                                nodes={nodes}
+                                selectedNodeIds={selectedNodeIds}
+                                open={outlineOpen}
+                                onOpenChange={setOutlineOpen}
+                                onLocateNode={(nodeId, options) => {
+                                    if (options?.multi) {
+                                        const next = new Set(selectedNodeIds);
+                                        if (next.has(nodeId)) next.delete(nodeId);
+                                        else next.add(nodeId);
+                                        selectedNodeIdsRef.current = next;
+                                        setSelectedNodeIds(next);
+                                        return;
+                                    }
+                                    focusCanvasNode(nodeId);
+                                }}
+                                onReferenceNode={readOnly ? undefined : requestAssistantNodeDrop}
+                                canReference={!readOnly}
+                            /> : null}
                             <div className="relative min-w-0 flex-1 overflow-hidden">
                                 <InfiniteCanvas
                                     interactive={!versions.preview && !readOnly}
@@ -1893,6 +1933,9 @@ function InfiniteCanvasPage() {
                             // 视频剪辑使用视频节点下方的内嵌时间轴，不再打开旧的片段重拍弹窗。
                             onTrimVideoSegments={openInlineVideoTrim}
                             onSubtitleErase={mediaTools.openVideoSubtitleErase}
+                            onStemSeparation={readOnly ? undefined : mediaTools.openAudioStemSeparation}
+                            onVideoDubbing={readOnly ? undefined : mediaTools.openVideoDubbing}
+                            onVideoTranslation={readOnly ? undefined : mediaTools.openVideoTranslation}
                             onSubtitles={(node) => setSubtitleNodeId(node.id)}
                             onTimeline={(node) => setTimelineNodeId(node.id)}
                             extractingVideoFrames={toolbarNode?.id === extractingVideoFramesNodeId}
@@ -2089,6 +2132,8 @@ function InfiniteCanvasPage() {
                             onLocateNodes={locateAssistantNodes}
                             onRunProposal={runAssistantProposal}
                             onOpenModelSettings={() => navigate("/settings?section=channels")}
+                            onSetPrimaryVersion={setPrimaryVersion}
+                            onSetBatchPrimary={setBatchPrimary}
                         />
                     </Suspense>
                 ) : null}

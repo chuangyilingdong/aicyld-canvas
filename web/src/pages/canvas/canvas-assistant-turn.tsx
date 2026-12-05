@@ -1,4 +1,5 @@
 import { App, Button } from "antd";
+import { useState } from "react";
 import copy from "copy-to-clipboard";
 import { Crosshair, Undo2 } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -17,6 +18,8 @@ import { CanvasAssistantMediaFacts } from "./canvas-assistant-media-facts";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
 import { formatAssistantDiagnostics } from "@/services/diagnostics/assistant-diagnostics";
 import { resolveProposalLowResSampleAction, type ProposalLowResSampleAction } from "./canvas-assistant-director-actions";
+import { resolveTurnComparisonGroup, type AssistantCompareCandidate } from "./canvas-assistant-version-compare";
+import { CanvasAssistantVersionCompareCard } from "./canvas-assistant-version-compare-card";
 
 type Props = {
     canvasId?: string;
@@ -40,6 +43,7 @@ type Props = {
     onRepropose?: () => void;
     nodes?: CanvasNodeData[];
     onCheckResults?: (nodeIds: string[]) => void;
+    onPickVersionCandidate?: (candidate: AssistantCompareCandidate, action: "upscale" | "proceed") => void;
     /** 思考区域是否展开；展开状态由调用方按回合持有，这里只负责显示。 */
     reasoningOpen?: boolean;
     onReasoningOpenChange?: (open: boolean) => void;
@@ -74,10 +78,12 @@ export function CanvasAssistantUserMessage({ text, selectedCount, continuationId
     );
 }
 
-export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, handledProposals, proposalFeedback, runningProposalIds, generationDisabled, onLocate, onUndo, onRunProposal, onRequestLowResSample, onRunScriptProposal, runningScriptProposalIds, scriptProposalFeedback, onDismissProposal, onContinue, onRepropose, nodes, onCheckResults, reasoningOpen, onReasoningOpenChange }: Props) {
+export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, handledProposals, proposalFeedback, runningProposalIds, generationDisabled, onLocate, onUndo, onRunProposal, onRequestLowResSample, onRunScriptProposal, runningScriptProposalIds, scriptProposalFeedback, onDismissProposal, onContinue, onRepropose, nodes, onCheckResults, onPickVersionCandidate, reasoningOpen, onReasoningOpenChange }: Props) {
     const { message } = App.useApp();
+    const [pickedCandidateId, setPickedCandidateId] = useState<string | null>(null);
     const config = useEffectiveConfig();
     const summary = assistantChangeSummary(turn.change);
+    const comparisonGroup = nodes?.length ? resolveTurnComparisonGroup(turn, nodes) : null;
     const changedNodeIds = assistantChangedNodeIds(turn.change);
     const changedCanvasCount = new Set(turn.change?.canvasChanges?.map(item => item.canvasId) || []).size;
     const failedActions = assistantUnresolvedFailures(turn.toolCalls);
@@ -106,6 +112,18 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
             </div>) : (turn.supplements || []).map((text, index) => <div key={`supplement:${index}`} className="canvas-assistant-supplement"><CanvasAssistantUserMessage text={text} selectedCount={0} /></div>)}
             <CanvasAssistantMediaFacts calls={turn.toolCalls || []} nodes={nodes} />
             {turn.outputs?.length ? <CanvasAssistantOutputs outputs={turn.outputs} /> : null}
+            {comparisonGroup && !undone ? (
+                <CanvasAssistantVersionCompareCard
+                    group={comparisonGroup}
+                    disabled={generationDisabled}
+                    selectedCandidateId={pickedCandidateId}
+                    onLocate={onLocate}
+                    onPickCandidate={onPickVersionCandidate ? (candidate, action) => {
+                        setPickedCandidateId(candidate.node.id);
+                        onPickVersionCandidate(candidate, action);
+                    } : undefined}
+                />
+            ) : null}
             {turn.cancelled && stoppedWithChanges ? (
                 <div className="canvas-assistant-incomplete" role="status">
                     <strong>这一条已经停下了</strong>

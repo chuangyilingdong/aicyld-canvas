@@ -119,6 +119,10 @@ export function cancelledResultUnconfirmedTaskOutcome(): TaskOutcome {
     return { phase: "failed", regenerate: "confirm", reason: "cancelled_result_unconfirmed" };
 }
 
+export function submissionUnknownTaskOutcome(): TaskOutcome {
+    return { phase: "retrievable", regenerate: "blocked", reason: "submission_unknown" };
+}
+
 type LegacyTerminalOutcomeInput = {
     status: string;
     stage: string;
@@ -333,6 +337,9 @@ export function isNodeRegenerateConfirm(metadata?: CanvasNodeOutcomeMetadata | n
 }
 
 export type FreshSubmissionSource = {
+    type?: string;
+    stage?: string;
+    errorCode?: string;
     providerCancelStatus?: string;
     outcome?: TaskOutcome | null;
 };
@@ -355,6 +362,38 @@ export function nodeRequiresRegenerateConfirmation(
 ): boolean {
     return taskRequiresRegenerateConfirmation(
         { providerCancelStatus: metadata?.taskProviderCancelStatus, outcome },
+        outcome,
+    );
+}
+
+/**
+ * 判断重新生成是否需要改用新的提交身份，避免命中后端的旧任务幂等守门。
+ */
+export function taskRequiresFreshSubmission(
+    source: FreshSubmissionSource,
+    outcome: TaskOutcome | null | undefined = normalizeTaskOutcome(source.outcome),
+): boolean {
+    if (taskRequiresRegenerateConfirmation(source, outcome)) return true;
+    if (source.stage === "submission_unknown" || source.errorCode === "submission_uncertain") return true;
+    if (source.type === "canvas_image" && outcome?.reason !== "not_charged" && outcome?.reason !== "request_not_sent") {
+        return true;
+    }
+    return false;
+}
+
+export function nodeRequiresFreshSubmission(
+    metadata?: CanvasNodeOutcomeMetadata | null,
+    options?: { nodeTaskType?: string; outcome?: TaskOutcome | null },
+): boolean {
+    const outcome = options && "outcome" in options ? options.outcome : readNodeTaskOutcome(metadata);
+    return taskRequiresFreshSubmission(
+        {
+            type: metadata?.taskType || options?.nodeTaskType,
+            stage: metadata?.taskStage,
+            errorCode: metadata?.generationErrorCode,
+            providerCancelStatus: metadata?.taskProviderCancelStatus,
+            outcome,
+        },
         outcome,
     );
 }

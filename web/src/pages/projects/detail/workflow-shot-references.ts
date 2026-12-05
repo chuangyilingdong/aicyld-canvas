@@ -97,15 +97,10 @@ export function stripUnboundShotAssetMentions(prompt: string, context: ShotAsset
         .trim();
 }
 
-export function missingPrimaryProductReferences(prompt: string, projectName: string, references: Array<Pick<CanvasResourceReference, "category">>, candidates: ProjectAssetCandidate[]) {
-    const projectKey = projectName.toLocaleLowerCase();
-    const promptKey = prompt.toLocaleLowerCase();
-    const primaryProductNames = Array.from(new Set(candidates
-        .filter((candidate) => candidate.category === "prop" && candidate.status !== "ignored")
-        .map((candidate) => candidate.name.trim())
-        .filter((name) => name && projectKey.includes(name.toLocaleLowerCase()) && promptKey.includes(name.toLocaleLowerCase()))));
-    if (!primaryProductNames.length) return [];
-    return references.some((reference) => reference.category === "prop") ? [] : primaryProductNames;
+export function missingPrimaryProductReferences(prompt: string, primaryProductName: string, references: Array<Pick<CanvasResourceReference, "category">>) {
+    const productName = primaryProductName.trim();
+    if (!productName || !prompt.toLocaleLowerCase().includes(productName.toLocaleLowerCase())) return [];
+    return references.some((reference) => reference.category === "prop") ? [] : [productName];
 }
 
 export function smartFilmPrimaryProductName(inputAssetRoles: Record<string, string> | undefined, inputAssetNames: Record<string, string> | undefined, candidates: ProjectAssetCandidate[], projectName: string) {

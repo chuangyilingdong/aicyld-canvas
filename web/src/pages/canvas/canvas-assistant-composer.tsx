@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import type { AssistantPermissionMode } from "@/services/api/agent-assistant";
+import type { AssistantPermissionMode, AssistantSkillSelection } from "@/services/api/agent-assistant";
+import type { Skill } from "@/services/api/skills";
 import { CanvasAssistantModelPicker } from "./canvas-assistant-model-picker";
+import { CanvasAssistantSlashMenu, useAssistantSlashSkill } from "./canvas-assistant-slash-menu";
 
 const LINE_HEIGHT = 21;
 const MIN_LINES = 3;
@@ -35,6 +37,13 @@ type Props = {
     skillsOpen?: boolean;
     referencesOpen?: boolean;
     selectedSkillCount?: number;
+    availableSkills?: Skill[];
+    selectedSkills?: AssistantSkillSelection[];
+    skillsLoading?: boolean;
+    skillsError?: string;
+    onSelectSlashSkill?: (skill: Skill) => void;
+    onRequestSkills?: () => void;
+    onInstallSkill?: () => void;
     inputContent?: React.ReactNode;
     permissionMode?: AssistantPermissionMode;
     permissionLocked?: boolean;
@@ -65,6 +74,13 @@ export function CanvasAssistantComposer({
     skillsOpen,
     referencesOpen,
     selectedSkillCount = 0,
+    availableSkills = [],
+    selectedSkills = [],
+    skillsLoading = false,
+    skillsError = "",
+    onSelectSlashSkill,
+    onRequestSkills,
+    onInstallSkill,
     inputContent,
     permissionMode = "canvas",
     permissionLocked,
@@ -73,8 +89,31 @@ export function CanvasAssistantComposer({
     const [contentHeight, setContentHeight] = useState(LINE_HEIGHT);
     const fileInput = useRef<HTMLInputElement>(null);
     const messageInput = useRef<HTMLTextAreaElement>(null);
+    const inputHostRef = useRef<HTMLDivElement>(null);
+    const [selectionRange, setSelectionRange] = useState({ start: 0, end: 0 });
+    const [caretRequest, setCaretRequest] = useState<{ offset: number; key: number } | null>(null);
+    const caretSeqRef = useRef(0);
     const height = Math.min(MAX_LINES * LINE_HEIGHT, Math.max(MIN_LINES * LINE_HEIGHT, contentHeight));
     const canSend = !disabled && (!streaming || canSupplement) && !supplementBusy && !inputBusy && (Boolean(value.trim()) || Boolean(hasAttachments));
+    const effectiveSelectionStart = Math.min(selectionRange.start, value.length);
+    const effectiveSelectionEnd = Math.min(selectionRange.end, value.length);
+    const requestCaretOffset = (offset: number) => {
+        setSelectionRange({ start: offset, end: offset });
+        setCaretRequest({ offset, key: ++caretSeqRef.current });
+    };
+    const slash = useAssistantSlashSkill({
+        value,
+        selectionStart: effectiveSelectionStart,
+        selectionEnd: effectiveSelectionEnd,
+        disabled: disabled || streaming,
+        availableSkills,
+        skillsLoading,
+        skillsError,
+        onChange,
+        onSelectSkill: onSelectSlashSkill,
+        onRequestSkills,
+        onCaretMove: requestCaretOffset,
+    });
 
     useEffect(() => {
         if (!focusRequest) return;
@@ -97,20 +136,40 @@ export function CanvasAssistantComposer({
 
             {inputContent}
 
-            <div className="canvas-assistant-input" style={{ height: height + 14 }}>
+            <div ref={inputHostRef} className="canvas-assistant-input" style={{ height: height + 14 }}>
                 <CanvasResourceMentionTextarea
                     ref={messageInput}
                     value={value}
                     references={references}
                     onChange={onChange}
                     onSubmit={() => { if (canSend) onSend(); }}
+                    onSelectionRangeChange={setSelectionRange}
+                    caretRequest={caretRequest}
+                    onBeforeKeyDown={slash.handleBeforeKeyDown}
+                    onBlur={() => slash.dismiss()}
                     includeAssetLibrary
                     containerClassName="h-full min-h-0"
                     className="thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-1.5 text-[var(--fs-caption)] leading-[21px] !shadow-none !outline-none !ring-0 focus:!shadow-none focus:!outline-none focus:!ring-0 placeholder:text-[var(--muted-foreground)]"
                     onContentSizeChange={setContentHeight}
                     disabled={disabled}
-                    placeholder={streaming ? "补充这次创作的要求" : "描述你的想法，或用 @ 引用素材"}
+                    placeholder={streaming ? "补充这次创作的要求" : "描述你的想法，输入 @ 引用素材，/ 选择技能"}
                     aria-label="给助手的消息"
+                />
+                <CanvasAssistantSlashMenu
+                    open={slash.open}
+                    anchor={inputHostRef.current?.querySelector<HTMLElement>('[role="textbox"], textarea') || inputHostRef.current}
+                    cursorOffset={effectiveSelectionEnd}
+                    query={slash.query}
+                    skills={slash.skills}
+                    selectedSkills={selectedSkills}
+                    loading={skillsLoading}
+                    error={skillsError}
+                    activeIndex={slash.activeIndex}
+                    onActiveIndexChange={slash.setActiveIndex}
+                    onSelect={slash.selectSkill}
+                    onClose={slash.dismiss}
+                    onInstall={onInstallSkill}
+                    onRetry={onRequestSkills}
                 />
             </div>
 

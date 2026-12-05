@@ -2,7 +2,7 @@ import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
-import { canGenerateMediaInPlace } from "@/lib/canvas/canvas-generation-layout";
+import { canGenerateMediaInPlace, findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { nextCanvasVersionLabel } from "@/lib/canvas/canvas-layout";
 import { buildAudioGenerationMetadata, buildVideoGenerationMetadata, clearInPlaceMediaOutputMetadata, generationReferenceUrls, resetGenerationTaskMetadata, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
@@ -13,7 +13,6 @@ import { projectCanvasGenerationSubmission, rebaseCanvasGenerationTarget } from 
 import { audioGeneratedNodeTitle, doubaoAudioOutputNodeTitle, doubaoAudioTrackLabel } from "@/lib/audio-generation";
 import { runningHubDoubaoProviderOptions } from "@/lib/runninghub-doubao-audio";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
-
 import type { CanvasGenerationExecution } from "./canvas-generation-executor-types";
 
 const NODE_STATUS_LOADING = "loading" as const;
@@ -30,6 +29,7 @@ export async function executeVideoGeneration({
     prompt,
     effectivePrompt,
     generationConfig,
+    videoBatchCount,
     generationContext,
     controller,
     projectId,
@@ -49,16 +49,20 @@ export async function executeVideoGeneration({
     onSubmissionPlan,
 }: CanvasGenerationExecution) {
     const spec = nodeSizeFromRatio(generationConfig.size, NODE_DEFAULT_SIZE[CanvasNodeType.Video].width, NODE_DEFAULT_SIZE[CanvasNodeType.Video].height) || NODE_DEFAULT_SIZE[CanvasNodeType.Video];
-    const reuseSourceNode = canGenerateMediaInPlace(sourceNode, CanvasNodeType.Video);
-    const isExistingVideoNode = sourceNode?.type === CanvasNodeType.Video && Boolean(sourceNode.metadata?.content) && !reuseSourceNode;
+    const requestedCount = Math.max(1, Math.min(15, Math.floor(Number(videoBatchCount) || 1)));
+    const hasSourceVideo = sourceNode?.type === CanvasNodeType.Video && Boolean(sourceNode.metadata?.content || sourceNode.metadata?.storageKey);
+    const reuseSourceNode = canGenerateMediaInPlace(sourceNode, CanvasNodeType.Video) && (requestedCount === 1 || !hasSourceVideo);
+    const isExistingVideoNode = hasSourceVideo && !reuseSourceNode;
     const videoId = reuseSourceNode ? nodeId : nanoid();
+    const plannedVideoIds = Array.from({ length: requestedCount }, (_, index) => index === 0 && reuseSourceNode ? nodeId : nanoid());
+    const operationIds = plannedVideoIds.map((_, index) => requestedCount > 1 && clientOperationId ? `${clientOperationId}:${index}` : clientOperationId);
     if (onSubmissionPlan) {
         if (!clientOperationId) throw new Error("生成提交缺少确认标识");
-        await onSubmissionPlan({ sourceNodeId: nodeId, submissions: [{ operationId: clientOperationId, outputNodeIds: [videoId] }] });
+        await onSubmissionPlan({ sourceNodeId: nodeId, submissions: plannedVideoIds.map((targetId, index) => ({ operationId: operationIds[index]!, outputNodeIds: [targetId] })) });
         controller.signal.throwIfAborted();
         if (!(nodesRef?.current || canvasNodes).some(node => node.id === nodeId)) throw new Error("原节点已删除，未开始生成");
     }
-    const versionRootId = isExistingVideoNode && sourceNode ? sourceNode.metadata?.versionOfNodeId || sourceNode.id : undefined;
+    const versionRootId = requestedCount === 1 && isExistingVideoNode && sourceNode ? sourceNode.metadata?.versionOfNodeId || sourceNode.id : undefined;
     const parent = sourceNode?.position || { x: 0, y: 0 };
     const videoGenerationMetadata = buildVideoGenerationMetadata(sourceNode, generationContext, generationConfig);
     const sourceVideoDurationMs = generationContext.referenceVideos.find((video) => Number(video.durationMs) > 0)?.durationMs;
@@ -96,12 +100,24 @@ export async function executeVideoGeneration({
             generatedFromNodeId: nodeId,
         }),
     };
-    registerPendingNodeIds([videoId]);
+    const batchCount = requestedCount;
+    const batchNodes: CanvasNodeData[] = batchCount > 1
+        ? plannedVideoIds.slice(1).map((id, index) => {
+              return {
+                  ...videoNode,
+                  id,
+                  position: { x: videoNode.position.x, y: videoNode.position.y + (index + 1) * (videoNode.height + 48) },
+                  metadata: { ...videoNode.metadata },
+              };
+          })
+        : [];
+    const allVideoIds = [videoId, ...batchNodes.map((node) => node.id)];
+    registerPendingNodeIds(allVideoIds);
     // 待生成版本先加入版本族，但只有成功结果才能替换当前主版本。
     const applyVideoNodes = (current: CanvasNodeData[]): CanvasNodeData[] => {
-        if (reuseSourceNode) return current.map((node) => (node.id === nodeId ? rebaseCanvasGenerationTarget(node, videoNode, sourceNode) : node));
-        if (!isExistingVideoNode || !sourceNode) return [...current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), videoNode];
-        const rootId = versionRootId!;
+        if (reuseSourceNode) return [...current.map((node) => (node.id === nodeId ? rebaseCanvasGenerationTarget(node, videoNode, sourceNode) : node)), ...batchNodes];
+        if (!versionRootId || !sourceNode) return [...current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), videoNode, ...batchNodes];
+        const rootId = versionRootId;
         const nextLabel = nextCanvasVersionLabel(rootId, current);
         const hasPrimaryVersion = current.some((node) => (node.metadata?.versionOfNodeId || node.id) === rootId && node.metadata?.versionPrimary);
         return [
@@ -114,11 +130,14 @@ export async function executeVideoGeneration({
     };
     const storedVideoProject = projectId ? useCanvasStore.getState().projects.find((project) => project.id === projectId) : undefined;
     const workingVideoConnections = storedVideoProject?.connections?.length ? storedVideoProject.connections : canvasConnections;
-    const newVideoConnections: CanvasConnection[] = reuseSourceNode
-        ? []
-        : !isExistingVideoNode
-          ? [{ id: nanoid(), fromNodeId: nodeId, toNodeId: videoId }]
-          : workingVideoConnections.filter((connection) => connection.toNodeId === nodeId).map((connection) => ({ ...connection, id: nanoid(), toNodeId: videoId }));
+    const inheritedVideoConnections = workingVideoConnections.filter((connection) => connection.toNodeId === nodeId);
+    const newVideoConnections: CanvasConnection[] = plannedVideoIds.flatMap((targetId) => {
+        if (targetId === nodeId) return [];
+        if (isExistingVideoNode || reuseSourceNode) {
+            return inheritedVideoConnections.map((connection) => ({ ...connection, id: nanoid(), toNodeId: targetId }));
+        }
+        return [{ id: nanoid(), fromNodeId: nodeId, toNodeId: targetId }];
+    });
     const workingNodes = nodesRef?.current?.length ? nodesRef.current : storedVideoProject?.nodes?.length ? storedVideoProject.nodes : canvasNodes;
     if (workingNodes?.length) {
         const nextNodes = applyVideoNodes(workingNodes);
@@ -138,43 +157,63 @@ export async function executeVideoGeneration({
     }
 
     startGenerationRequest(videoId, nodeId, nodeId, controller);
+    const batchControllers = batchNodes.map((node) => {
+        const batchController = new AbortController();
+        startGenerationRequest(node.id, nodeId, nodeId, batchController);
+        return { nodeId: node.id, controller: batchController };
+    });
     try {
-        await runCanvasGenerationTaskToConsumer(
-            {
-                projectId,
-                nodeId: videoId,
-                ...retryContext,
-                ...(clientOperationId ? { clientOperationId } : {}),
-                mode: "video",
-                resolveReferenceLinks,
-                prompt: effectivePrompt,
-                config: generationConfig,
-                referenceImages: generationContext.referenceImages,
-                referenceVideos: generationContext.referenceVideos,
-                referenceAudios: generationContext.referenceAudios,
-                signal: controller.signal,
-                metadata: {
-                    sourceNodeId: nodeId,
-                    ...taskContext,
-                    resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
-                    resolvedCharacterVoices: generationContext.resolvedCharacterVoices,
-                    promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
-                    promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
-                    ...(sourceVideoDurationMs ? { sourceDurationMs: sourceVideoDurationMs } : {}),
-                    ...(runningHubProviderOptions ? { providerOptions: { ...(taskContext?.providerOptions as Record<string, unknown> | undefined), ...runningHubProviderOptions } } : {}),
-                    ...videoGenerationMetadata,
-                    ...styleMetadata,
-                    ...skillMetadata,
+        const runVideo = (targetNodeId: string, targetController: AbortController, operationId: string | undefined) =>
+            runCanvasGenerationTaskToConsumer(
+                {
+                    projectId,
+                    nodeId: targetNodeId,
+                    ...retryContext,
+                    ...(operationId ? { clientOperationId: operationId } : {}),
+                    mode: "video",
+                    resolveReferenceLinks,
+                    prompt: effectivePrompt,
+                    config: generationConfig,
+                    singleVideoTask: targetCount > 1,
+                    referenceImages: generationContext.referenceImages,
+                    referenceVideos: generationContext.referenceVideos,
+                    referenceAudios: generationContext.referenceAudios,
+                    signal: targetController.signal,
+                    metadata: {
+                        sourceNodeId: nodeId,
+                        ...taskContext,
+                        resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
+                        resolvedCharacterVoices: generationContext.resolvedCharacterVoices,
+                        promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
+                        promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
+                        ...(sourceVideoDurationMs ? { sourceDurationMs: sourceVideoDurationMs } : {}),
+                        ...(runningHubProviderOptions ? { providerOptions: { ...(taskContext?.providerOptions as Record<string, unknown> | undefined), ...runningHubProviderOptions } } : {}),
+                        ...videoGenerationMetadata,
+                        ...styleMetadata,
+                        ...skillMetadata,
+                    },
                 },
-            },
-            {
-                onSubmission: (metadata) => projectCanvasGenerationSubmission(nodesRef, setNodes, [videoId], metadata),
-                bindTask: (task) => bindGenerationTask(videoId, task),
-                consumeTask: (task) => applyGenerationTaskResult(videoId, task),
-            },
-        );
+                {
+                    onSubmission: (metadata) => projectCanvasGenerationSubmission(nodesRef, setNodes, [targetNodeId], metadata),
+                    bindTask: (task) => bindGenerationTask(targetNodeId, task),
+                    consumeTask: (task) => applyGenerationTaskResult(targetNodeId, task),
+                },
+            );
+        const targetCount = 1 + batchControllers.length;
+        const results = await Promise.allSettled([
+            runVideo(videoId, controller, operationIds[0]),
+            ...batchControllers.map((item, index) =>
+                runVideo(item.nodeId, item.controller, operationIds[index + 1]),
+            ),
+        ]);
+        const failures = results.filter((result) => result.status === "rejected");
+        if (targetCount > 1 && failures.length) {
+            const first = failures[0];
+            throw first.status === "rejected" ? first.reason : new Error("视频批量生成失败");
+        }
     } finally {
         finishGenerationRequest(videoId, controller);
+        for (const item of batchControllers) finishGenerationRequest(item.nodeId, item.controller);
     }
 }
 

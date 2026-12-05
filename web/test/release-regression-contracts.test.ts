@@ -73,6 +73,63 @@ describe("release regression source contracts", () => {
         expect(audio).toContain("referenceAudios: generationContext.referenceAudios");
     });
 
+    test("keeps video batches, per-item cancellation and local compliance labels aligned with BeefTV", () => {
+        const videoOptions = source("lib/video-generation-options.ts");
+        const videoSettings = source("components/video-settings-panel.tsx");
+        const executor = source("pages/canvas/canvas-media-generation-executors.ts");
+        const batchHook = source("pages/canvas/use-canvas-generation-batches.ts");
+        const nodeOutline = source("pages/canvas/project.tsx");
+        const editorDialogs = source("pages/canvas/canvas-project-editor-dialogs.tsx");
+        const operation = rootSource("backend/internal/operations/canvas_video_derive.go");
+        expect(videoOptions).toContain("VIDEO_GENERATION_COUNTS = [1, 2, 3] as const");
+        expect(videoOptions).toContain("MAX_VIDEO_GENERATION_COUNT = 15");
+        expect(videoSettings).toContain('aria-label="生成条数"');
+        expect(videoSettings).toContain("<VideoCountControl");
+        expect(executor).toContain("batchControllers");
+        expect(executor).toContain("Promise.allSettled");
+        expect(executor).toContain("targetCount > 1");
+        expect(batchHook).toContain("partitionRetryableBatchItems");
+        expect(nodeOutline).toContain("generation.cancelNodeGeneration");
+        expect(editorDialogs).toContain("<CanvasAudioStemSeparationDialog");
+        expect(editorDialogs).toContain("<CanvasVideoDubbingDialog");
+        expect(editorDialogs).toContain("<CanvasVideoTranslationDialog");
+        expect(operation).toContain('ID:              "canvas.video.add_label"');
+        expect(operation).toContain('Summary:         "给画布视频节点免费添加本地合规标识角标');
+        const projectPage = source("pages/canvas/project.tsx");
+        expect(projectPage).toContain("if (node.metadata?.seedAudioToolOperation)");
+        expect(projectPage).toContain("mediaTools.openAudioStemSeparation(source)");
+        expect(projectPage).toContain("mediaTools.openVideoDubbing(source)");
+        expect(projectPage).toContain("mediaTools.openVideoTranslation(source)");
+        const composer = source("pages/canvas/canvas-assistant-composer.tsx");
+        const sidebar = source("pages/canvas/canvas-assistant-sidebar.tsx");
+        const mentionInput = source("components/canvas/canvas-resource-mention-textarea.tsx");
+        expect(composer).toContain("useAssistantSlashSkill({");
+        expect(composer).toContain("<CanvasAssistantSlashMenu");
+        expect(composer).toContain("onBeforeKeyDown={slash.handleBeforeKeyDown}");
+        expect(sidebar).toContain("onSelectSlashSkill={(skill) => setSelectedSkills");
+        expect(mentionInput).toContain("if (onBeforeKeyDown?.(event)) return;");
+        const turnView = source("pages/canvas/canvas-assistant-turn.tsx");
+        expect(turnView).toContain("resolveTurnComparisonGroup(turn, nodes)");
+        expect(turnView).toContain("<CanvasAssistantVersionCompareCard");
+        expect(sidebar).toContain("buildCandidatePickPrompt(candidate, action)");
+        expect(sidebar).toContain("props.onSetPrimaryVersion?.(candidate.node.id)");
+        const assistantSoundSettings = source("pages/settings/assistant-settings-pane.tsx");
+        expect(assistantSoundSettings).toContain("TASK_COMPLETION_SOUND_PRESETS.map");
+        expect(assistantSoundSettings).toContain('aria-label="任务完成提示音样式"');
+        expect(assistantSoundSettings).toContain('aria-label="试听提示音"');
+        expect(assistantSoundSettings).toContain("playTaskCompletionChime({ force: true, preset: soundPreset })");
+        const promptPanel = source("components/canvas/canvas-node-prompt-panel.tsx");
+        expect(promptPanel).toContain("canvas-node-composer-audio-toggle");
+        expect(promptPanel).toContain('aria-label={config.videoGenerateAudio === "true" ? "生成声音：已开启，点击关闭" : "生成声音：已关闭，点击开启"}');
+        expect(promptPanel).toContain("generateAudio: next");
+        const store = rootSource("backend/internal/operations/store.go");
+        expect(store).toContain("runsOutsideOperationTx(req.Op)");
+        expect(store).toContain('"canvas.video.extract_frames", "canvas.video.separate_audio", "canvas.video.add_label"');
+        expect(store).toContain('"canvas.media.upscale", "canvas.video.smart_erase"');
+        expect(store).toContain("time.Since(existing.CreatedAt) >= runningReceiptLease(req.Op)");
+        expect(store).toContain('Conflict("operation_superseded"');
+    });
+
     test("keeps global styles independent of removed production packages", () => {
         expect(source("styles/globals.css")).not.toContain('@import "shadcn/tailwind.css"');
     });
@@ -116,7 +173,8 @@ describe("release regression source contracts", () => {
         expect(topBar).not.toContain("模型配置");
         expect(accountCard).toContain('to="/settings?section=assistant"');
         expect(accountBlock).toContain('to="/settings?section=assistant"');
-        expect(commandPalette).toContain('toolEntry("settings", "/settings?section=assistant")');
+        expect(commandPalette).toContain("设置 · 助手设置");
+        expect(commandPalette).toContain("设置 · 存储与缓存");
     });
 
     test("keeps video model-first selection and automatic mode routing", () => {
@@ -158,6 +216,26 @@ describe("release regression source contracts", () => {
         expect(source("pages/projects/detail/smart-film-whole-film-prompt.ts")).not.toContain("smartFilmSkillStagePrompt");
         expect(board).toContain("整片视频提示词 · 可编辑");
         expect(board).toContain("技能规范会在提交时自动附加");
+    });
+
+    test("keeps workspace video default audio complete and source-backed", () => {
+        const config = source("lib/canvas/canvas-generation-config.ts");
+        const store = source("stores/use-workspace-preferences-store.ts");
+        const preferenceApi = source("services/api/workspace-preferences.ts");
+        const settings = source("pages/settings/assistant-settings-pane.tsx");
+        expect(config).toContain("resolveCanvasVideoAudio");
+        expect(config).toContain("requestedVideoAudio ?? generationDefaults.videoGenerateAudio");
+        expect(config).toContain("resolveWorkspaceVideoAudioOverride");
+        expect(preferenceApi).toContain('normalized === "on" || normalized === "off" || normalized === "model"');
+        expect(store).toContain('"/assistant/workspace-preferences"');
+        expect(settings).toContain('aria-label="视频默认声音"');
+        expect(settings).toContain("节点上手动切换仍然优先");
+        const handler = readFileSync(new URL("../../backend/internal/handler/assistant_settings.go", import.meta.url), "utf8");
+        expect(handler).toContain("workspacePreferences.Update(userID, req)");
+        expect(handler).toContain("DisallowUnknownFields");
+        const backendStore = readFileSync(new URL("../../backend/internal/workspacesettings/store.go", import.meta.url), "utf8");
+        expect(backendStore).toContain('case "model", "on", "off"');
+        expect(backendStore).toContain('"users", userKey(userID), preferencesFileName');
     });
 
     test("does not require a production budget before using the assistant", () => {
@@ -367,5 +445,43 @@ describe("release regression source contracts", () => {
         expect(media).toContain("policy.RunningHubUpload != nil && !resource.UsesObjectStorage()");
         expect(media).toContain("runningHubUploadReferenceURL");
         expect(policy).toContain("policy.RunningHubUpload = runningHubUploadPolicy(input.Config)");
+    });
+
+    test("keeps paid media approvals host-scoped and single-use", () => {
+        const approvalRoute = rootSource("backend/internal/handler/assistant_tool_approval.go");
+        const precheck = rootSource("backend/internal/operations/tool_precheck.go");
+        const media = rootSource("backend/internal/operations/canvas_media_process.go");
+        const schema = rootSource("backend/internal/database/local_schema.go");
+        expect(approvalRoute).toContain("仅内置助手宿主可以执行工具预检");
+        expect(approvalRoute).toContain("agent_token_cannot_approve");
+        expect(approvalRoute).toContain("dispatchToolApprovalSignal");
+        expect(precheck).not.toContain('case "canvas.generation.submit"');
+        expect(precheck).toContain("not_paid_tool");
+        expect(media).toContain("ConsumeApprovedToolApprovalForCallInTx");
+        expect(media).toContain("single-call approval is itself the paid authorization");
+        expect(schema).toContain('name: "assistant-tool-approvals"');
+        expect(schema).toContain("CurrentSchemaVersion int64 = 53");
+    });
+
+    test("keeps active summaries and the workspace capsule wired to in-place approvals", () => {
+        const summary = rootSource("backend/internal/handler/assistant_active_summary.go");
+        const store = source("stores/use-workspace-multi-project-store.ts");
+        const capsule = source("components/layout/workspace-running-capsule.tsx");
+        const activeProjects = source("components/layout/workspace-active-projects.tsx");
+        const topBar = source("pages/canvas/canvas-project-top-bar.tsx");
+        const sidebar = source("components/layout/workspace-sidebar-nav.tsx");
+        expect(summary).toContain("ListPendingToolApprovalsInTx");
+        expect(summary).toContain("hostReachable");
+        expect(store).toContain("hostReachable");
+        expect(store).toContain("A temporary host outage must not erase running sessions or approvals");
+        expect(store).toContain("markCanvasVisited");
+        expect(capsule).toContain("待确认 ${approvalCount}");
+        expect(capsule).toContain("确认放行");
+        expect(capsule).toContain("拒绝");
+        expect(activeProjects).toContain("buildProjectBuckets");
+        expect(activeProjects).toContain("仅看进行中");
+        expect(activeProjects).toContain("workspace-project-status-dot");
+        expect(topBar).toContain("WorkspaceRunningCapsule");
+        expect(sidebar).toContain("WorkspaceActiveProjects");
     });
 });

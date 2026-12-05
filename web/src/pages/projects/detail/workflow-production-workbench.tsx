@@ -539,9 +539,8 @@ export default function WorkflowProductionWorkbench(props: WorkflowProductionWor
         if (mode === "image") {
             const missingProducts = missingPrimaryProductReferences(
                 `${input.values.imagePrompt || input.values.plotDescription}\n${input.values.action}`,
-                detail.project.name,
+                productName,
                 supplementedContext.mentionReferences,
-                detail.assetCandidates,
             );
             if (missingProducts.length) {
                 throw new Error(`本镜出现核心产品“${missingProducts.join("、")}”，但当前没有绑定产品参考图。请先在镜头资产中添加对应产品图`);

@@ -49,9 +49,9 @@ export function getAddNodeMenuCommands(): AddNodeMenuCommand[] {
  * 将已注册的插件画布节点转换为添加菜单命令。
  * 这部分按需生成，避免远程/延迟加载的插件必须在工具定义模块初始化前完成注册。
  */
-function getPluginNodeMenuCommands(): AddNodeMenuCommand[] {
+function getPluginNodeMenuCommands(suppressedNodeTypes?: ReadonlySet<string>): AddNodeMenuCommand[] {
     return listCreatableNodeDefinitions()
-        .filter((definition) => Boolean(definition.plugin))
+        .filter((definition) => Boolean(definition.plugin) && !suppressedNodeTypes?.has(definition.type))
         .map((definition, index) => {
             const pluginId = definition.plugin!.pluginId;
             const FallbackIcon = definition.type === ART_CRITIQUE_NODE_TYPE ? ScanSearch : Sparkles;
@@ -116,7 +116,32 @@ export function resolveNodeToolbarPlacement(tool: ToolDefinition, ctx: ToolConte
 
 /** 解析添加节点菜单命令——合并插件节点后按 applicable 过滤并排序。 */
 export function resolveAddNodeMenuCommands(ctx: AddNodeMenuContext): AddNodeMenuCommand[] {
-    return [...getAddNodeMenuCommands(), ...getPluginNodeMenuCommands()].filter((command) => !command.applicable || command.applicable(ctx)).sort((a, b) => a.defaultOrder - b.defaultOrder);
+    const explicitCommands = getAddNodeMenuCommands().filter((command) => !command.applicable || command.applicable(ctx));
+    const definitions = listCreatableNodeDefinitions().filter((definition) => Boolean(definition.plugin));
+    const definitionsByPlugin = new Map<string, typeof definitions>();
+    for (const definition of definitions) {
+        const pluginId = definition.plugin!.pluginId;
+        const list = definitionsByPlugin.get(pluginId) || [];
+        list.push(definition);
+        definitionsByPlugin.set(pluginId, list);
+    }
+    const suppressedNodeTypes = new Set<string>();
+    for (const command of explicitCommands) {
+        if (command.targetNodeType) suppressedNodeTypes.add(command.targetNodeType);
+        const match = /^plugin:([^:]+):addNodeMenu:(.+)$/.exec(command.id);
+        if (!match) continue;
+        const [, pluginId, menuEntryId] = match;
+        const pluginDefinitions = definitionsByPlugin.get(pluginId) || [];
+        const matched = pluginDefinitions.filter((definition) =>
+            menuEntryId === definition.type
+            || menuEntryId === `${definition.type}-add`
+            || command.label === definition.label,
+        );
+        for (const definition of matched) suppressedNodeTypes.add(definition.type);
+        if (!matched.length && pluginDefinitions.length === 1) suppressedNodeTypes.add(pluginDefinitions[0]!.type);
+    }
+    const autoPluginCommands = getPluginNodeMenuCommands(suppressedNodeTypes).filter((command) => !command.applicable || command.applicable(ctx));
+    return [...explicitCommands, ...autoPluginCommands].sort((a, b) => a.defaultOrder - b.defaultOrder);
 }
 
 /**
