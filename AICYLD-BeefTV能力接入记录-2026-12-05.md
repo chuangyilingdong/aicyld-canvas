@@ -116,13 +116,29 @@ AICYLD 适配：
 验收：
 
 - `bun run verify:release-guard`：通过。
-  - 前端 335 pass / 0 fail。
+  - 前端门禁全部通过，包含新增助手模型显示回归。
   - Agent Host 84 pass / 0 fail。
   - 相关 Go 门禁全部通过。
 - `bun run build`：通过，包含 TypeScript、Vite 和 bundle budget。
 - `go test ./internal/platformchannels ./internal/protocol ./internal/generation` 专项测试：通过。
 
-本轮没有提交真实 RunningHub 付费任务，也没有部署生产。真实分轨、配音、翻配结果与退款仍需在获得账户和付费授权后做最小样本验收。
+本轮没有提交真实 RunningHub 付费任务。真实分轨、配音、翻配结果与退款仍需在获得账户和付费授权后做最小样本验收。
+
+## 托管助手模型显示修复（2026-12-05）
+
+排查线上轮次 `a28dd35fdfdda4eca4a77417` 时确认：前端助手模型下拉框显示 `deepseek/deepseek-v4.1-flash`，但 Agent Host 进程实际使用平台配置的 `openai/gpt-6.2-sol-saver`。宿主连续三次返回 429 限流，最终归类为 `provider_rate_limited`；该轮没有工具调用或画布改动。
+
+根因：
+
+- 托管模式只有一个平台管理的 Agent Host 进程，浏览器本地 `assistantModel` 不会改变该进程模型。
+- 原选择器在托管模式仍允许本地选择，造成显示模型与实际执行模型不一致。
+
+修复：
+
+- 托管模式只显示 `/assistant/status` 返回的宿主实际模型，并锁定选择器。
+- 宿主状态缺失时不回退到本地旧模型，避免再次显示错误模型。
+- 本地模式仍保留模型选择能力。
+- 增加 `assistant-model-picker.test.ts`，纳入 `verify:release-guard`。
 
 ## 尚未完成
 
@@ -138,4 +154,4 @@ AICYLD 适配：
 - 不改写 AICYLD 预算语义来凑 BeefTV UI。
 - 不凭印象新增 UI、轮询、审批状态机、计费或结果字段。
 - 任何用户可见修复继续加入 `verify:release-guard`。
-- 本轮没有部署生产。
+- 本轮已随 `v2.1.3-aicyld.228` 部署生产，详见同目录发布报告。
