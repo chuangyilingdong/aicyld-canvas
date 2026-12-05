@@ -67,6 +67,12 @@ export const SEED_AUDIO_STEM_TYPE_LABELS: Record<string, string> = {
     other: "其他音轨",
 };
 
+export const DEFAULT_STEM_SEPARATION_PROMPT = "请拆分人声、背景音乐和音效";
+
+export function resolveStemSeparationPrompt(value: string): string {
+    return value.trim() || DEFAULT_STEM_SEPARATION_PROMPT;
+}
+
 export function findDeclaredMediaTool(
     config: AiConfig,
     kind: "audio" | "video",
@@ -120,7 +126,15 @@ function capabilityFromModelConfig(profile: SeedAudioProfile, kind: "audio" | "v
         controls: {
             output_format: { type: "string", enum: declared.formats, default: declared.formats[0] },
             sample_rate: { type: "number", enum: declared.sampleRates, default: 44100 },
-            ...(operation === "video_translation" ? { target_language: { type: "string", enum: Object.keys(SEED_AUDIO_TRANSLATION_LANG_LABELS), default: "en" }, dialogue_enhancement: { type: "string", enum: ["off", "low", "medium", "high"], default: "off" } } : {}),
+            ...(operation === "video_translation"
+                ? {
+                      target_language: { type: "string", enum: Object.keys(SEED_AUDIO_TRANSLATION_LANG_LABELS), default: "en" },
+                      dialogue_enhancement: { type: "string", enum: ["off", "low", "medium", "high"], default: "off" },
+                      translation_glossaries: { type: "boolean", default: false },
+                      custom_target_subtitle: { type: "boolean", default: false },
+                      companion_audio_format: { type: "boolean", default: false },
+                  }
+                : {}),
         },
     };
 }

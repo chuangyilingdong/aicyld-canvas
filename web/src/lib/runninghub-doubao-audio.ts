@@ -56,14 +56,15 @@ export function isRunningHubDoubaoVideoDubbing(config: AiConfig, model = config.
     return runningHubDoubaoEndpoint(config, model) === RUNNINGHUB_DOUBAO_AUDIO_ENDPOINTS.dubbing;
 }
 
-export function runningHubDoubaoProviderOptions(config: AiConfig) {
+export function runningHubDoubaoProviderOptions(
+    config: AiConfig,
+    overrides?: { targetLanguage?: string; dialogueEnhancement?: string },
+) {
     if (!isRunningHubDoubaoVideoDubbing(config)) return undefined;
-    const targetLanguage = runningHubDubbingLanguageOptions.some((item) => item.value === config.runningHubDubbingTargetLanguage)
-        ? config.runningHubDubbingTargetLanguage!
-        : "en";
-    const dialogueEnhancement = runningHubDialogueEnhancementOptions.some((item) => item.value === config.runningHubDialogueEnhancement)
-        ? config.runningHubDialogueEnhancement!
-        : "off";
+    const requestedLanguage = overrides?.targetLanguage ?? config.runningHubDubbingTargetLanguage;
+    const requestedEnhancement = overrides?.dialogueEnhancement ?? config.runningHubDialogueEnhancement;
+    const targetLanguage = runningHubDubbingLanguageOptions.some((item) => item.value === requestedLanguage) ? requestedLanguage! : "en";
+    const dialogueEnhancement = runningHubDialogueEnhancementOptions.some((item) => item.value === requestedEnhancement) ? requestedEnhancement! : "off";
     return {
         "runninghub-standard-video": {
             targetLanguage,

@@ -29,10 +29,19 @@ func TestRunningHubDoubaoPayloadContracts(t *testing.T) {
 			Prompt:       "生成一段旁白",
 			Audios:       []MediaReference{audio},
 			OutputFormat: "wav",
-			Extra:        map[string]any{"audioFormat": "ogg_opus"},
+			Extra: map[string]any{
+				"audioFormat":     "wav",
+				"audioSampleRate": "16000",
+				"audioSpeed":      "1.1",
+				"audioVolume":     "0.9",
+				"audioPitch":      "3",
+			},
 		})
-		if body["prompt"] != "生成一段旁白" || body["outputFormat"] != "ogg_opus" || body["sampleRate"] != "44100" {
+		if body["prompt"] != "生成一段旁白" || body["outputFormat"] != "wav" || body["sampleRate"] != "16000" {
 			t.Fatalf("audio generation body = %#v", body)
+		}
+		if body["speechRate"] != 10 || body["loudnessRate"] != -10 || body["pitchRate"] != 3 {
+			t.Fatalf("audio generation speech controls = %#v", body)
 		}
 		if values := body["audioUrls"].([]string); len(values) != 1 || values[0] != audio.URL {
 			t.Fatalf("audioUrls = %#v", body["audioUrls"])
@@ -55,8 +64,9 @@ func TestRunningHubDoubaoPayloadContracts(t *testing.T) {
 			Model:  RunningHubDoubaoAudioSeparationEndpoint,
 			Prompt: "分离人声和背景音乐",
 			Audios: []MediaReference{audio},
+			Extra:  map[string]any{"audioSampleRate": "24000"},
 		})
-		if body["outputFormat"] != "wav" || len(body["audioUrls"].([]string)) != 1 {
+		if body["outputFormat"] != "wav" || body["sampleRate"] != "24000" || len(body["audioUrls"].([]string)) != 1 {
 			t.Fatalf("separation body = %#v", body)
 		}
 	})
@@ -67,10 +77,19 @@ func TestRunningHubDoubaoPayloadContracts(t *testing.T) {
 			Prompt: "这是完整台词",
 			Videos: []MediaReference{video},
 			Audios: []MediaReference{audio},
-			Extra:  map[string]any{"audioFormat": "wav"},
+			Extra: map[string]any{
+				"audioFormat":     "ogg_opus",
+				"audioSampleRate": "16000",
+				"audioSpeed":      "0.5",
+				"audioVolume":     "2",
+				"audioPitch":      "-12",
+			},
 		})
-		if body["videoUrl"] != video.URL || len(body["audioUrls"].([]string)) != 1 || body["prompt"] != "这是完整台词" || body["outputFormat"] != "wav" {
+		if body["videoUrl"] != video.URL || len(body["audioUrls"].([]string)) != 1 || body["prompt"] != "这是完整台词" || body["outputFormat"] != "ogg_opus" || body["sampleRate"] != "48000" {
 			t.Fatalf("voice over body = %#v", body)
+		}
+		if body["speechRate"] != -50 || body["loudnessRate"] != 100 || body["pitchRate"] != -12 {
+			t.Fatalf("voice over speech controls = %#v", body)
 		}
 	})
 

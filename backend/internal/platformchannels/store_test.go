@@ -330,6 +330,54 @@ func TestPersistedBuiltinProfileCapabilityIsRepairedFromShippedDefaults(t *testi
 	}
 }
 
+func TestPublicChannelsExposeDedicatedRunningHubMediaTools(t *testing.T) {
+	channels := PublicChannels(Defaults())
+	var runningHub map[string]any
+	for _, channel := range channels {
+		if channel["id"] == "aicyld-runninghub" {
+			runningHub = channel
+			break
+		}
+	}
+	if runningHub == nil {
+		t.Fatal("RunningHub public channel is missing")
+	}
+	profiles, _ := runningHub["modelProfiles"].([]any)
+	want := map[string]struct {
+		kind      string
+		operation string
+	}{
+		"rh-doubao-seed-audio-1.5-separation": {kind: "audio", operation: "stem_separation"},
+		"rh-doubao-seed-audio-1.5-voice-over": {kind: "audio", operation: "video_dubbing"},
+		"rh-doubao-seed-audio-1.5-dubbing":    {kind: "video", operation: "video_translation"},
+	}
+	seen := make(map[string]bool, len(want))
+	for _, raw := range profiles {
+		profile, _ := raw.(map[string]any)
+		model, _ := profile["model"].(string)
+		expected, ok := want[model]
+		if !ok {
+			continue
+		}
+		capabilities, _ := profile["mediaCapabilities"].(map[string]any)
+		capability, _ := capabilities[expected.kind].(map[string]any)
+		operations, _ := capability["operations"].([]any)
+		if len(operations) != 1 || operations[0] != expected.operation {
+			t.Fatalf("%s public media capability = %#v", model, capability)
+		}
+		if version, _ := profile["mediaCapabilitiesVersion"].(string); version == "" {
+			t.Fatalf("%s public media capability version is missing", model)
+		}
+		if _, leaked := profile["providerModelKey"]; leaked {
+			t.Fatalf("%s leaked the upstream provider model key", model)
+		}
+		seen[model] = true
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("public media tool profiles = %#v, want %d", seen, len(want))
+	}
+}
+
 func TestSeedance25ProfileAllowsThirtySeconds(t *testing.T) {
 	type durationConfig struct {
 		Video struct {

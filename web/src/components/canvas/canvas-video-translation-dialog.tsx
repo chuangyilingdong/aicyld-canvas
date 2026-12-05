@@ -53,6 +53,15 @@ export function CanvasVideoTranslationDialog({ node, open, onClose, onConfirm }:
         return codes.map((code) => ({ value: code, label: translationLanguageLabel(code, tool?.capability) }));
     }, [tool]);
     const enhancementOptions = useMemo(() => allowedDialogueEnhancementOptions(tool?.capability), [tool]);
+    const controls = tool?.capability.controls;
+    const supportsGlossaries = controls?.translation_glossaries?.default !== false;
+    const supportsSubtitle = controls?.custom_target_subtitle?.default !== false;
+    const supportsCompanionAudio = controls?.companion_audio_format?.default !== false;
+    const auxOptions = [
+        { label: "无", value: "none" },
+        ...(supportsGlossaries ? [{ label: "术语表", value: "glossaries" }] : []),
+        ...(supportsSubtitle ? [{ label: "目标字幕 SRT", value: "subtitle" }] : []),
+    ];
 
     const [targetLanguage, setTargetLanguage] = useState("en");
     const [dialogueEnhancement, setDialogueEnhancement] = useState("off");
@@ -154,7 +163,9 @@ export function CanvasVideoTranslationDialog({ node, open, onClose, onConfirm }:
         >
             <div className="space-y-4">
                 <p className="text-xs leading-relaxed" style={{ color: theme.node.muted }}>
-                    将中/英文视频自动翻译为目标语言并保持原说话人音色与情绪，同步输出翻译视频、配音音轨与双语字幕
+                    {supportsCompanionAudio
+                        ? "将中/英文视频自动翻译为目标语言并保持原说话人音色与情绪，同步输出翻译视频、配音音轨与双语字幕"
+                        : "将中/英文视频自动翻译为目标语言并保持原说话人音色与情绪；当前模型将翻配音轨合并在视频中输出"}
                 </p>
                 {!tool ? (
                     <div className="rounded-[var(--r-md)] border px-3 py-2.5 text-xs" style={{ borderColor: theme.node.edge, color: theme.node.muted }}>
@@ -185,20 +196,17 @@ export function CanvasVideoTranslationDialog({ node, open, onClose, onConfirm }:
                     </div>
                 </div>
 
-                <div className="space-y-2 rounded-[var(--r-md)] border px-3 py-2.5" style={{ borderColor: theme.node.edge, background: theme.node.panel }}>
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium">翻译辅助（术语表与自定义目标字幕二选一）</span>
-                        <Segmented
-                            size="small"
-                            value={auxMode}
-                            options={[
-                                { label: "无", value: "none" },
-                                { label: "术语表", value: "glossaries" },
-                                { label: "目标字幕 SRT", value: "subtitle" },
-                            ]}
-                            onChange={(val) => setAuxMode(val as AuxMode)}
-                        />
-                    </div>
+                {auxOptions.length > 1 ? (
+                    <div className="space-y-2 rounded-[var(--r-md)] border px-3 py-2.5" style={{ borderColor: theme.node.edge, background: theme.node.panel }}>
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium">翻译辅助（术语表与自定义目标字幕二选一）</span>
+                            <Segmented
+                                size="small"
+                                value={auxMode}
+                                options={auxOptions}
+                                onChange={(val) => setAuxMode(val as AuxMode)}
+                            />
+                        </div>
 
                     {auxMode === "glossaries" ? (
                         <div className="space-y-2 pt-1">
@@ -277,36 +285,39 @@ export function CanvasVideoTranslationDialog({ node, open, onClose, onConfirm }:
                             />
                         </div>
                     ) : null}
-                </div>
+                    </div>
+                ) : null}
 
-                <div className="grid gap-3 sm:grid-cols-[1.35fr_1fr]">
-                    <div className="space-y-1.5">
-                        <div className="text-xs font-medium">伴随音轨格式</div>
-                        <Segmented
-                            block
-                            value={outputFormat}
-                            options={formats.map((f) => ({ label: f.label, value: f.value }))}
-                            onChange={(val) => {
-                                const next = String(val);
-                                setOutputFormat(next);
-                                if (next === "ogg_opus") setSampleRate("48000");
-                            }}
-                        />
-                    </div>
-                    <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium">采样率</span>
-                            {outputFormat === "ogg_opus" ? <span style={{ color: theme.node.muted }}>固定 48 kHz</span> : null}
+                {supportsCompanionAudio ? (
+                    <div className="grid gap-3 sm:grid-cols-[1.35fr_1fr]">
+                        <div className="space-y-1.5">
+                            <div className="text-xs font-medium">伴随音轨格式</div>
+                            <Segmented
+                                block
+                                value={outputFormat}
+                                options={formats.map((f) => ({ label: f.label, value: f.value }))}
+                                onChange={(val) => {
+                                    const next = String(val);
+                                    setOutputFormat(next);
+                                    if (next === "ogg_opus") setSampleRate("48000");
+                                }}
+                            />
                         </div>
-                        <Select
-                            className="w-full"
-                            disabled={outputFormat === "ogg_opus"}
-                            value={effectiveSampleRate}
-                            onChange={(val) => setSampleRate(String(val))}
-                            options={sampleRates.map((sr) => ({ value: String(sr), label: audioSampleRateLabel(sr) }))}
-                        />
+                        <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-medium">采样率</span>
+                                {outputFormat === "ogg_opus" ? <span style={{ color: theme.node.muted }}>固定 48 kHz</span> : null}
+                            </div>
+                            <Select
+                                className="w-full"
+                                disabled={outputFormat === "ogg_opus"}
+                                value={effectiveSampleRate}
+                                onChange={(val) => setSampleRate(String(val))}
+                                options={sampleRates.map((sr) => ({ value: String(sr), label: audioSampleRateLabel(sr) }))}
+                            />
+                        </div>
                     </div>
-                </div>
+                ) : null}
             </div>
         </AppModal>
     );

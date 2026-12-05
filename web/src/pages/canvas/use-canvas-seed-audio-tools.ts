@@ -7,7 +7,8 @@ import type { VideoTranslationSubmitOptions } from "@/components/canvas/canvas-v
 import { audioMimeType } from "@/lib/audio-generation";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { generationErrorMessage } from "@/lib/generation-error";
-import { formatSeedAudioStemLabel, translationLanguageLabel } from "@/lib/seed-audio-tools";
+import { runningHubDoubaoProviderOptions } from "@/lib/runninghub-doubao-audio";
+import { formatSeedAudioStemLabel, resolveStemSeparationPrompt, translationLanguageLabel } from "@/lib/seed-audio-tools";
 import { parseSubtitleText } from "@/lib/timeline/srt-parser";
 import { runBackendGenerationTask } from "@/services/api/generation-task";
 import { resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey } from "@/services/api/resources";
@@ -168,6 +169,7 @@ export function useCanvasSeedAudioTools({
 
     const submitAudioStemSeparation = useCallback(async (sourceNode: CanvasNodeData, options: AudioStemSeparationSubmitOptions) => {
         const baseConfig = useConfigStore.getState().config;
+        const prompt = resolveStemSeparationPrompt(options.prompt);
         const spec = DERIVED_AUDIO_CARD_SIZE;
         const placeholderId = nanoid();
         const clientOperationId = nanoid();
@@ -184,7 +186,7 @@ export function useCanvasSeedAudioTools({
                 taskClientOperationId: clientOperationId,
                 seedAudioToolOperation: "stem_separation",
                 model: options.modelOption,
-                prompt: options.prompt,
+                prompt,
                 audioFormat: options.outputFormat,
                 audioSampleRate: options.sampleRate,
                 generatedFromNodeId: sourceNode.id,
@@ -200,7 +202,7 @@ export function useCanvasSeedAudioTools({
             const parsed = await runBackendGenerationTask({
                 projectId,
                 mode: "audio",
-                prompt: options.prompt,
+                prompt,
                 clientOperationId,
                 config: {
                     ...baseConfig,
@@ -253,7 +255,7 @@ export function useCanvasSeedAudioTools({
                               title: formatSeedAudioStemLabel(firstStem.stem_type, firstStem.description, 0),
                               metadata: {
                                   ...item.metadata,
-                                  prompt: firstStem.description || options.prompt,
+                                  prompt: firstStem.description || prompt,
                                   ...(firstDurationMs ? { durationMs: firstDurationMs } : {}),
                                   mimeType: firstStem.mimeType || item.metadata?.mimeType || audioMimeType(options.outputFormat),
                               },
@@ -306,7 +308,7 @@ export function useCanvasSeedAudioTools({
                         mimeType: stem.mimeType || hydratedAudioData?.mimeType || audioMimeType(options.outputFormat),
                         durationMs,
                         model: options.modelOption,
-                        prompt: stem.description || options.prompt,
+                        prompt: stem.description || prompt,
                         audioFormat: options.outputFormat,
                         audioSampleRate: options.sampleRate,
                         taskId: latestTask.id,
@@ -433,6 +435,17 @@ export function useCanvasSeedAudioTools({
     const submitVideoTranslation = useCallback(async (sourceNode: CanvasNodeData, options: VideoTranslationSubmitOptions) => {
         const baseConfig = useConfigStore.getState().config;
         const langLabel = options.targetLanguageLabel || translationLanguageLabel(options.targetLanguage);
+        const translationConfig = {
+            ...baseConfig,
+            model: options.modelOption,
+            videoModel: options.modelOption,
+            audioFormat: options.outputFormat,
+            audioSampleRate: options.sampleRate,
+        };
+        const providerOptions = runningHubDoubaoProviderOptions(translationConfig, {
+            targetLanguage: options.targetLanguage,
+            dialogueEnhancement: options.dialogueEnhancement,
+        });
         const targetId = nanoid();
         const clientOperationId = nanoid();
         const targetNode: CanvasNodeData = {
@@ -465,13 +478,7 @@ export function useCanvasSeedAudioTools({
                 mode: "video",
                 prompt: "",
                 clientOperationId,
-                config: {
-                    ...baseConfig,
-                    model: options.modelOption,
-                    videoModel: options.modelOption,
-                    audioFormat: options.outputFormat,
-                    audioSampleRate: options.sampleRate,
-                },
+                config: translationConfig,
                 referenceVideos: [videoReferenceFromNode(sourceNode)],
                 signal: controller.signal,
                 metadata: {
@@ -485,6 +492,7 @@ export function useCanvasSeedAudioTools({
                     subtitleText: options.subtitleText,
                     audioFormat: options.outputFormat,
                     audioSampleRate: options.sampleRate,
+                    ...(providerOptions ? { providerOptions } : {}),
                 },
                 onTaskUpdate: (task) => {
                     taskRef.current = task;

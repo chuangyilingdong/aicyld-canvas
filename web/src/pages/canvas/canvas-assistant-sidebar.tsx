@@ -493,6 +493,7 @@ export function CanvasAssistantSidebar(props: Props) {
                 focusRequest={selectionFocusRequest}
                 onDetachSelection={() => { setSelectionAttached(false); setResultSelection(null); }}
                 modelBusy={assistant.modelBusy}
+                runtimeModel={assistant.status?.model}
                 canSupplement={assistant.canSupplement}
                 supplementBusy={assistant.supplementBusy}
                 hasAttachments={inputReady && attachments.length > 0}

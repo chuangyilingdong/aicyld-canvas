@@ -110,7 +110,10 @@ type Config struct {
 	ArkPrivateAssetUpload    string                    `json:"videoArkPrivateAssetUpload"`
 	AudioVoice               string                    `json:"audioVoice"`
 	AudioFormat              string                    `json:"audioFormat"`
+	AudioSampleRate          string                    `json:"audioSampleRate"`
 	AudioSpeed               string                    `json:"audioSpeed"`
+	AudioPitch               string                    `json:"audioPitch"`
+	AudioVolume              string                    `json:"audioVolume"`
 	AudioLyrics              string                    `json:"audioLyrics"`
 	AudioInstructions        string                    `json:"audioInstructions"`
 	SystemPrompt             string                    `json:"systemPrompt"`

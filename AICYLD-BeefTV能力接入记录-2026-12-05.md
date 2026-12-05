@@ -100,12 +100,36 @@ AICYLD 适配：
 
 结论：最小成本真实付费探测已完成到供应商提交闸门，但当前 BeefAPI 账户余额为 0，无法获得真实分轨文件；充值后只需重跑同一 3 秒单任务即可继续验收，不应扩大批量。
 
+## RunningHub 豆包音频能力闭环修复（2026-12-05）
+
+本轮对照 RunningHub 官方四份 API 文档和线上平台配置，补齐了此前“模型存在但前端不可发现、部分参数被静默忽略”的问题：
+
+- 平台公开模型现在可携带 `mediaCapabilities` / `mediaCapabilitiesVersion`，但不暴露 `providerModelKey`。
+- 音频分轨、视频配音和视频翻配分别下发专用媒体能力，前端不再依赖上游 endpoint 推断工具。
+- 视频翻配的目标语言和对白增强通过 `providerOptions` 进入 RunningHub 请求。
+- 分轨、视频配音和音频生成会真正发送所选采样率；OGG Opus 固定 48000 Hz。
+- 视频配音的语速 `0.5～2`、音量 `0.5～2`、音调 `-12～12` 分别映射为 `speechRate`、`loudnessRate`、`pitchRate`。
+- 分轨指令留空时使用默认拆分指令，与界面“可选”文案一致。
+- 视频翻配针对 RunningHub 隐藏不被该端点支持的术语表、自定义字幕和伴随音轨格式，避免展示了却未发送。
+- 新增平台公开能力、协议参数映射、默认指令和 providerOptions 回归测试，并纳入 `verify:release-guard`。
+
+验收：
+
+- `bun run verify:release-guard`：通过。
+  - 前端 335 pass / 0 fail。
+  - Agent Host 84 pass / 0 fail。
+  - 相关 Go 门禁全部通过。
+- `bun run build`：通过，包含 TypeScript、Vite 和 bundle budget。
+- `go test ./internal/platformchannels ./internal/protocol ./internal/generation` 专项测试：通过。
+
+本轮没有提交真实 RunningHub 付费任务，也没有部署生产。真实分轨、配音、翻配结果与退款仍需在获得账户和付费授权后做最小样本验收。
+
 ## 尚未完成
 
 ### 其他未验收
 
 - BeefAPI 音频分轨真实结果（当前被账户余额拦截）、视频配音、视频翻译真实付费链路与退款。
-- RunningHub 音频分轨、视频配音、视频翻译真实付费链路与退款。
+- RunningHub 音频分轨、视频配音、视频翻译真实付费结果与退款；代码和本地协议链路已完成，尚缺真实付费验收。
 - 3 条视频批量真实任务、单条停止、整批停止。
 - BeefTV 统一设置中心与 MCP 设置剩余能力。
 

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import type { AssistantPermissionMode, AssistantSkillSelection } from "@/services/api/agent-assistant";
+import type { AssistantModelInfo, AssistantPermissionMode, AssistantSkillSelection } from "@/services/api/agent-assistant";
 import type { Skill } from "@/services/api/skills";
 import { CanvasAssistantModelPicker } from "./canvas-assistant-model-picker";
 import { CanvasAssistantSlashMenu, useAssistantSlashSkill } from "./canvas-assistant-slash-menu";
@@ -27,6 +27,7 @@ type Props = {
     onDetachSelection: () => void;
     focusRequest?: number;
     modelBusy?: boolean;
+    runtimeModel?: AssistantModelInfo | null;
     canSupplement?: boolean;
     supplementBusy?: boolean;
     hasAttachments?: boolean;
@@ -64,6 +65,7 @@ export function CanvasAssistantComposer({
     onDetachSelection,
     focusRequest,
     modelBusy,
+    runtimeModel,
     canSupplement,
     supplementBusy,
     hasAttachments,
@@ -182,7 +184,7 @@ export function CanvasAssistantComposer({
             </div>
             <div className="canvas-assistant-composer-footer">
                 <div className="canvas-assistant-composer-settings">
-                <CanvasAssistantModelPicker busy={disabled || streaming || Boolean(modelBusy)} />
+                <CanvasAssistantModelPicker busy={disabled || streaming || Boolean(modelBusy)} runtimeModel={runtimeModel} />
                 {onPermissionChange ? <Tooltip title={permissionLocked ? "本轮权限已固定，结束后可更改" : "选择助手可访问和修改的范围"}>
                     <Select className="canvas-assistant-permission" size="small" variant="borderless" aria-label="助手权限" value={permissionMode} disabled={disabled || permissionLocked}
                         placement="topRight" popupMatchSelectWidth={false} onChange={onPermissionChange} options={[

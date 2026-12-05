@@ -2956,6 +2956,20 @@
         "capability": "audio",
         "protocol": "runninghub-standard-audio",
         "providerModelKey": "bytedance/doubao-seed-audio-1.5/audio-separation",
+        "mediaCapabilitiesVersion": "aicyld-runninghub-v1",
+        "mediaCapabilities": {
+          "audio": {
+            "operations": ["stem_separation"],
+            "options": ["output_format", "sample_rate"],
+            "referenceKinds": ["audio"],
+            "maxOutputs": 6,
+            "promptMaxChars": 5000,
+            "controls": {
+              "output_format": { "type": "string", "enum": ["wav", "mp3"], "default": "wav" },
+              "sample_rate": { "type": "number", "enum": [8000, 16000, 24000, 32000, 44100, 48000], "default": 44100 }
+            }
+          }
+        },
         "capabilityConfig": {
           "version": 1,
           "audio": {
@@ -2982,6 +2996,23 @@
         "capability": "audio",
         "protocol": "runninghub-standard-audio",
         "providerModelKey": "bytedance/doubao-seed-audio-1.5/video-voice-over",
+        "mediaCapabilitiesVersion": "aicyld-runninghub-v1",
+        "mediaCapabilities": {
+          "audio": {
+            "operations": ["video_dubbing"],
+            "options": ["output_format", "sample_rate", "speed", "pitch", "volume"],
+            "referenceKinds": ["video", "audio"],
+            "maxOutputs": 1,
+            "promptMaxChars": 5000,
+            "controls": {
+              "output_format": { "type": "string", "enum": ["wav", "mp3", "pcm", "ogg_opus"], "default": "wav" },
+              "sample_rate": { "type": "number", "enum": [8000, 16000, 24000, 32000, 44100, 48000], "default": 44100 },
+              "speed": { "type": "number", "min": 0.5, "max": 2, "step": 0.05, "default": 1 },
+              "pitch": { "type": "number", "min": -12, "max": 12, "step": 1, "default": 0 },
+              "volume": { "type": "number", "min": 0.5, "max": 2, "step": 0.05, "default": 1 }
+            }
+          }
+        },
         "capabilityConfig": {
           "version": 1,
           "audio": {
@@ -3014,6 +3045,26 @@
         "capability": "video",
         "protocol": "runninghub-standard-video",
         "providerModelKey": "bytedance/doubao-seed-audio-1.5/video-dubbing",
+        "mediaCapabilitiesVersion": "aicyld-runninghub-v1",
+        "mediaCapabilities": {
+          "video": {
+            "operations": ["video_translation"],
+            "options": ["target_language", "dialogue_enhancement"],
+            "referenceKinds": ["video"],
+            "maxOutputs": 1,
+            "controls": {
+              "target_language": {
+                "type": "string",
+                "enum": ["zh", "en", "ja", "ko", "de", "fr", "pt-BR", "th", "id", "vi", "ms", "fil", "it", "ru", "nl", "pl", "tr", "sv", "es-ES", "es-MX", "ar", "pt-PT", "fi", "da", "no", "cs", "hu", "el", "ro", "hi"],
+                "default": "en"
+              },
+              "dialogue_enhancement": { "type": "string", "enum": ["off", "low", "medium", "high"], "default": "off" },
+              "translation_glossaries": { "type": "boolean", "default": false },
+              "custom_target_subtitle": { "type": "boolean", "default": false },
+              "companion_audio_format": { "type": "boolean", "default": false }
+            }
+          }
+        },
         "capabilityConfig": {
           "version": 1,
           "video": {

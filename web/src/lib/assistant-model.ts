@@ -65,3 +65,23 @@ export function normalizeAssistantModel(config: AiConfig, value: unknown): strin
 export function resolveAssistantModel(config: AiConfig): string {
     return normalizeAssistantModel(config, config.assistantModel || config.textModel);
 }
+
+/**
+ * Hosted builds run one platform-managed Agent Host process. A local model
+ * preference cannot change that process, so the picker must show the runtime
+ * model reported by the host and remain locked instead of pretending to switch.
+ */
+export function assistantModelPickerSelection(
+    config: AiConfig,
+    options: { hosted: boolean; runtimeModel?: { id: string; channelId: string } | null },
+) {
+    const selected = resolveAssistantModel(config);
+    if (!options.hosted) {
+        return { value: selected || undefined, values: assistantModelOptions(config), locked: false };
+    }
+    const runtimeValue = options.runtimeModel?.id && options.runtimeModel.channelId
+        ? encodeChannelModel(options.runtimeModel.channelId, options.runtimeModel.id)
+        : "";
+    const value = runtimeValue || undefined;
+    return { value, values: value ? [value] : [], locked: true };
+}

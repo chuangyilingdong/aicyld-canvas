@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -50,9 +51,7 @@ func runningHubDoubaoAudioFields(body map[string]any, endpoint string, request G
 			body["imageUrl"] = images[0]
 		}
 		runningHubDoubaoAudioOutputFields(body, request)
-		body["speechRate"] = 0
-		body["loudnessRate"] = 0
-		body["pitchRate"] = 0
+		runningHubDoubaoSpeechControlFields(body, request)
 	case RunningHubDoubaoAudioSeparationEndpoint:
 		copyIf(body, "prompt", request.Prompt)
 		if len(audios) > 0 {
@@ -75,9 +74,7 @@ func runningHubDoubaoVideoFields(body map[string]any, endpoint string, request G
 			body["audioUrls"] = audios
 		}
 		runningHubDoubaoAudioOutputFields(body, request)
-		body["speechRate"] = 0
-		body["loudnessRate"] = 0
-		body["pitchRate"] = 0
+		runningHubDoubaoSpeechControlFields(body, request)
 	case RunningHubDoubaoVideoDubbingEndpoint:
 		if len(videos) > 0 {
 			body["videoUrl"] = videos[0]
@@ -88,8 +85,22 @@ func runningHubDoubaoVideoFields(body map[string]any, endpoint string, request G
 }
 
 func runningHubDoubaoAudioOutputFields(body map[string]any, request GenerationRequest) {
-	body["outputFormat"] = defaultValue(strings.ToLower(runningHubExtraString(request.Extra, "audioFormat")), "wav")
-	body["sampleRate"] = "44100"
+	format := defaultValue(strings.ToLower(runningHubExtraString(request.Extra, "audioFormat")), "wav")
+	sampleRate := defaultValue(strings.TrimSpace(runningHubExtraString(request.Extra, "audioSampleRate")), "44100")
+	if format == "ogg_opus" {
+		sampleRate = "48000"
+	}
+	body["outputFormat"] = format
+	body["sampleRate"] = sampleRate
+}
+
+func runningHubDoubaoSpeechControlFields(body map[string]any, request GenerationRequest) {
+	speed := runningHubExtraFloat(request.Extra, "audioSpeed", 1)
+	volume := runningHubExtraFloat(request.Extra, "audioVolume", 1)
+	pitch := runningHubExtraFloat(request.Extra, "audioPitch", 0)
+	body["speechRate"] = int(math.Round((speed - 1) * 100))
+	body["loudnessRate"] = int(math.Round((volume - 1) * 100))
+	body["pitchRate"] = int(math.Round(pitch))
 }
 
 func validateRunningHubDoubaoPayload(endpoint string, body map[string]any, request GenerationRequest) error {
