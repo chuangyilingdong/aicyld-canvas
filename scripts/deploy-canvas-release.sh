@@ -266,6 +266,9 @@ finally:
 PY
 fi
 
+frontend_rollback_archive="$root/backups/web-dist.pre-$version-$stamp.tar.gz"
+tar -czf "$frontend_rollback_archive" -C "$root/web-dist" .
+
 new_web="$root/web-dist.new-$version-$stamp"
 prev_web="$root/.web-dist.prev-$version-$stamp"
 mkdir -p "$new_web"
@@ -290,6 +293,15 @@ chmod 0755 "$new_agent/runtime/bin/node"
 new_backend="$root/bin/infinite-canvas-backend.new-$version-$stamp"
 install -m 0755 -o root -g root "$stage/infinite-canvas-backend" "$new_backend"
 
+frontend_entry_sha="$(sha256sum "$new_web/${entry#/}" | awk '{print $1}')"
+frontend_bundle_sha="$(sha256sum "$stage/web-dist.tar.gz" | awk '{print $1}')"
+frontend_build_time="$("$python_bin" - "$new_web/version.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding='utf-8') as handle:
+    print(json.load(handle).get('buildTime', ''))
+PY
+)"
+
 changes_started=1
 systemctl stop "$service"
 mv "$root/bin/agent-host" "$backup/agent-host"
@@ -307,9 +319,20 @@ web_switched=1
 nginx -t
 systemctl reload nginx
 
-public_index="$(curl -fsS --max-time 20 "$public_url/")"
-grep -Fq "$entry" <<<"$public_index"
-curl -fsS --max-time 20 "$public_url/version.json" >"$stage/public-version.json"
+public_index_file="$stage/public-index.html"
+public_version_file="$stage/public-version.json"
+for attempt in $(seq 1 10); do
+  if curl -fsS --max-time 20 "$public_url/" >"$public_index_file" 2>/dev/null; then break; fi
+  sleep 2
+done
+[[ -s "$public_index_file" ]] || { echo "public frontend unavailable after nginx reload" >&2; exit 1; }
+grep -Fq "$entry" "$public_index_file"
+public_version_ready=0
+for attempt in $(seq 1 10); do
+  if curl -fsS --max-time 20 "$public_url/version.json" >"$public_version_file" 2>/dev/null; then public_version_ready=1; break; fi
+  sleep 2
+done
+(( public_version_ready == 1 )) || { echo "public version.json unavailable after nginx reload" >&2; exit 1; }
 "$python_bin" - "$stage/public-version.json" "$version" "$commit" <<'PY'
 import json, sys
 path, version, commit = sys.argv[1:]
@@ -321,9 +344,9 @@ if data.get('commit') not in (commit, commit[:8]):
     raise SystemExit('public commit mismatch')
 PY
 
-"$python_bin" - "$root" "$version" "$commit" "$build_time" "$go_version" "$node_version" "$entry" "$backup" "$actual_sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PY'
+"$python_bin" - "$root" "$version" "$commit" "$build_time" "$go_version" "$node_version" "$entry" "$backup" "$actual_sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$frontend_entry_sha" "$frontend_bundle_sha" "$frontend_rollback_archive" "$prev_web" "$frontend_build_time" <<'PY'
 import json, sys
-root, version, commit, build_time, go_version, node_version, entry, rollback_backup, bundle_sha256, deployed_at = sys.argv[1:]
+root, version, commit, build_time, go_version, node_version, entry, rollback_backup, bundle_sha256, deployed_at, frontend_entry_sha, frontend_bundle_sha, frontend_rollback_archive, previous_frontend, frontend_build_time = sys.argv[1:]
 release_path = f'{root}/RELEASE.json'
 with open(release_path, encoding='utf-8') as handle:
     release = json.load(handle)
@@ -349,6 +372,12 @@ release.update({
     'deployedAt': deployed_at,
     'rollbackBackup': rollback_backup,
     'frontendBuildId': frontend_manifest.get('buildId', release.get('frontendBuildId')),
+    'frontendBuildTime': frontend_build_time,
+    'frontendEntrySha256': frontend_entry_sha,
+    'frontendBundleSha256': frontend_bundle_sha,
+    'frontendDeployedAt': deployed_at,
+    'frontendRollbackBackup': frontend_rollback_archive,
+    'frontendPreviousDirectory': previous_frontend,
 })
 with open(release_path, 'w', encoding='utf-8') as handle:
     json.dump(release, handle, ensure_ascii=False, indent=2)
