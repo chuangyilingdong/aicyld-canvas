@@ -21,6 +21,7 @@ const CONNECTION_FAILURE_PATTERN = /\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_A
 const QUOTA_OR_BILLING_PATTERN = /GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient balance|insufficient_quota|out of budget|quota exceeded|billing|subscription_sharing_usage_limit_exceeded|subscription_sharing_workplace_individual_usage_limit_exceeded|"code"\s*:\s*"?1308(?![0-9])/i;
 const RATE_LIMIT_PATTERN = /rate.?limit|too many requests|(?<![a-z0-9])429(?![a-z0-9])|ResourceExhausted/i;
 const PROVIDER_UNAVAILABLE_PATTERN = /overloaded|server_busy|servers are currently busy|currently experiencing high demand|model is at capacity|(?<![a-z0-9])(?:502|503|504|520|524)(?![a-z0-9])|service.?(?:is.?)?(?:temporarily.?)?unavailable|unable to forward upstream/i;
+const MODEL_UNAVAILABLE_PATTERN = /\bmodel_not_configured\b|\bassistant_model_changed\b|所选助手模型已下线|model (?:is )?(?:offline|deprecated|retired|not available)/i;
 const CONTENT_FILTER_ERROR_PATTERN = /\bcontent_filter\b|Provider finish_reason:\s*content_filter|Response incomplete:\s*content_filter|Provider stopped with:\s*(?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII|RECITATION|IMAGE_SAFETY|IMAGE_PROHIBITED_CONTENT|sensitive)\b|The model refused to complete the request/i;
 
 const emptyUsage = () => ({
@@ -106,6 +107,7 @@ function classifyFailureText(text) {
   if (STREAM_IDLE_TIMEOUT.test(text)) return 'stream_idle_timeout';
   if (NORMALIZED_FIRST_RESPONSE_EOF.test(text)) return 'upstream_eof_before_first_byte';
   if (CONNECTION_FAILURE_PATTERN.test(text)) return 'model_network_error';
+  if (MODEL_UNAVAILABLE_PATTERN.test(text)) return 'model_not_configured';
   if (RATE_LIMIT_PATTERN.test(text)) return 'provider_rate_limited';
   if (PROVIDER_UNAVAILABLE_PATTERN.test(text)) return 'provider_unavailable';
   return null;
@@ -166,12 +168,14 @@ export function recordModelResponseDiagnostics(dispatchDiagnostics, entry, messa
     message.rawStopReason = rawStopReason;
   }
   if (!dispatchDiagnostics?.record) return;
+  const lastDispatch = entry?.budget?.lastModelDispatch;
   const baseDiag = {
     turnId: entry?.turn?.turnId,
     canvasId: entry?.canvasId,
     sessionId: entry?.sessionId,
     requestId: entry?.input?.requestId,
     model: message.model,
+    dispatchIndex: lastDispatch?.dispatchIndex,
     status: 'error',
     rawStopReason,
   };

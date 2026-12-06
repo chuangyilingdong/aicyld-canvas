@@ -60,6 +60,19 @@ describe("release regression source contracts", () => {
         expect(normalizeCanvasQuoteInput({ ...input, type: "canvas_text" } as any)?.prompt).toBe("长提示词 A");
     });
 
+    test("keeps assistant model diagnostics queryable by turn without losing first-byte evidence", () => {
+        const handler = rootSource("backend/internal/handler/internal_channels.go");
+        const aggregator = rootSource("backend/internal/assistantdiagnostics/model_diagnostics.go");
+        const proxy = rootSource("agent-host/model-fetch-proxy.mjs");
+        expect(handler).toContain('group.GET("/assistant-model-diagnostics"');
+        expect(handler).toContain("assistantDiagnosticsWindow");
+        expect(aggregator).toContain("provider_5xx_streak");
+        expect(aggregator).toContain("provider_rate_limit_ratio");
+        expect(aggregator).toContain("first_byte_latency_streak");
+        expect(proxy).toContain("onFirstProgress: markFirstByte");
+        expect(proxy).toContain("firstByteMs");
+    });
+
     test("keeps host skill-context mutations bound to the active turn", () => {
         const server = rootSource("agent-host/server.mjs");
         expect(server).toContain("readContext:async (entry,turnId) => ops.opsRequest('GET'");

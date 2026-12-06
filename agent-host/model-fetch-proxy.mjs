@@ -111,6 +111,7 @@ export function createModelFetchProxy({
       };
       outbound.push(entry);
       if (outbound.length > 200) outbound.shift();
+      if (budget) budget.lastModelDispatch = { dispatchIndex: dispatched, requestId: budget.requestId, model: bodyModel, at: entry.at };
       dispatchDiagnostics.record(entry);
       const needsHeaderMerge = gatewayMode || (Array.isArray(customHeaders) && customHeaders.length > 0);
       if (needsHeaderMerge) {
@@ -134,8 +135,13 @@ export function createModelFetchProxy({
         options = { ...options, headers: merged };
       }
       const startedAt = Date.now();
+      let firstByteMs;
+      const markFirstByte = () => {
+        if (!firstByteMs) firstByteMs = Math.max(1, Date.now() - startedAt);
+      };
       return await fetchModelWithProgressIdle(input, options, {
         fetch: realFetch,
+        onFirstProgress: markFirstByte,
         onSettled: ({ ok, httpStatus, error }) => {
           dispatchDiagnostics.record({
             ...entry,
@@ -143,6 +149,7 @@ export function createModelFetchProxy({
             ...(httpStatus ? { httpStatus } : {}),
             reason: error ? classifyModelFetchError(error) : classifyModelHttpStatus(httpStatus),
             durationMs: Date.now() - startedAt,
+            ...(firstByteMs ? { firstByteMs } : {}),
           });
         },
       });

@@ -133,9 +133,15 @@ function createSSEObserver(protocol, onProgress, onTerminal) {
 export async function fetchWithContentProgressIdle(
   input,
   options = {},
-  { fetch: transport = globalThis.fetch, timeoutMs = DEFAULT_STREAM_IDLE_MS, onSettled } = {},
+  { fetch: transport = globalThis.fetch, timeoutMs = DEFAULT_STREAM_IDLE_MS, onSettled, onFirstProgress } = {},
 ) {
   let settled = false;
+  let firstProgressReported = false;
+  const reportFirstProgress = () => {
+    if (firstProgressReported) return;
+    firstProgressReported = true;
+    try { onFirstProgress?.(); } catch { /* Diagnostic hooks must never interrupt model transport. */ }
+  };
   const settle = (info) => {
     if (settled) return;
     settled = true;
@@ -147,6 +153,7 @@ export async function fetchWithContentProgressIdle(
   if (!protocol) {
     try {
       const response = await transport(input, options);
+      reportFirstProgress();
       settle({ ok: response.ok, httpStatus: response.status });
       return response;
     } catch (error) {
@@ -164,6 +171,7 @@ export async function fetchWithContentProgressIdle(
     throw error;
   }
   if (!response.ok || !response.body || !/^text\/event-stream(?:\s*;|\s*$)/i.test(response.headers.get('content-type') || '')) {
+    reportFirstProgress();
     settle({ ok: response.ok, httpStatus: response.status });
     return response;
   }
@@ -189,7 +197,7 @@ export async function fetchWithContentProgressIdle(
     timer = setTimeout(() => terminate(new Error(`Model stream idle timeout: no text or tool progress for ${timeoutMs} ms`)), timeoutMs);
     timer.unref?.();
   };
-  const observe = createSSEObserver(protocol, arm, () => { sawTerminal = true; });
+  const observe = createSSEObserver(protocol, () => { reportFirstProgress(); arm(); }, () => { sawTerminal = true; });
   const body = new ReadableStream({
     start(value) {
       controller = value;
@@ -242,10 +250,12 @@ export function createScopedStreamIdleFetch({
   fetch: transport = globalThis.fetch,
   timeoutMs = DEFAULT_STREAM_IDLE_MS,
   onSettled,
+  onFirstProgress,
 } = {}) {
   return (input, options = {}) => fetchWithContentProgressIdle(input, options, {
     fetch: transport,
     timeoutMs,
     onSettled,
+    onFirstProgress,
   });
 }
