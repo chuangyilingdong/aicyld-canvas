@@ -12,7 +12,7 @@ export const runtimeModules = [
   'dispatch-diagnostics.mjs', 'durable-approval.mjs', 'durable-compaction.mjs', 'durable-detached-reconciler.mjs', 'durable-extensions.mjs',
   'durable-followup.mjs', 'durable-pointer-resolver.mjs', 'durable-request-budget.mjs', 'durable-session-owner.mjs', 'durable-session-repository.mjs',
   'durable-signals.mjs', 'durable-telemetry.mjs', 'durable-turn-admission.mjs', 'durable-turn-budget.mjs', 'durable-turn-projection.mjs',
-  'durable-watch-observer.mjs', 'events-route.mjs', 'http-utils.mjs', 'mcp-servers.mjs', 'media-content.mjs', 'model-fetch-proxy.mjs',
+  'durable-watch-observer.mjs', 'events-route.mjs', 'turn-routes.mjs', 'http-utils.mjs', 'mcp-servers.mjs', 'media-content.mjs', 'model-fetch-proxy.mjs',
   'model-stream-idle.mjs', 'model-transport-error.mjs', 'native-history.mjs', 'native-part-store.mjs', 'operation-bridge.mjs', 'plan.mjs',
   'plugin-packages.mjs', 'prompt-cache.mjs', 'request-budget.mjs', 'session-identity.mjs', 'session-owner.mjs', 'skill-resource.mjs',
   'studio-digest.mjs', 'system-prompt.mjs', 'timeline-delivery.mjs', 'tool-namespaces.mjs',
