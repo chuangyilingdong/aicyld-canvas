@@ -305,10 +305,10 @@ describe("官方生命周期进度", () => {
 
 describe("中断后继续的范围", () => {
     test("阶段中断和模型响应失败提供继续要求入口，永久配置问题不重试", () => {
-        for (const reason of ["turn_timeout", "turn_interrupted", "model_request_failed", "turn_request_budget_exhausted", "turn_tool_step_budget_exhausted"]) {
+        for (const reason of ["turn_timeout", "turn_interrupted", "model_request_failed", "provider_rate_limited", "turn_request_budget_exhausted", "turn_tool_step_budget_exhausted"]) {
             expect(assistantTurnCanContinue(reason)).toBe(true);
         }
-        for (const reason of ["request_budget_exhausted", "request_budget_storage_unavailable", "forbidden", "credential_missing", undefined]) {
+        for (const reason of ["request_budget_exhausted", "request_budget_storage_unavailable", "provider_quota_exhausted", "forbidden", "credential_missing", undefined]) {
             expect(assistantTurnCanContinue(reason)).toBe(false);
         }
     });

@@ -381,6 +381,10 @@ export function agentAssistantFailureText(reason: string | undefined, fallback =
             return "模型没有完成回复。已经完成的操作会保留，请检查结果后再继续。";
         case "model_request_failed":
             return "模型暂时没有完成响应。已完成的改动会保留，可以继续处理。";
+        case "provider_rate_limited":
+            return "模型服务当前请求较多（触发限流），请稍后再点击继续处理。已完成的改动会保留。";
+        case "provider_quota_exhausted":
+            return "模型服务额度或余额不足，请检查账户余额后再试。已完成的改动会保留。";
         case "model_not_configured":
         case "model_protocol_unsupported":
             return "所选助手模型已下线或不可用，请重新选择模型。";
