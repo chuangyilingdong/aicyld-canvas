@@ -29,7 +29,8 @@ beforeAll(async () => {
         if (path.endsWith("/assistant/ui-session")) return ok({ token: "synthetic-ui", expiresAt: new Date(Date.now() + 1800000).toISOString() });
         if (path.endsWith("/assistant/sessions")) return ok({ currentSessionId: "outputs-session", sessions: [] });
         if (path.endsWith("/assistant/history")) return ok({ sessionId: "outputs-session", turns: historyEmpty ? [] : [{ turnId: "render-turn", userText: "合成短片", selectedNodeIds: [], reply: "成片已登记", toolCalls: [], change: null, proposals: [], error: null, cancelled: false, outputs: [{ taskId: "first", kind: "video", sourceRevision: 4 }, { taskId: "second", kind: "video", sourceRevision: 5 }] }] });
-        if (path.endsWith("/assistant/chat")) return new Response(JSON.stringify({ type: "turn_end", turnId: "stream-render", reply: "完成", toolCalls: [], proposals: [], change: null, error: null, cancelled: false, outputs: [{ taskId: "second", kind: "video", sourceRevision: 6 }] }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
+        if (path.endsWith("/assistant/turns") && request.method === "POST") return ok({ turnId: "stream-render", sessionId: "outputs-session", status: "running" });
+        if (path.includes("/assistant/turns/") && path.endsWith("/stream")) return new Response(JSON.stringify({ type: "turn_end", turnId: "stream-render", reply: "完成", toolCalls: [], proposals: [], change: null, error: null, cancelled: false, outputs: [{ taskId: "second", kind: "video", sourceRevision: 6 }] }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
         if (path.startsWith("/api/tasks/")) {
             reads++; const id = path.split("/").at(-1)!;
             const status = id === "first" ? "succeeded" : phase;

@@ -194,6 +194,7 @@ func TestClientCredentialsOnOtherRoutesStillNeedLaunchToken(t *testing.T) {
 		{"POST", "/ops/clients"},
 		{"GET", "/ops/clients"},
 		{"POST", "/assistant/ui-session"},
+		{"POST", "/assistant/turns"},
 		{"POST", "/assistant/chat"},
 	} {
 		recorder := harness.call(requestOptions{method: item.method, path: item.path, clientID: registration.ID, clientToken: token})

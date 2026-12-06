@@ -20,11 +20,12 @@ function source_string_literals(code: string) {
 }
 
 describe("助手前端接线", () => {
-    test("流式对话与停止打到后端真实注册的 /api/assistant/* 路由", () => {
-        // 后端 registerAgentProxyRoutes 注册的是 /assistant/chat 与 /assistant/cancel；
+    test("提交、观测与停止打到后端真实注册的 /api/assistant/* 路由", () => {
+        // 发送先提交回合，再用后端签发的 turnId 建立只读观测流；停止仍走独立路由。
         // 曾经写成 /api/agent/* 时每一次发送都只拿到 404，面板永远没有回复。
         // 原生 Wails 的页面 origin 不是后端地址，必须使用当前运行时的 API base。
-        expect(source).toContain('fetch(`${apiBaseURL}/assistant/chat`');
+        expect(source).toContain('fetch(`${apiBaseURL}/assistant/turns`');
+        expect(source).toContain('/assistant/turns/${encodeURIComponent(receipt.turnId!)}/stream?canvasId=');
         expect(source).toContain('fetch(`${apiBaseURL}/assistant/cancel`');
         expect(source).not.toContain("/api/agent/chat");
         expect(source).not.toContain("/api/agent/cancel");

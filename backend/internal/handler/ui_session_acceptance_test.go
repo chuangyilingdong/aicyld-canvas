@@ -35,6 +35,8 @@ func TestAssistantAcceptanceRejectsMissingForeignAndExpiredUISessions(t *testing
 			for _, route := range []struct{ method, path string }{
 				{"GET", "/assistant/sessions?canvasId=" + env.canvasID},
 				{"POST", "/assistant/sessions"},
+				{"POST", "/assistant/turns"},
+				{"GET", "/assistant/turns/turn/stream?canvasId=" + env.canvasID},
 				{"POST", "/assistant/chat"},
 				{"POST", "/assistant/cancel"},
 			} {

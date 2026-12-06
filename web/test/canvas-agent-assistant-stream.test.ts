@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 const requests: Array<{ url: string; method: string; body: string }> = [];
 let chatResponse: (() => Response | Promise<Response>) | null = null;
+let submitResponse: (() => Response | Promise<Response>) | null = null;
 let sessionResponse: (() => Response) | null = null;
 
 const { ApiError, http, apiClient, configureApiRuntime } = await import("@/services/api/request");
@@ -48,6 +49,10 @@ function installFetch() {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
         requests.push({ url, method: init?.method || "GET", body: String(init?.body || "") });
+        if (url.endsWith("/api/assistant/turns")) {
+            return submitResponse ? submitResponse() : Response.json({ code: 0, data: { turnId: "turn-1", sessionId: "durable:mock", status: "running" } });
+        }
+        if (url.includes("/api/assistant/turns/") && url.includes("/stream?")) return chatResponse ? chatResponse() : new Response(null, { status: 500 });
         if (url.includes("/api/assistant/chat")) return chatResponse ? chatResponse() : new Response(null, { status: 500 });
         if (url.includes("/api/assistant/cancel")) return cancelResponse();
         if (url.includes("/api/assistant/steer")) return steerResponse();
@@ -74,6 +79,7 @@ beforeEach(() => {
     });
     requests.length = 0;
     chatResponse = null;
+    submitResponse = null;
     sessionResponse = null;
     cancelResponse = () => new Response(JSON.stringify({ code: 0, accepted: true }), { status: 202 });
     resetAgentUiSession();
@@ -154,14 +160,14 @@ describe("创作助手回合流边界", () => {
         const calls = requests.filter(item => item.url.includes("/assistant/steer"));
         expect(calls).toHaveLength(1);
         expect(JSON.parse(calls[0]!.body)).toEqual({ canvasId: "c1", sessionId: "s1", message: "结尾换成蛋糕" });
-        expect(requests.some(item => item.url.includes("/assistant/chat"))).toBe(false);
+        expect(requests.some(item => item.url.endsWith("/assistant/turns"))).toBe(false);
     });
     test("附件和技能只发送保存后的描述，chat 与 steer 不携带本地预览或内容", async () => {
         const attachment = { resourceId: "r1", assetId: "a1", kind: "image" as const, name: "参考.png", mimeType: "image/png", bytes: 100, purpose: "style" as const, dataUrl: "data:image/png;base64,DO_NOT_SEND", file: "local-file" };
         const skill = { skillId: "s1", versionId: "v1", contentHash: "a".repeat(64), skillName: "分镜", version: "1" };
         chatResponse = () => chatResponseOf([`${TURN_END}\n`]);
         await streamAgentChat("c1", "", {}, { attachments: [attachment], skills: [skill], references: [{ kind: "asset", id: "a1" }] });
-        const body = JSON.parse(requests.find(item => item.url.includes("/assistant/chat"))!.body);
+        const body = JSON.parse(requests.find(item => item.url.endsWith("/assistant/turns"))!.body);
         expect(body.message).toBe(""); expect(body.attachments[0].dataUrl).toBeUndefined(); expect(body.attachments[0].file).toBeUndefined();
         expect(body.skills).toEqual([{ skillId: "s1", versionId: "v1", contentHash: "a".repeat(64) }]);
         await steerAgentChat("c1", "current", "", { attachments: [attachment], skills: [skill], references: [{ kind: "asset", id: "a1" }] });
@@ -207,16 +213,16 @@ describe("创作助手回合流边界", () => {
         expect(await ensureAgentUiSession()).toBe("token-2");
     });
 
-    test("明确的403接纳拒绝清除旧凭据但绝不自动重放消息", async () => {
+    test("明确的403接纳拒绝在安全续签后仍按未接纳处理", async () => {
         let issued = 0;
         sessionResponse = () => new Response(JSON.stringify({ data: { token: `token-${++issued}`, expiresAt: new Date(Date.now() + 1_800_000).toISOString() } }));
-        chatResponse = () => new Response(JSON.stringify({ reason: "unauthenticated" }), { status: 403, headers: { "X-Beeftv-Turn-Admission": "rejected" } });
+        submitResponse = () => new Response(JSON.stringify({ reason: "unauthenticated" }), { status: 403, headers: { "X-Beeftv-Turn-Admission": "rejected" } });
         await expect(streamAgentChat("c1", "hi", {})).rejects.toBeInstanceOf(AgentChatNotAdmittedError);
-        expect(requests.filter((r) => r.url.endsWith("/chat"))).toHaveLength(1);
+        expect(requests.filter((r) => r.url.endsWith("/assistant/turns"))).toHaveLength(2);
         expect(await ensureAgentUiSession()).toBe("token-2");
     });
 
-    test("签发失败没有发送chat，按未接纳处理", async () => {
+    test("签发失败没有提交回合，按未接纳处理", async () => {
         sessionResponse = () => new Response("", { status: 403 });
         await expect(streamAgentChat("c1", "hi", {})).rejects.toBeInstanceOf(AgentChatNotAdmittedError);
         expect(requests).toHaveLength(0);
@@ -228,9 +234,14 @@ describe("创作助手回合流边界", () => {
         let rejectResponse!: (response: Response) => void;
         let sent!: () => void;
         const dispatched = new Promise<void>((resolve) => { sent = resolve; });
-        chatResponse = () => {
-            sent();
-            return new Promise<Response>((resolve) => { rejectResponse = resolve; });
+        let submitCalls = 0;
+        submitResponse = () => {
+            submitCalls += 1;
+            if (submitCalls === 1) {
+                sent();
+                return new Promise<Response>((resolve) => { rejectResponse = resolve; });
+            }
+            return new Response(JSON.stringify({ reason: "unauthenticated" }), { status: 403, headers: { "X-Beeftv-Turn-Admission": "rejected" } });
         };
         const oldRequest = streamAgentChat("c1", "hi", {}).catch((error: Error) => error);
         await dispatched;
@@ -244,7 +255,7 @@ describe("创作助手回合流边界", () => {
 
     test("没有明确拒绝标记的HTTP错误和已接纳断流继续视为结果未知", async () => {
         for (const admission of [null, "unknown", "admitted"]) {
-            chatResponse = () => new Response(JSON.stringify({ reason: "host_unreachable" }), { status: 503, headers: admission ? { "X-Beeftv-Turn-Admission": admission } : {} });
+            submitResponse = () => new Response(JSON.stringify({ reason: "host_unreachable" }), { status: 503, headers: admission ? { "X-Beeftv-Turn-Admission": admission } : {} });
             const error = await streamAgentChat("c1", "hi", {}).catch((e: unknown) => e);
             expect(error).toBeInstanceOf(Error);
             expect(error).not.toBeInstanceOf(AgentChatNotAdmittedError);
@@ -252,17 +263,18 @@ describe("创作助手回合流边界", () => {
         chatResponse = () => chatResponseOf([`{"type":"text_delta","delta":"半截"}\n`]);
         const error = await streamAgentChat("c1", "hi", {}).catch((e: unknown) => e);
         expect(error).not.toBeInstanceOf(AgentChatNotAdmittedError);
-        expect(requests.filter((r) => r.url.endsWith("/chat"))).toHaveLength(4);
+        expect(requests.filter((r) => r.url.endsWith("/assistant/turns"))).toHaveLength(4);
     });
-	 test("对话和取消连接当前桌面运行时地址", async () => {
-		chatResponse = () => chatResponseOf([TURN_END + "\n"]);
-		await streamAgentChat("canvas-1", "test", {});
-		await cancelAgentChat("canvas-1");
-		expect(requests.map((request) => request.url)).toEqual([
-			"http://127.0.0.1:54321/api/assistant/chat",
-			"http://127.0.0.1:54321/api/assistant/cancel",
-		]);
-	 });
+    test("提交、观测和取消连接当前桌面运行时地址", async () => {
+        chatResponse = () => chatResponseOf([TURN_END + "\n"]);
+        await streamAgentChat("canvas-1", "test", {});
+        await cancelAgentChat("canvas-1");
+        expect(requests.map((request) => request.url)).toEqual([
+            "http://127.0.0.1:54321/api/assistant/turns",
+            "http://127.0.0.1:54321/api/assistant/turns/turn-1/stream?canvasId=canvas-1",
+            "http://127.0.0.1:54321/api/assistant/cancel",
+        ]);
+    });
     test("分片切割（含跨行与多字节中文）仍能完整取回增量与最终回合", async () => {
         const line = JSON.stringify({ type: "text_delta", delta: "雨夜巷口" }) + "\n";
         const bytes = new TextEncoder().encode(line + TURN_END + "\n");
@@ -385,7 +397,7 @@ describe("创作助手回合流边界", () => {
     test("每次发送都带上自己的请求标识", async () => {
         chatResponse = () => chatResponseOf([TURN_END + "\n"]);
         await streamAgentChat("c1", "hi", {}, { requestId: "req-2" });
-        expect(JSON.parse(requests.find((request) => request.url.endsWith("/chat"))!.body).requestId).toBe("req-2");
+        expect(JSON.parse(requests.find((request) => request.url.endsWith("/assistant/turns"))!.body).requestId).toBe("req-2");
     });
 
     test("最终回合带回 turnId、改动清单与生成提议", async () => {
@@ -419,19 +431,19 @@ describe("创作助手回合流边界", () => {
     });
 
     test("会话不是当前会话时给出可操作的一句话", async () => {
-        chatResponse = () => new Response(JSON.stringify({ code: 409, reason: "session_not_current" }), { status: 409 });
+        submitResponse = () => new Response(JSON.stringify({ code: 409, reason: "session_not_current" }), { status: 409 });
         await expect(streamAgentChat("c1", "hi", {}, { sessionId: "stale" })).rejects.toThrow("你已经换到别的对话了，请重新发送这条消息");
     });
 
     test("指定会话时才把 sessionId 放进请求体", async () => {
         chatResponse = () => chatResponseOf([`${TURN_END}\n`]);
         await streamAgentChat("c1", "hi", {}, { sessionId: "s-1", selectedNodeIds: ["n1"] });
-        const chat = requests.find((item) => item.url.includes("/assistant/chat"));
+        const chat = requests.find((item) => item.url.endsWith("/assistant/turns"));
         expect(JSON.parse(chat!.body)).toEqual({ canvasId: "c1", message: "hi", selectedNodeIds: ["n1"], sessionId: "s-1", permissionMode: "canvas" });
 
         requests.length = 0;
         await streamAgentChat("c1", "hi", {});
-        const plain = requests.find((item) => item.url.includes("/assistant/chat"));
+        const plain = requests.find((item) => item.url.endsWith("/assistant/turns"));
         expect(JSON.parse(plain!.body)).toEqual({ canvasId: "c1", message: "hi", selectedNodeIds: [], permissionMode: "canvas" });
     });
 
@@ -439,7 +451,7 @@ describe("创作助手回合流边界", () => {
         chatResponse = () => chatResponseOf([`${TURN_END}\n`]);
         for (const permissionMode of ["read-only", "canvas", "full-access"] as const) {
             await streamAgentChat("c1", "hi", {}, { permissionMode });
-            expect(JSON.parse(requests.filter(item => item.url.includes("/assistant/chat")).at(-1)!.body).permissionMode).toBe(permissionMode);
+            expect(JSON.parse(requests.filter(item => item.url.endsWith("/assistant/turns")).at(-1)!.body).permissionMode).toBe(permissionMode);
         }
         await steerAgentChat("c1", "s1", "补充", { permissionMode: "full-access" } as any);
         expect(JSON.parse(requests.find(item => item.url.includes("/assistant/steer"))!.body)).toEqual({ canvasId: "c1", sessionId: "s1", message: "补充" });

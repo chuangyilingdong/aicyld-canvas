@@ -482,6 +482,7 @@ describe("release regression source contracts", () => {
         const pickerContract = source("lib/assistant-model.ts");
         const gateway = rootSource("backend/internal/handler/assistant_model_gateway.go");
         const proxy = rootSource("backend/internal/handler/agent_proxy.go");
+        const turnProxy = rootSource("backend/internal/handler/assistant_turn_proxy.go");
         const schema = rootSource("backend/internal/database/local_schema.go");
         const runtimeEnv = rootSource("backend/internal/assistantruntime/env.go");
         const hostProxy = rootSource("agent-host/model-fetch-proxy.mjs");
@@ -497,14 +498,17 @@ describe("release regression source contracts", () => {
         expect(gateway).toContain('r.POST("/assistant/model-gateway/*path"');
         expect(gateway).toContain("payload[\"model\"] = modelJSON");
         expect(gateway).toContain("assistant_session_mismatch");
-        expect(proxy).toContain("resolveAssistantModelRoute");
-        expect(proxy).toContain("modelRoutes.Ensure");
+        expect(proxy).toContain('r.POST("/assistant/turns", turnProxy.Submit)');
+        expect(proxy).toContain('r.GET("/assistant/turns/:turnId/stream", turnProxy.Stream)');
+        expect(turnProxy).toContain("resolveAssistantModelRoute");
+        expect(turnProxy).toContain("modelRoutes.Ensure");
+        expect(turnProxy).toContain('"/turns/stream?canvasId="');
         expect(schema).toContain('name: "assistant-model-routes"');
         expect(runtimeEnv).toContain("BEEFTV_AGENT_MODEL_GATEWAY");
         expect(runtimeEnv).toContain("aicyld-model-gateway");
         expect(hostProxy).toContain("X-Beeftv-Agent-Token");
         expect(hostProxy).toContain("X-Beeftv-Agent-Session");
-        expect(proxy).toContain('c.JSON(status, gin.H{"code": status, "reason": gatewayErr.Reason, "msg": gatewayErr.Message})');
+        expect(turnProxy).toContain('c.JSON(status, gin.H{"code": status, "reason": gatewayErr.Reason, "msg": gatewayErr.Message})');
         const assistantApi = source("services/api/agent-assistant.ts");
         expect(assistantApi).toContain('case "model_not_configured":');
         expect(assistantApi).toContain("所选助手模型已下线或不可用");

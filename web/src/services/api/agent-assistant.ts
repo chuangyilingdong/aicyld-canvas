@@ -715,24 +715,50 @@ export async function streamAgentChat(
     if (requestId) body.requestId = requestId;
     if (attachments.length) body.attachments = attachments.map(attachmentRequestValue);
     if (skills.length) body.skills = skills.map(({ skillId, versionId, contentHash }) => ({ skillId, versionId, contentHash }));
-    const response = await fetchWithAgentUiSessionRetry(token, (sessionToken) => fetch(`${apiBaseURL}/assistant/chat`, {
+
+    // Submit and observe are deliberately separate requests. A slow model turn
+    // cannot keep the browser's command connection open, and a dropped/timed-out
+    // observer can reconnect using the backend-owned turn identity.
+    const submitResponse = await fetchWithAgentUiSessionRetry(token, (sessionToken) => fetch(`${apiBaseURL}/assistant/turns`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Beeftv-Ui-Session": sessionToken },
         body: JSON.stringify(body),
         signal,
     }));
-    if (!response.ok || !response.body) {
-        const text = await response.text().catch(() => "");
-        let reason = `http_${response.status}`;
-        try { reason = JSON.parse(text)?.reason || reason; } catch { /* 非 JSON */ }
-        if (response.status === 403 && uiSession?.token === token) resetAgentUiSession();
+    const submitText = await submitResponse.text().catch(() => "");
+    type AssistantTurnSubmitEnvelope = { code?: number; reason?: string; data?: { turnId?: string; sessionId?: string; status?: string } };
+    let submitPayload: AssistantTurnSubmitEnvelope | null = null;
+    try { submitPayload = JSON.parse(submitText) as AssistantTurnSubmitEnvelope; } catch { submitPayload = null; }
+    const submitRejected = submitResponse.headers.get("X-Beeftv-Turn-Admission") === "rejected";
+    if (!submitResponse.ok || (typeof submitPayload?.code === "number" && submitPayload.code !== 0)) {
+        const reason = submitPayload?.reason || `http_${submitResponse.status}`;
+        if (submitResponse.status === 403 && uiSession?.token === token) resetAgentUiSession();
         const message = agentAssistantFailureText(reason);
-        if (response.headers.get("X-Beeftv-Turn-Admission") === "rejected") {
+        if (submitRejected) {
             throw new AgentChatNotAdmittedError(message);
         }
         throw new Error(message);
     }
-    const result = await readAgentTurnStream(response.body, handlers, signal);
+    const receipt = submitPayload?.data;
+    if (!receipt?.turnId) {
+        if (submitRejected) throw new AgentChatNotAdmittedError(AGENT_STREAM_INCOMPLETE_MESSAGE);
+        throw new AgentStreamDetachedError("turn_receipt_missing");
+    }
+    if (receipt.sessionId) handlers.onSession?.(receipt.sessionId);
+    signal?.throwIfAborted();
+
+    const streamResponse = await fetchWithAgentUiSessionRetry(token, (sessionToken) => fetch(
+        `${apiBaseURL}/assistant/turns/${encodeURIComponent(receipt.turnId!)}/stream?canvasId=${encodeURIComponent(canvasId)}`,
+        { headers: { "X-Beeftv-Ui-Session": sessionToken }, signal },
+    ));
+    if (!streamResponse.ok || !streamResponse.body) {
+        const text = await streamResponse.text().catch(() => "");
+        let reason = `http_${streamResponse.status}`;
+        try { reason = JSON.parse(text)?.reason || reason; } catch { /* 非 JSON */ }
+        if (streamResponse.status === 403 && uiSession?.token === token) resetAgentUiSession();
+        throw new AgentStreamDetachedError(reason);
+    }
+    const result = await readAgentTurnStream(streamResponse.body, handlers, signal);
     if (!result.settled) throw result.detached !== null ? new AgentStreamDetachedError(result.detached) : new Error(AGENT_STREAM_INCOMPLETE_MESSAGE);
     if (result.turnEnd && !result.turnEnd.cancelled && result.turnEnd.error) {
         // 上游错误可能包含请求细节，控制台同样不记录原文。

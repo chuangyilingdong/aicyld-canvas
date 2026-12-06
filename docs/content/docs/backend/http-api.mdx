@@ -36,7 +36,7 @@ Wails 和浏览器开发模式共用同一套 `127.0.0.1` HTTP 合同。路由�
 
 `POST /assistant/ui-session` 返回仅驻留内存、绑定当前 owner 的 `token` 与 `expiresAt`。界面在到期前 30 秒重新签发凭据，同一身份的并发请求共用签发结果；重置或切换身份后旧响应不能恢复旧凭据。签发仍要求原有本机同源与 owner/桌面引导校验。
 
-`POST /assistant/chat` 的响应头 `X-Beeftv-Turn-Admission` 区分 `rejected`（尚未调用业务轮次入口）、`unknown`（已经尝试开始轮次）与 `admitted`（已创建轮次）。仅明确的 `rejected` 或尚未发送消息的签发失败可按未接纳处理；缺少标记、网络错误或接纳后的断流仍需读取回执与画布确认。凭据续签和 403 失效处理都不会自动重放消息。
+`POST /assistant/turns` 的响应头 `X-Beeftv-Turn-Admission` 区分 `rejected`（尚未调用业务轮次入口）、`unknown`（已经尝试开始轮次）与 `admitted`（已创建轮次）。成功回执返回后端签发的 `turnId`、实际 `sessionId`、`requestId` 与 `running|settled` 状态；浏览器随后用 `GET /assistant/turns/:turnId/stream` 独立观测，不再让提交连接承担长流。仅明确的 `rejected` 或尚未发送消息的签发失败可按未接纳处理；缺少标记、网络错误或接纳后的观测断流仍需读取回执与画布确认。凭据续签和 403 失效处理都不会自动重放已接纳的消息。`POST /assistant/chat` 仅作为旧调用方兼容入口保留。
 
 ## 核心路由组
 
@@ -114,11 +114,11 @@ MiniMax speech 的 OpenAI 音频兼容目录通过 `audioOptions` 提供官方�
 - `/skills*`、`/skills/submissions*`、`/skills/review/submissions*`：本站原生技能目录、安装与版本、创建与包文件、投稿和审核。公开目录只展示已审核发布且非私有的固定版本；审核接口只对 `AICYLD_CANVAS_ADMIN_IDS` 白名单内的管理员开放。
 - `/diagnostics/*`：生成当前用户可读的脱敏诊断 ZIP；不包含凭据、提示词正文、素材 URL 或本地绝对路径。离线分析使用 `beeftv diagnostics analyze --file <zip>`。
 
-助手计划、生产授权和自动继续都以 Go 持久化回合为权威。浏览器收到 `turn_end` 后仍需以任务中心和画布绑定结果确认实际产物；`/assistant/chat` 成功只表示回合完成，不表示付费生成成功。涉及真实模型的验收仍需用户单独授权，不能用替身测试替代。
+助手计划、生产授权和自动继续都以 Go 持久化回合为权威。浏览器收到 `turn_end` 后仍需以任务中心和画布绑定结果确认实际产物；`/assistant/turns` 提交成功只表示回合已接纳，观测到 `turn_end` 也只表示回合完成，不表示付费生成成功。涉及真实模型的验收仍需用户单独授权，不能用替身测试替代。
 
 ### 流式事件
 
-- `/assistant/chat` 使用 NDJSON 持续输出 `session`、`text_snapshot`、`text_delta`、`plan`、`lifecycle`、工具进度和最终 `turn_end`。断线重连可先收到当前文本快照和计划，再继续增量；`turn_end` 带持久 session ID 和恢复状态。
+- `/assistant/turns/:turnId/stream` 使用 NDJSON 持续输出 `session`、`text_snapshot`、`text_delta`、`plan`、`lifecycle`、工具进度和最终 `turn_end`。它只读取已提交的回合，断线重连可先收到当前文本快照和计划，再继续增量；`turn_end` 带持久 session ID 和恢复状态。兼容入口 `/assistant/chat` 仍输出同样的 NDJSON。
 - `/tasks/:id/text-events` 使用 SSE 回放文本增量，支持 `Last-Event-ID` 与 `?after=`；事件序号单调递增，心跳不写入业务增量。终态任务仍须读取任务详情确认结果和交付状态。
 - `/canvas-projects/:id/events` 只广播当前用户、当前画布的提交事实；它不替代画布内容 CAS 保存，也不能作为付费生成成功证据。
 
@@ -275,7 +275,7 @@ MiniMax speech 的 OpenAI 音频兼容目录通过 `audioOptions` 提供官方�
 ### 助手回合归属
 
 内置助手宿主调用 `/ops/:op` 时出示自己的宿主凭据 `X-Beeftv-Agent-Token`（由后端注入宿主进程，页面与
-外部客户端拿不到），并带上后端在 `/assistant/chat` 中签发、随转发体下发的 `X-Beeftv-Agent-Turn`。
+外部客户端拿不到），并带上后端在助手回合提交时签发、随转发体下发的 `X-Beeftv-Agent-Turn`。
 后端按该回合记录读取这一轮被验证过的范围，而不是信任任何调用方自报的列表：
 
 - 会话默认范围是当前画布，加上当前画布文档里真实关联的素材与生成任务（沿用画布既有的媒体引用解析）。
@@ -290,7 +290,9 @@ MiniMax speech 的 OpenAI 音频兼容目录通过 `audioOptions` 提供官方�
 | --- | --- |
 | `GET /assistant/status` | 免身份的宿主状态查询（不含任何凭据）；未就绪时返回明确原因而不是空回复 |
 | `POST /assistant/ui-session` | 签发短期限 UI 会话凭据；需本机同源，并且能出示 owner 凭据（或显式本地引导开关） |
-| `POST /assistant/chat` | NDJSON 流式对话：先用 `session` 行返回实际 `sessionId`，再发 `text_snapshot`（`text` 替换本轮已显示文字）、`reasoning_snapshot`（`segments: [{id,text,status}]` 整段替换本轮已收到的可读思考，`status` 为 `streaming` 或 `done`；从没有可读思考时不发这一行，已经显示过又变空时发空数组让页面撤掉旧内容）、`plan`（`plan` 为最新制作计划，`null` 表示清空）与 `turn_end` 结算；断流或 `observer_error` 不表示结算。`turn_end`、历史回合与进行中的回合（宿主取得初始投影后）总是带同形 `reasoning`，没有可读思考时是空数组，旧记录可能没有这个字段。思考只含模型已返回的普通文本、块身份与阶段，不含签名、redacted 载荷、工具参数与上游原文。旧 JSONL 会话交接后重复请求复用其 Durable 接续会话，界面应立即保存 `sessionId` 用于恢复。可带 `references: [{kind,id}]` 追加已校验的素材/画布引用；宿主凭据与模型密钥由后端注入，页面不接触 |
+| `POST /assistant/turns` | 先提交并接纳一回合：校验画布、权限、附件、引用、技能和用户模型路由，返回 `turnId`、`sessionId`、`requestId` 与 `running|settled`；提交成功不代表模型已经完成 |
+| `GET /assistant/turns/:turnId/stream` | 只读观测已提交回合的 NDJSON：先发 `session`，再发 `text_snapshot`（替换本轮已显示文字）、`reasoning_snapshot`（整段替换可读思考）、`plan` 和最终 `turn_end`；断流或 `observer_error` 不表示结算，可用同一 `turnId` 重连 |
+| `POST /assistant/chat` | 旧调用方兼容入口；内部复用同一提交与观测逻辑，返回与观测端点相同的 NDJSON 流 |
 | `POST /assistant/cancel` | 取消指定画布正在进行的回合 |
 | `GET/PUT /assistant/host/config`、`POST /assistant/host/start|stop` | 宿主生命周期：需 owner 凭据 + 本机同源；启动命令只取本机配置，绝不接受请求体传入的可执行命令 |
 
@@ -339,7 +341,7 @@ Windows 的运行地址描述文件位于用户目录的 `.beeftv/runtime/`，�
 - `beeftv --read-only`（`ops list` 与 `mcp serve`）在客户端本地再次收紧：即使服务端返回了写操作，也只暴露 `readOnly` 操作。
 - 服务端对写操作始终按登记权限拒绝只读客户端（`read_only_client`），不依赖客户端自觉。
 
-内置 Pi 使用另一份按回合保存的权限：`POST /assistant/chat` 可带 `permissionMode: "read-only" | "canvas" | "full-access"`。缺省和旧记录为 `canvas`，不自动升权。只读能查看本用户工作区内容，不能修改、渲染或提交生成提议；当前画布模式保留当前画布写入范围；完全访问能读本用户工作区并修改所有画布。权限在 Go 开始回合时固定，补充输入不能改变，宿主恢复前重新读取；执行中的界面选择器显示该回合权限。技能仍只能读取本轮选定的固定版本，完全访问不开放宿主机 shell。
+内置 Pi 使用另一份按回合保存的权限：`POST /assistant/turns`（兼容入口 `POST /assistant/chat`）可带 `permissionMode: "read-only" | "canvas" | "full-access"`。缺省和旧记录为 `canvas`，不自动升权。只读能查看本用户工作区内容，不能修改、渲染或提交生成提议；当前画布模式保留当前画布写入范围；完全访问能读本用户工作区并修改所有画布。权限在 Go 开始回合时固定，补充输入不能改变，宿主恢复前重新读取；执行中的界面选择器显示该回合权限。技能仍只能读取本轮选定的固定版本，完全访问不开放宿主机 shell。
 
 技能正文按 UTF-8 字节计量：单个正文最多 256 KiB，每轮所选技能正文合计最多 512 KiB，正文完整读取，不静默截断。超限返回 `skill_instruction_too_large`。技能校验发生在开始回合前；此阶段拒绝以及宿主读取请求体时返回的 `body_too_large` 均标记 `X-Beeftv-Turn-Admission: rejected`，客户端可以修改输入后再次发送。其他结果未知的错误仍需读取回执，不能直接重发。
 

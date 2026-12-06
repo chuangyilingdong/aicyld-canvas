@@ -11,6 +11,7 @@ let liveLifecycle: Record<string, unknown> | undefined;
 let historyToolCalls: unknown[] = [];
 let chatStarted: Promise<void>, onChatStarted: () => void;
 const chats: Array<{ message: string; selectedNodeIds: string[] }> = [];
+const submittedMessages = new Map<string, string>();
 const plan = { goal: "完成雨夜相遇的两个镜头", items: [
     { id: "s1", title: "分镜与首帧", status: "done" },
     { id: "s2", title: "检查首帧后制作视频", status: "needs_user", note: "等首帧生成后检查" },
@@ -19,7 +20,7 @@ let livePlan = plan;
 const turn = { turnId: "t1", userText: "做两个雨夜相遇镜头", selectedNodeIds: [], reply: "分镜和首帧方案已准备好。", toolCalls: [], change: null,
     proposals: [{ proposalId: "p1", kind: "image", nodeIds: ["source"], model: "图片模型", modelKey: "test::image" }], error: null, cancelled: false, createdAt: "2026-10-18" };
 beforeEach(() => {
-    chats.length = 0; currentSession = "s1"; clearPlan = false; clearNextPlan = false; streamActive = false; liveText = ""; livePlan = plan; historyToolCalls = []; liveLifecycle = undefined;
+    chats.length = 0; submittedMessages.clear(); currentSession = "s1"; clearPlan = false; clearNextPlan = false; streamActive = false; liveText = ""; livePlan = plan; historyToolCalls = []; liveLifecycle = undefined;
     chatStarted = new Promise(resolve => { onChatStarted = resolve; });
 });
 
@@ -47,13 +48,22 @@ beforeAll(async () => {
         if (pathname.endsWith("/assistant/sessions/activate")) { currentSession = (await req.json()).sessionId; return ok({ sessionId: currentSession }); }
         if (pathname.endsWith("/assistant/history")) return ok({ sessionId: currentSession, turns: currentSession === "s1" ? [{ ...turn, toolCalls: historyToolCalls }] : [],
             ...(streamActive ? { active: { turnId: "live-turn", requestId: "live-request", userText: "开始实时制作", selectedNodeIds: [], status: "running", streamed: liveText, lifecycle: liveLifecycle }, plan: livePlan } : currentSession === "s1" && !clearPlan ? { plan } : {}) });
-        if (pathname.endsWith("/assistant/chat")) {
-            const body = await req.json(); chats.push(body);
-            if (body.message === "开始实时制作") {
+        if (pathname.endsWith("/assistant/turns") && req.method === "POST") {
+            const body = await req.json();
+            chats.push(body);
+            const turnId = body.message === "开始实时制作" ? "live-turn" : `t${chats.length + 1}`;
+            submittedMessages.set(turnId, body.message);
+            return ok({ turnId, sessionId: currentSession, status: "running" });
+        }
+        const streamMatch = pathname.match(/\/assistant\/turns\/([^/]+)\/stream$/);
+        if (streamMatch) {
+            const turnId = decodeURIComponent(streamMatch[1]);
+            const message = submittedMessages.get(turnId) || "";
+            if (message === "开始实时制作") {
                 streamActive = true;
                 return new Response(new ReadableStream<Uint8Array>({ start(controller) { liveStream = controller; onChatStarted(); } }), { headers: { "content-type": "application/x-ndjson" } });
             }
-            return new Response(JSON.stringify({ type: "turn_end", ...turn, turnId: `t${chats.length + 1}`, reply: "首帧检查完成", proposals: [], plan: clearNextPlan ? null : { ...plan, goal: "首帧已检查", items: plan.items.map(item => ({ ...item, status: "done" })) } }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
+            return new Response(JSON.stringify({ type: "turn_end", ...turn, turnId, reply: "首帧检查完成", proposals: [], plan: clearNextPlan ? null : { ...plan, goal: "首帧已检查", items: plan.items.map(item => ({ ...item, status: "done" })) } }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
         }
         if (pathname.startsWith("/api/")) return ok({});
         return new Response('<html><meta name="viewport" content="width=device-width"><style>:root{--background:#fff;--foreground:#222;--muted:#f4f4f4;--muted-foreground:#666;--border:#ddd;--card:#fafafa;--fs-body:14px;--radius-lg:12px}*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/harness.css"><div id="root"></div><script type="module" src="/harness.js"></script></html>', { headers: { "content-type": "text/html" } });

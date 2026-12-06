@@ -38,9 +38,12 @@ beforeAll(async () => {
             if (holdHistory) await new Promise<void>(resolve => { historyReads.push(resolve); });
             return ok({ sessionId: "s1", turns, active });
         }
-        if (path.endsWith("/assistant/chat")) {
+        if (path.endsWith("/assistant/turns") && req.method === "POST") {
             chats++;
             turns = turns.map(item => ({ ...item, proposalsInvalidated: true }));
+            return ok({ turnId: "fresh", sessionId: "s1", status: "running" });
+        }
+        if (path.includes("/assistant/turns/") && path.endsWith("/stream")) {
             return new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } }), { headers: { "content-type": "application/x-ndjson" } });
         }
         if (path.endsWith("/assistant/steer")) { supplements++; return ok({ accepted: true }); }
