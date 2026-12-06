@@ -39,6 +39,18 @@ describe("release regression source contracts", () => {
         expect(ledgerSourceLabel("canvas_generate")).toBe("画布生成");
     });
 
+    test("recovers stale assistant UI sessions without reloading the page", () => {
+        const api = source("services/api/agent-assistant.ts");
+        const operations = source("services/api/operations.ts");
+        const preferences = source("stores/use-workspace-preferences-store.ts");
+        const retry = source("services/api/agent-ui-session-retry.ts");
+        expect(retry).toContain("error.status !== 403");
+        expect(api).toContain("withAgentUiSessionRetry");
+        expect(api).toContain("fetchWithAgentUiSessionRetry");
+        expect(operations).toContain("return withAgentUiSessionRetry");
+        expect(preferences).toContain("withAgentUiSessionRetry");
+    });
+
     test("keeps prompt text out of non-text generation quote requests", () => {
         const input = { type: "canvas_video", operation: "reference_to_video", prompt: "长提示词 A", model: "rh-magi-2", input: { prompt: "长提示词 A", referenceImages: [{ id: "img-1" }] } };
         const normalized = normalizeCanvasQuoteInput(input as any);

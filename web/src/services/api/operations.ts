@@ -1,4 +1,4 @@
-import { ensureAgentUiSession } from "@/services/api/agent-assistant";
+import { withAgentUiSessionRetry } from "@/services/api/agent-assistant";
 import { http } from "@/services/api/request";
 import { taskDiagnosticHeaders } from "@/services/diagnostics/client-diagnostics";
 
@@ -51,11 +51,13 @@ export async function executeWorkspaceOperation<T>(
     signal?: AbortSignal,
     headers?: Record<string, string>,
 ) {
-    const requestHeaders = { ...(headers ?? {}) };
     if (import.meta.env.VITE_CANVAS_HOSTED === "1") {
-        requestHeaders["X-Beeftv-Ui-Session"] = await ensureAgentUiSession();
+        return withAgentUiSessionRetry((sessionConfig) => http.post<WorkspaceOperationResult<T>>(`/ops/${encodeURIComponent(op)}`, body, {
+            signal,
+            headers: { ...(headers ?? {}), ...sessionConfig.headers },
+        }));
     }
-    return http.post<WorkspaceOperationResult<T>>(`/ops/${encodeURIComponent(op)}`, body, { signal, headers: requestHeaders });
+    return http.post<WorkspaceOperationResult<T>>(`/ops/${encodeURIComponent(op)}`, body, { signal, headers });
 }
 
 export async function commitCanvasDocument(input: {

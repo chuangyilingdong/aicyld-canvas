@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { ensureAgentUiSession } from "@/services/api/agent-assistant";
+import { withAgentUiSessionRetry } from "@/services/api/agent-assistant";
 import { http } from "@/services/api/request";
 import {
     normalizeAssistantModelPreference,
@@ -78,12 +78,11 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
     hydrate: async (signal) => {
         const seq = ++latestHydrateSeq;
         try {
-            const token = await ensureAgentUiSession();
             if (signal?.aborted) return;
-            const snapshot = await http.get<WorkspacePreferencesSnapshot>("/assistant/workspace-preferences", {
-                headers: { "X-Beeftv-Ui-Session": token },
+            const snapshot = await withAgentUiSessionRetry((sessionConfig) => http.get<WorkspacePreferencesSnapshot>("/assistant/workspace-preferences", {
+                ...sessionConfig,
                 signal,
-            });
+            }));
             if (signal?.aborted || seq !== latestHydrateSeq) return;
             get().applySnapshot(snapshot);
         } catch {
@@ -98,12 +97,11 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
         writeLocal(next);
         set({ videoDefaultAudio: next });
         try {
-            const token = await ensureAgentUiSession();
-            const snapshot = await http.patch<WorkspacePreferencesSnapshot>(
+            const snapshot = await withAgentUiSessionRetry((sessionConfig) => http.patch<WorkspacePreferencesSnapshot>(
                 "/assistant/workspace-preferences",
                 { videoDefaultAudio: next },
-                { headers: { "X-Beeftv-Ui-Session": token } },
-            );
+                sessionConfig,
+            ));
             get().applySnapshot(snapshot);
             return true;
         } catch {
@@ -118,12 +116,11 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
         const next = normalizeAssistantModelPreference(value);
         if (next !== String(value ?? "").trim()) return false;
         try {
-            const token = await ensureAgentUiSession();
-            const snapshot = await http.patch<WorkspacePreferencesSnapshot>(
+            const snapshot = await withAgentUiSessionRetry((sessionConfig) => http.patch<WorkspacePreferencesSnapshot>(
                 "/assistant/workspace-preferences",
                 { assistantModel: next },
-                { headers: { "X-Beeftv-Ui-Session": token } },
-            );
+                sessionConfig,
+            ));
             get().applySnapshot(snapshot);
             return true;
         } catch {
