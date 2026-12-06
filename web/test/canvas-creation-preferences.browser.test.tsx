@@ -4,6 +4,7 @@ import { productCss } from "./fixtures/product-css";
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
+let baseUrl: string;
 
 beforeAll(async () => {
     const bundle = await Bun.build({
@@ -18,13 +19,14 @@ beforeAll(async () => {
     if (!bundle.success) throw new Error(bundle.logs.join("\n"));
     const js = await bundle.outputs.find(output => output.path.endsWith(".js"))!.text();
     const css = await productCss();
-    server = Bun.serve({ port: 0, fetch(req) {
+    server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
         const path = new URL(req.url).pathname;
         if (path === "/harness.js") return new Response(js, { headers: { "Content-Type": "application/javascript" } });
         if (path === "/harness.css") return new Response(css, { headers: { "Content-Type": "text/css" } });
         if (path.startsWith("/api/")) return Response.json({ code: 0, data: { items: [], providers: [], total: 0 } });
         return new Response('<!doctype html><html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/harness.css"><body class="app-product-overlays"><div id="root"></div><script type="module" src="/harness.js"></script></body></html>', { headers: { "Content-Type": "text/html" } });
     } });
+    baseUrl = `http://127.0.0.1:${server.port}`;
     browser = await chromium.launch({ headless: true });
 }, 60000);
 
@@ -35,9 +37,9 @@ for (const mode of ["image", "video"]) {
         const page = await browser.newPage();
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
-        await page.route("**/*", route => new URL(route.request().url()).origin === server.url.origin ? route.continue() : route.abort());
+        await page.route("**/*", route => new URL(route.request().url()).origin === new URL(baseUrl).origin ? route.continue() : route.abort());
         try {
-            await page.goto(`${server.url}?mode=${mode}`);
+            await page.goto(`${baseUrl}?mode=${mode}`);
             const panel = page.getByTestId("node-panel");
             await panel.getByRole("button", { name: `${mode}-a`, exact: true }).click();
             await page.getByRole("option", { name: `${mode}-b`, exact: true }).click();
@@ -57,9 +59,9 @@ test("canvas model picker is a flat unique list without internal supplier groups
     const page = await browser.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.route("**/*", (route) => (new URL(route.request().url()).origin === server.url.origin ? route.continue() : route.abort()));
+    await page.route("**/*", (route) => (new URL(route.request().url()).origin === new URL(baseUrl).origin ? route.continue() : route.abort()));
     try {
-        await page.goto(`${server.url}?mode=image`);
+        await page.goto(`${baseUrl}?mode=image`);
         await page.getByRole("button", { name: "image-a", exact: true }).click();
         const picker = page.getByRole("listbox", { name: "选择模型" });
         await picker.waitFor();
@@ -81,9 +83,9 @@ test("video node bottom bar toggles generated audio without submitting", async (
     const page = await browser.newPage();
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.route("**/*", route => new URL(route.request().url()).origin === server.url.origin ? route.continue() : route.abort());
+    await page.route("**/*", route => new URL(route.request().url()).origin === new URL(baseUrl).origin ? route.continue() : route.abort());
     try {
-        await page.goto(`${server.url}?mode=video`);
+        await page.goto(`${baseUrl}?mode=video`);
         const panel = page.getByTestId("node-panel");
         const toggle = panel.getByRole("button", { name: /生成声音：已/ });
         await toggle.waitFor();
