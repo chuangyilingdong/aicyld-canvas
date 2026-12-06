@@ -103,9 +103,16 @@
 
 ## 远端发布回执
 
-`.231`、`.232`、`.233` 的 Tag 与 GitHub Release 已补齐；`.234` 远端 Release 由精确发布分支触发。
+- `.231`：https://github.com/chuangyilingdong/aicyld-canvas/releases/tag/v2.1.3-aicyld.231
+- `.232`：https://github.com/chuangyilingdong/aicyld-canvas/releases/tag/v2.1.3-aicyld.232
+- `.233`：https://github.com/chuangyilingdong/aicyld-canvas/releases/tag/v2.1.3-aicyld.233
+- `.234`：https://github.com/chuangyilingdong/aicyld-canvas/releases/tag/v2.1.3-aicyld.234
 
-GitHub Actions 会按同一源码重新构建发布包，因此远端 CI 包 SHA 与生产现场包 SHA 可能不同；生产实际使用 SHA 以本报告和服务器 `RELEASE.json` 为准。
+四个 Release 均由精确指向生产提交的临时发布分支触发，分支完成后已删除。
+
+`.234` 远端 CI 包 SHA：`b30471b97eca36234682b05e77b848cd0de68d56c0a237371f6b76c26e9fe6ce`
+
+GitHub Actions 会按同一源码重新构建发布包，因此远端 CI 包 SHA 与生产现场包 SHA 不同；生产实际使用 SHA 以本报告和服务器 `RELEASE.json` 中的 `bdd3043b...` 为准。
 
 ## 回滚点
 
