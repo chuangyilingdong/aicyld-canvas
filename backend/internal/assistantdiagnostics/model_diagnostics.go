@@ -22,13 +22,25 @@ const (
 	maxDiagnosticsAttempts      = 5000
 	maxDiagnosticsGroups        = 200
 	maxDiagnosticsRecent        = 200
+	acceptanceChannelPrefix     = "aicyld-codex-fault-"
 )
 
+var builtInAcceptanceUserIDs = map[string]struct{}{
+	"sso_cmxbdgymr0ainb841p9yv51jo": {},
+	"sso_cmxbdgyt20aiob841clmm7qvb": {},
+}
+
 type ModelDiagnosticsQuery struct {
-	From   time.Time
-	To     time.Time
-	TurnID string
-	Limit  int
+	From              time.Time
+	To                time.Time
+	TurnID            string
+	Limit             int
+	IncludeAcceptance bool
+}
+
+type ModelDiagnosticsFilter struct {
+	IncludeAcceptance bool `json:"includeAcceptance"`
+	ExcludedAttempts  int  `json:"excludedAttempts"`
 }
 
 type ModelDiagnosticsWindow struct {
@@ -84,6 +96,8 @@ type ModelDiagnosticsAlert struct {
 }
 
 type ModelDiagnosticsAttempt struct {
+	Acceptance       bool       `json:"acceptance"`
+	AcceptanceReason string     `json:"acceptanceReason,omitempty"`
 	AttemptID        string     `json:"attemptId"`
 	TurnID           string     `json:"turnId"`
 	UserID           string     `json:"userId"`
@@ -109,6 +123,8 @@ type ModelDiagnosticsAttempt struct {
 
 type ModelDiagnosticsTurn struct {
 	TurnID           string                    `json:"turnId"`
+	Acceptance       bool                      `json:"acceptance"`
+	AcceptanceReason string                    `json:"acceptanceReason,omitempty"`
 	UserID           string                    `json:"userId"`
 	CanvasID         string                    `json:"canvasId"`
 	State            string                    `json:"state"`
@@ -128,6 +144,7 @@ type ModelDiagnosticsTurn struct {
 type AssistantModelDiagnostics struct {
 	GeneratedAt time.Time                 `json:"generatedAt"`
 	Window      ModelDiagnosticsWindow    `json:"window"`
+	Filter      ModelDiagnosticsFilter    `json:"filter"`
 	Coverage    ModelDiagnosticsCoverage  `json:"coverage"`
 	Summary     ModelDiagnosticsSummary   `json:"summary"`
 	Groups      []ModelDiagnosticsGroup   `json:"groups"`
@@ -166,6 +183,7 @@ func (r *Reader) AssistantModelDiagnostics(db *gorm.DB, query ModelDiagnosticsQu
 	out := AssistantModelDiagnostics{
 		GeneratedAt: time.Now().UTC(),
 		Window:      ModelDiagnosticsWindow{From: query.From.UTC(), To: query.To.UTC()},
+		Filter:      ModelDiagnosticsFilter{IncludeAcceptance: query.IncludeAcceptance},
 		Coverage:    ModelDiagnosticsCoverage{Status: "complete"},
 		Summary:     emptyModelDiagnosticsSummary(),
 		Groups:      []ModelDiagnosticsGroup{},
@@ -215,6 +233,17 @@ func (r *Reader) AssistantModelDiagnostics(db *gorm.DB, query ModelDiagnosticsQu
 	}
 
 	attempts := buildModelDiagnosticsAttempts(entries, routeByTurn, turnByID, &out.Coverage)
+	if query.TurnID == "" && !query.IncludeAcceptance {
+		filtered := make([]ModelDiagnosticsAttempt, 0, len(attempts))
+		for _, attempt := range attempts {
+			if attempt.Acceptance {
+				out.Filter.ExcludedAttempts++
+				continue
+			}
+			filtered = append(filtered, attempt)
+		}
+		attempts = filtered
+	}
 	out.Summary = summarizeModelDiagnostics(attempts)
 	out.Groups = groupModelDiagnostics(attempts)
 	out.Alerts = modelDiagnosticsAlerts(attempts)
@@ -449,8 +478,10 @@ func buildModelDiagnosticsAttempts(entries []dispatchLedgerEntry, routes map[str
 			continue
 		}
 		matched++
+		acceptanceReason := diagnosticsAcceptanceReason(route.UserID, route.ChannelID)
 		attempt := ModelDiagnosticsAttempt{
-			AttemptID: attemptID(state.entry, route.TurnID), TurnID: route.TurnID, UserID: route.UserID,
+			AttemptID: attemptID(state.entry, route.TurnID), TurnID: route.TurnID,
+			Acceptance: acceptanceReason != "", AcceptanceReason: acceptanceReason, UserID: route.UserID,
 			CanvasID:  firstNonEmpty(state.entry.CanvasID, turns[state.entry.TurnID].CanvasID),
 			SessionID: state.entry.SessionID, RequestID: state.entry.RequestID, DispatchIndex: state.entry.DispatchIndex,
 			RequestedModel: route.RequestedModel, ResolvedModelKey: route.ResolvedModelKey, ResolvedModel: route.ResolvedModel,
@@ -763,8 +794,10 @@ func recentModelDiagnostics(attempts []ModelDiagnosticsAttempt, limit int) []Mod
 }
 
 func modelDiagnosticsTurn(route model.AssistantModelRoute, turn model.AssistantTurn, attempts []ModelDiagnosticsAttempt) *ModelDiagnosticsTurn {
+	acceptanceReason := diagnosticsAcceptanceReason(route.UserID, route.ChannelID)
 	out := &ModelDiagnosticsTurn{
-		TurnID: route.TurnID, UserID: route.UserID, CanvasID: turn.CanvasID, State: turn.State,
+		TurnID: route.TurnID, Acceptance: acceptanceReason != "", AcceptanceReason: acceptanceReason,
+		UserID: route.UserID, CanvasID: turn.CanvasID, State: turn.State,
 		RequestedModel: route.RequestedModel, ResolvedModelKey: route.ResolvedModelKey, ResolvedModel: route.ResolvedModel,
 		ChannelID: route.ChannelID, ChannelName: route.ChannelName, Protocol: route.Protocol,
 		Locked: true, Undone: turn.Undone, CreatedAt: route.CreatedAt, UpdatedAt: turn.UpdatedAt,
@@ -807,6 +840,16 @@ func quantileDuration(values []int64, q float64) int64 {
 
 func roundRate(value float64) float64 {
 	return math.Round(value*10000) / 10000
+}
+
+func diagnosticsAcceptanceReason(userID, channelID string) string {
+	if _, ok := builtInAcceptanceUserIDs[strings.TrimSpace(userID)]; ok {
+		return "p0_test_account"
+	}
+	if strings.HasPrefix(strings.TrimSpace(channelID), acceptanceChannelPrefix) {
+		return "fault_injection_channel"
+	}
+	return ""
 }
 
 func firstNonEmpty(values ...string) string {

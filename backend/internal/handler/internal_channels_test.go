@@ -183,6 +183,14 @@ func TestInternalAssistantModelDiagnosticsRequiresTokenAndValidatesWindow(t *tes
 		t.Fatalf("invalid window status = %d body=%s", invalidRecorder.Code, invalidRecorder.Body.String())
 	}
 
+	invalidAcceptance := httptest.NewRequest(http.MethodGet, "/api/internal/assistant-model-diagnostics?includeAcceptance=maybe", nil)
+	invalidAcceptance.Header.Set(internalChannelTokenHeader, "test-internal-token")
+	invalidAcceptanceRecorder := httptest.NewRecorder()
+	router.ServeHTTP(invalidAcceptanceRecorder, invalidAcceptance)
+	if invalidAcceptanceRecorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid acceptance filter status = %d body=%s", invalidAcceptanceRecorder.Code, invalidAcceptanceRecorder.Body.String())
+	}
+
 	request := httptest.NewRequest(http.MethodGet, "/api/internal/assistant-model-diagnostics?window=24h&limit=20", nil)
 	request.Header.Set(internalChannelTokenHeader, "test-internal-token")
 	recorder := httptest.NewRecorder()
@@ -192,6 +200,10 @@ func TestInternalAssistantModelDiagnosticsRequiresTokenAndValidatesWindow(t *tes
 	}
 	var envelope struct {
 		Data struct {
+			Filter struct {
+				IncludeAcceptance bool `json:"includeAcceptance"`
+				ExcludedAttempts  int  `json:"excludedAttempts"`
+			} `json:"filter"`
 			Coverage struct {
 				Status string `json:"status"`
 			} `json:"coverage"`
@@ -205,7 +217,7 @@ func TestInternalAssistantModelDiagnosticsRequiresTokenAndValidatesWindow(t *tes
 	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if envelope.Data.Coverage.Status != "unavailable" || envelope.Data.Summary.Requests != 0 || envelope.Data.Groups == nil || envelope.Data.Recent == nil {
+	if envelope.Data.Filter.IncludeAcceptance || envelope.Data.Coverage.Status != "unavailable" || envelope.Data.Summary.Requests != 0 || envelope.Data.Groups == nil || envelope.Data.Recent == nil {
 		t.Fatalf("empty diagnostics payload = %+v body=%s", envelope.Data, recorder.Body.String())
 	}
 }

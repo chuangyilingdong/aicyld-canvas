@@ -66,6 +66,9 @@ describe("release regression source contracts", () => {
         const proxy = rootSource("agent-host/model-fetch-proxy.mjs");
         expect(handler).toContain('group.GET("/assistant-model-diagnostics"');
         expect(handler).toContain("assistantDiagnosticsWindow");
+        expect(handler).toContain("includeAcceptance");
+        expect(aggregator).toContain("builtInAcceptanceUserIDs");
+        expect(aggregator).toContain("acceptanceChannelPrefix");
         expect(aggregator).toContain("provider_5xx_streak");
         expect(aggregator).toContain("provider_rate_limit_ratio");
         expect(aggregator).toContain("first_byte_latency_streak");

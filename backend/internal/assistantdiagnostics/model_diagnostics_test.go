@@ -181,3 +181,47 @@ func TestAssistantModelDiagnosticsMergesLateResponseReasonWithoutLosingFetchTimi
 		t.Fatalf("merged attempt = %+v", attempt)
 	}
 }
+
+func TestAssistantModelDiagnosticsExcludesAcceptanceDataByDefault(t *testing.T) {
+	now := time.Now().UTC()
+	db := diagnosticsDB(t)
+	normal := diagnosticsRoute("aaaa1111aaaa2222", "normal-user", "normal-channel", "normal-channel::gpt", "gpt-upstream", now.Add(-2*time.Minute))
+	acceptance := diagnosticsRoute("bbbb1111bbbb2222", "sso_cmxbdgymr0ainb841p9yv51jo", "aicyld-codex-fault-233", "aicyld-codex-fault-233::fault", "fault-upstream", now.Add(-time.Minute))
+	if err := db.Create(&[]model.AssistantModelRoute{normal, acceptance}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&[]model.AssistantTurn{
+		{TurnID: normal.TurnID, UserID: normal.UserID, CanvasID: "canvas-normal", State: "settled", CreatedAt: now.Add(-3 * time.Minute), UpdatedAt: now},
+		{TurnID: acceptance.TurnID, UserID: acceptance.UserID, CanvasID: "canvas-acceptance", State: "settled", CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeDiagnosticsLedger(t, dir, []map[string]any{
+		{"id": "normal-dispatch", "at": now.Add(-2 * time.Minute).Format(time.RFC3339Nano), "turnId": normal.TurnID, "canvasId": "canvas-normal", "sessionId": "durable:11111111-2222-3333-4444-555555555555", "requestId": "normal", "model": "gpt-upstream", "dispatchIndex": 1},
+		{"id": "normal-settle", "at": now.Add(-2*time.Minute + time.Second).Format(time.RFC3339Nano), "turnId": normal.TurnID, "canvasId": "canvas-normal", "sessionId": "durable:11111111-2222-3333-4444-555555555555", "requestId": "normal", "model": "gpt-upstream", "dispatchIndex": 1, "status": "ok", "reason": "http_200", "httpStatus": 200, "durationMs": 100},
+		{"id": "acceptance-dispatch", "at": now.Add(-time.Minute).Format(time.RFC3339Nano), "turnId": acceptance.TurnID, "canvasId": "canvas-acceptance", "sessionId": "durable:66666666-7777-8888-9999-000000000000", "requestId": "acceptance", "model": "fault-upstream", "dispatchIndex": 1},
+		{"id": "acceptance-settle", "at": now.Add(-time.Minute + time.Second).Format(time.RFC3339Nano), "turnId": acceptance.TurnID, "canvasId": "canvas-acceptance", "sessionId": "durable:66666666-7777-8888-9999-000000000000", "requestId": "acceptance", "model": "fault-upstream", "dispatchIndex": 1, "status": "error", "reason": "provider_rate_limited", "httpStatus": 429, "durationMs": 200},
+	})
+	defaultResult, err := New(dir).AssistantModelDiagnostics(db, ModelDiagnosticsQuery{From: now.Add(-time.Hour), To: now.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defaultResult.Summary.Requests != 1 || defaultResult.Filter.ExcludedAttempts != 1 || defaultResult.Groups[0].UserID != "normal-user" {
+		t.Fatalf("default filter = summary:%+v filter:%+v groups:%+v", defaultResult.Summary, defaultResult.Filter, defaultResult.Groups)
+	}
+	included, err := New(dir).AssistantModelDiagnostics(db, ModelDiagnosticsQuery{From: now.Add(-time.Hour), To: now.Add(time.Hour), IncludeAcceptance: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if included.Summary.Requests != 2 || included.Filter.ExcludedAttempts != 0 {
+		t.Fatalf("include acceptance = summary:%+v filter:%+v", included.Summary, included.Filter)
+	}
+	detail, err := New(dir).AssistantModelDiagnostics(db, ModelDiagnosticsQuery{From: now.Add(-time.Hour), To: now.Add(time.Hour), TurnID: acceptance.TurnID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Turn == nil || !detail.Turn.Acceptance || detail.Turn.AcceptanceReason != "p0_test_account" || len(detail.Turn.Attempts) != 1 || !detail.Turn.Attempts[0].Acceptance {
+		t.Fatalf("acceptance turn detail = %+v", detail.Turn)
+	}
+}

@@ -132,9 +132,20 @@ func RegisterInternalChannelRoutes(r *gin.RouterGroup, svc *app.Service) {
 			fail(c, http.StatusBadRequest, errors.New("turnId 格式无效"))
 			return
 		}
+		includeAcceptance := false
+		if raw := strings.TrimSpace(c.Query("includeAcceptance")); raw != "" {
+			switch raw {
+			case "1", "true":
+				includeAcceptance = true
+			case "0", "false":
+			default:
+				fail(c, http.StatusBadRequest, errors.New("includeAcceptance 必须是 true 或 false"))
+				return
+			}
+		}
 		to := time.Now().UTC()
 		snapshot, err := assistantdiagnostics.New(svc.DataDir()).AssistantModelDiagnostics(svc.Database(), assistantdiagnostics.ModelDiagnosticsQuery{
-			From: to.Add(-duration), To: to, TurnID: turnID, Limit: limit,
+			From: to.Add(-duration), To: to, TurnID: turnID, Limit: limit, IncludeAcceptance: includeAcceptance,
 		})
 		if err != nil {
 			fail(c, http.StatusServiceUnavailable, errors.New("模型路由诊断暂时不可用"))
