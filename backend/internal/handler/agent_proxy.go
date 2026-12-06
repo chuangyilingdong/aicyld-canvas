@@ -651,12 +651,16 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 			route, modelErr := resolveAssistantModelRoute(svc, workspacePreferences, userID)
 			if modelErr != nil {
 				c.Header("X-Beeftv-Turn-Admission", "rejected")
-				status := http.StatusBadRequest
 				var gatewayErr *assistantModelGatewayError
-				if errors.As(modelErr, &gatewayErr) && gatewayErr.Status > 0 {
-					status = gatewayErr.Status
+				if errors.As(modelErr, &gatewayErr) {
+					status := gatewayErr.Status
+					if status <= 0 {
+						status = http.StatusConflict
+					}
+					c.JSON(status, gin.H{"code": status, "reason": gatewayErr.Reason, "msg": gatewayErr.Message})
+					return
 				}
-				fail(c, status, app.BadAuthRequest(modelErr.Error()))
+				fail(c, http.StatusBadRequest, app.BadAuthRequest(modelErr.Error()))
 				return
 			}
 			route.UserID = userID

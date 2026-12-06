@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { assistantModelPickerSelection } from "@/lib/assistant-model";
+import { agentAssistantFailureText } from "@/services/api/agent-assistant";
 import { defaultConfig, encodeChannelModel, type AiConfig } from "@/stores/use-config-store";
 
 const textProfile = (model: string, protocol: "chat-completion" | "claude-api" | "responses" = "chat-completion") => ({ model, capability: "text" as const, protocol });
@@ -51,4 +52,10 @@ test("local assistant picker keeps the full user-selectable model list", () => {
     expect(selection.value).toBe(deepseek);
     expect(selection.values).toContain(deepseek);
     expect(selection.values).toContain(gpt);
+});
+
+test("model routing failures keep actionable user-facing copy", () => {
+    expect(agentAssistantFailureText("model_not_configured")).toContain("已下线或不可用");
+    expect(agentAssistantFailureText("credential_missing")).toContain("尚未配置可用凭据");
+    expect(agentAssistantFailureText("assistant_model_changed")).toContain("新回合重新选择");
 });

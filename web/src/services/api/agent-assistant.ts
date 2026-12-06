@@ -380,6 +380,13 @@ export function agentAssistantFailureText(reason: string | undefined, fallback =
             return "模型没有完成回复。已经完成的操作会保留，请检查结果后再继续。";
         case "model_request_failed":
             return "模型暂时没有完成响应。已完成的改动会保留，可以继续处理。";
+        case "model_not_configured":
+        case "model_protocol_unsupported":
+            return "所选助手模型已下线或不可用，请重新选择模型。";
+        case "credential_missing":
+            return "所选助手模型的渠道尚未配置可用凭据，请联系管理员。";
+        case "assistant_model_changed":
+            return "本轮固定的助手模型配置已变化，请在新回合重新选择模型。";
         case "host_unreachable":
         case "host_unhealthy":
         case "host_token_missing":

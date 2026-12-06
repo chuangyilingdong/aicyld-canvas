@@ -492,6 +492,10 @@ describe("release regression source contracts", () => {
         expect(runtimeEnv).toContain("aicyld-model-gateway");
         expect(hostProxy).toContain("X-Beeftv-Agent-Token");
         expect(hostProxy).toContain("X-Beeftv-Agent-Session");
+        expect(proxy).toContain('c.JSON(status, gin.H{"code": status, "reason": gatewayErr.Reason, "msg": gatewayErr.Message})');
+        const assistantApi = source("services/api/agent-assistant.ts");
+        expect(assistantApi).toContain('case "model_not_configured":');
+        expect(assistantApi).toContain("所选助手模型已下线或不可用");
     });
 
     test("keeps active summaries and the workspace capsule wired to in-place approvals", () => {
