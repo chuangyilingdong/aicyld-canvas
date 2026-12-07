@@ -5,7 +5,8 @@ import { ImageSettingsPanel } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
-import { defaultImageParamsForModel, initialMaskEditConfig } from "@/lib/model-selection";
+import { defaultImageParamsForModel, initialMaskEditConfig, modelCompatibilityError } from "@/lib/model-selection";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { AiConfig } from "@/stores/use-config-store";
 
@@ -16,6 +17,7 @@ export type CanvasImageMaskEditPayload = {
 };
 
 type DrawMode = "paint" | "erase";
+const imageEditRequirements = { capability: "image" as const, input: { textCount: 1, imageCount: 1, videoCount: 0, audioCount: 0, characterCount: 0 } };
 const defaultBrushSize = 100;
 const maskFillColor = "rgba(37, 99, 235, .38)";
 const maskBorderColor = "rgba(255, 255, 255, .72)";
@@ -38,6 +40,9 @@ export function CanvasImageMaskEditor({ imageDimensions, scale, config, onCancel
     const [generationConfig, setGenerationConfig] = useState<AiConfig>(() => initialMaskEditConfig(config));
     const [isSubmitting, setIsSubmitting] = useState(false);
     const theme = canvasThemes[useActiveTheme()];
+    const selectedImage = modelCapabilityConfigFor(generationConfig, generationConfig.model).image;
+    const capabilityError = modelCompatibilityError(generationConfig, generationConfig.model, imageEditRequirements)
+        || (selectedImage?.references.maskSupported === false ? "当前图片模型不支持局部重绘蒙版，请选择支持蒙版编辑的模型" : "");
 
     useEffect(() => {
         setPrompt(""); setBrushSize(defaultBrushSize); setMode("paint"); setError(""); setSettingsOpen(false);
@@ -73,6 +78,7 @@ export function CanvasImageMaskEditor({ imageDimensions, scale, config, onCancel
     const resetMask = () => { clearCanvas(maskCanvasRef.current); clearCanvas(previewCanvasRef.current); setError(""); };
     const submit = async () => {
         const nextPrompt = prompt.trim(); const canvas = maskCanvasRef.current;
+        if (capabilityError) return setError(capabilityError);
         if (!nextPrompt) return setError("请输入修改要求");
         if (!canvas || !canvasHasPaint(canvas)) return setError("请先涂抹局部区域");
         if (isSubmitting) return;

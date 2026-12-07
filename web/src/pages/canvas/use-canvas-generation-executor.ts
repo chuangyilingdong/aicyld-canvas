@@ -18,7 +18,7 @@ import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution
 import { imagePromptLengthError } from "@/lib/canvas/image-prompt-limits";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
-import { configuredModelDisplayName, defaultImageParamsForModel, mergedImageCapabilityConfig, modelCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
+import { configuredModelDisplayName, defaultImageParamsForModel, hasDeclaredModelCapability, mergedImageCapabilityConfig, modelCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import { canvasFeatureModel, isImageEditModel, planImageReferenceModelRoute } from "@/lib/canvas/feature-models";
 import { resolveTextMediaModel } from "@/lib/media-review-model";
 import { referencedAssetIdsInPrompt } from "@/lib/canvas/canvas-resource-references";
@@ -396,14 +396,18 @@ export function useCanvasGenerationExecutor({
                                 const imageProfile = mergedImageCapabilityConfig(inputConfig, imageModel);
                                 const fallbackModel = canvasFeatureModel("image.edit");
                                 const fallbackProfile = fallbackModel ? mergedImageCapabilityConfig(inputConfig, fallbackModel) : undefined;
+                                const imageCapabilityDeclared = hasDeclaredModelCapability(inputConfig, imageModel, "image");
+                                const fallbackCapabilityDeclared = fallbackModel ? hasDeclaredModelCapability(inputConfig, fallbackModel, "image") : false;
                                 const referenceRoute = planImageReferenceModelRoute({
                                     model: imageModel,
                                     referenceCount: generationContext.referenceImages.length,
                                     maxImages: imageProfile.references.maxImages,
                                     editModel: isImageEditModel(imageModel),
+                                    capabilityDeclared: imageCapabilityDeclared,
                                     fallbackModel,
                                     fallbackMaxImages: fallbackProfile?.references.maxImages,
                                     fallbackEditModel: isImageEditModel(fallbackModel),
+                                    fallbackCapabilityDeclared,
                                 });
                                 if (referenceRoute.kind === "blocked") {
                                     reportError(new Error(referenceRoute.message));

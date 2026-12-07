@@ -549,12 +549,17 @@ describe("release regression source contracts", () => {
         expect(featureModels).toContain("planImageReferenceModelRoute");
         expect(featureModels).toContain("未提交任务，也未扣费");
         expect(executor).toContain("planImageReferenceModelRoute");
+        expect(executor).toContain("capabilityDeclared");
         expect(executor).not.toContain("withPlatformImageEditModel");
         expect(executor).toContain("generationPreflightError");
         expect(generationExecutor).toContain("generation_model_switch_waiting");
         expect(generationExecutor).toContain("切换并重新报价");
+        expect(generationExecutor).toContain("hasDeclaredModelCapability");
         expect(imageTools).toContain("configuredModelDisplayName(effectiveConfig, model)");
         expect(imageTools).toContain("本次将使用");
+        expect(imageTools).not.toContain("withPlatformImageEditModel");
+        expect(imageTools).not.toContain("resolveImageEditModel");
+        expect(imageTools).toContain("requestedImageSize");
     });
 
     test("keeps active summaries and the workspace capsule wired to in-place approvals", () => {

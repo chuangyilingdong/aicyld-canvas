@@ -15,7 +15,7 @@ import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { CanvasGenerationTargetSaveError } from "@/services/canvas-generation-errors";
 import { normalizeImageValue } from "@/lib/model-capabilities";
-import { mergedImageCapabilityConfig } from "@/lib/model-selection";
+import { hasDeclaredModelCapability, mergedImageCapabilityConfig } from "@/lib/model-selection";
 import { canvasFeatureModel, isImageEditModel, planImageReferenceModelRoute } from "@/lib/canvas/feature-models";
 import type { GenerationTask } from "@/services/api/task-center";
 
@@ -69,14 +69,18 @@ export async function executeImageGeneration({
     const selectedProfile = mergedImageCapabilityConfig(generationConfig, selectedModel);
     const fallbackModel = canvasFeatureModel("image.edit");
     const fallbackProfile = fallbackModel ? mergedImageCapabilityConfig(generationConfig, fallbackModel) : undefined;
+    const selectedCapabilityDeclared = hasDeclaredModelCapability(generationConfig, selectedModel, "image");
+    const fallbackCapabilityDeclared = fallbackModel ? hasDeclaredModelCapability(generationConfig, fallbackModel, "image") : false;
     const referenceRoute = planImageReferenceModelRoute({
         model: selectedModel,
         referenceCount: referenceImages.length,
         maxImages: selectedProfile.references.maxImages,
         editModel: isImageEditModel(selectedModel),
+        capabilityDeclared: selectedCapabilityDeclared,
         fallbackModel,
         fallbackMaxImages: fallbackProfile?.references.maxImages,
         fallbackEditModel: isImageEditModel(fallbackModel),
+        fallbackCapabilityDeclared,
     });
     if (referenceRoute.kind !== "compatible") {
         const message = referenceRoute.kind === "switch"
@@ -277,7 +281,7 @@ export async function executeImageGeneration({
                                 mode: "image", resolveReferenceLinks, prompt: effectivePrompt,
                                 config: { ...generationConfig, count: String(nativeOutputCount) }, referenceImages,
                                 signal: controller.signal,
-                                metadata: { sourceNodeId: nodeId, ...taskContext, outputNodeIds: batchTargets, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...styleMetadata, ...skillMetadata },
+                                metadata: { sourceNodeId: nodeId, ...taskContext, outputNodeIds: batchTargets, requestedImageSize: generationConfig.size, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...styleMetadata, ...skillMetadata },
                             },
                             {
                                 bindTask: (task) => [...(batchIndex === 0 ? [rootId] : []), ...batchTargets].forEach((id) => bindGenerationTask(id, task)),
@@ -314,6 +318,7 @@ export async function executeImageGeneration({
                             metadata: {
                                 sourceNodeId: nodeId,
                                 ...taskContext,
+                                requestedImageSize: generationConfig.size,
                                 resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
                                 promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                                 promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,

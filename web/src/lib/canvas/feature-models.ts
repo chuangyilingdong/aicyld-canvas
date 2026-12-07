@@ -40,7 +40,7 @@ export function hasPlatformFeatureModels() {
 /**
  * 某个生成模式实际应使用的平台模型。
  *
- * 图片默认使用文生图档，带参考图时由 generation executor 升级为 image.edit。
+ * 图片默认使用文生图档；带参考图时由生成门禁按能力判断，跨模型族切换必须先确认。
  * 视频必须按本次输入选模式，不能永远取 video.t2v：一个图片是图生视频，
  * 多素材/视频参考是全模态参考。
  */
@@ -63,13 +63,6 @@ export function canvasFeatureModelForMode(mode: CanvasGenerationMode, context?: 
     }
     if (operation === "text_to_video" || !input) return canvasFeatureModel("video.t2v");
     return canvasFeatureModel("video.t2v") || canvasFeatureModel("video.i2v") || canvasFeatureModel("video.multi");
-}
-
-/** 图改图专用：把模型替换成平台绑定的「图片编辑」模型。 */
-export function withPlatformImageEditModel<T extends { model?: string; imageModel?: string }>(config: T): T {
-    const model = canvasFeatureModel("image.edit");
-    if (!model) return config;
-    return { ...config, model, imageModel: model };
 }
 
 /**
@@ -123,19 +116,24 @@ export function planImageReferenceModelRoute(input: {
     referenceCount: number;
     maxImages: number;
     editModel: boolean;
+    capabilityDeclared?: boolean;
     fallbackModel?: string;
     fallbackMaxImages?: number;
     fallbackEditModel?: boolean;
+    fallbackCapabilityDeclared?: boolean;
 }): ImageReferenceModelRoute {
     const model = String(input.model || "").trim();
     const referenceCount = Math.max(0, Math.trunc(input.referenceCount) || 0);
     const maxImages = Math.max(0, Math.trunc(input.maxImages) || 0);
-    if (referenceCount === 0 || maxImages >= referenceCount || (maxImages <= 0 && input.editModel)) {
+    // 自动补出的默认能力不是上游合同；未声明时不能用 maxImages=0 误伤模型。
+    if (input.capabilityDeclared === false || referenceCount === 0 || maxImages >= referenceCount || (maxImages <= 0 && input.editModel)) {
         return { kind: "compatible", model };
     }
     const fallbackModel = String(input.fallbackModel || "").trim();
     const fallbackMaxImages = Math.max(0, Math.trunc(Number(input.fallbackMaxImages) || 0));
-    const fallbackSupportsReferences = fallbackMaxImages >= referenceCount || (fallbackMaxImages <= 0 && Boolean(input.fallbackEditModel));
+    const fallbackSupportsReferences = input.fallbackCapabilityDeclared === false
+        ? Boolean(input.fallbackEditModel)
+        : fallbackMaxImages >= referenceCount || (fallbackMaxImages <= 0 && Boolean(input.fallbackEditModel));
     const capacity = maxImages > 0 ? `最多支持 ${maxImages} 张` : "未声明支持";
     if (fallbackModel && fallbackModel !== model && fallbackSupportsReferences) {
         return {
@@ -150,13 +148,6 @@ export function planImageReferenceModelRoute(input: {
         model,
         message: `当前图片模型${capacity}参考图，本次需要 ${referenceCount} 张，且没有可用的图片编辑模型。未提交任务，也未扣费。请改选支持参考图的模型。`,
     };
-}
-
-/** 图片编辑类功能解析实际模型：当前档已能编辑则保留，否则回退 image.edit。 */
-export function resolveImageEditModel(candidate: string | undefined) {
-    const trimmed = String(candidate || "").trim();
-    if (isImageEditModel(trimmed)) return trimmed;
-    return canvasFeatureModel("image.edit") || trimmed;
 }
 
 type ChannelCapabilityLike = {

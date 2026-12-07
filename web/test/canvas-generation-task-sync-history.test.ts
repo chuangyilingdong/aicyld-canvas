@@ -188,3 +188,24 @@ test("marks a completed image when the returned ratio contradicts the requested 
     );
     expect(matched.metadata?.outputParameterWarning).toBeUndefined();
 });
+
+test("ratio verification uses the frozen request size instead of later node edits", async () => {
+    const { io } = mockIO();
+    io.uploadImage = async () => ({ url: "uploaded-image", storageKey: "image:new", width: 1424, height: 800, bytes: 4, mimeType: "image/png" });
+    const edited = mediaNode(CanvasNodeType.Image);
+    edited.metadata = { ...edited.metadata, size: "9:16", generationType: "generation" };
+
+    const originallyLandscape = {
+        ...task("canvas_image", { images: [{ dataUrl: "data:image/png;base64,AAAA", width: 1424, height: 800 }] }),
+        inputJson: JSON.stringify({ metadata: { requestedImageSize: "16:9" } }),
+    };
+    const matched = await buildGenerationTaskNodeResult(edited, originallyLandscape, undefined, io);
+    expect(matched.metadata?.outputParameterWarning).toBeUndefined();
+
+    const originallyPortrait = {
+        ...task("canvas_image", { images: [{ dataUrl: "data:image/png;base64,AAAA", width: 1424, height: 800 }] }),
+        inputJson: JSON.stringify({ metadata: { requestedImageSize: "9:16" } }),
+    };
+    const mismatched = await buildGenerationTaskNodeResult({ ...edited, metadata: { ...edited.metadata, size: "16:9" } }, originallyPortrait, undefined, io);
+    expect(mismatched.metadata?.outputParameterWarning).toContain("请求画幅 9:16");
+});

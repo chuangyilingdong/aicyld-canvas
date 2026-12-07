@@ -2,6 +2,20 @@ import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 
 const RATIO_TOLERANCE = 0.03;
 
+export function requestedImageSizeFromTaskInput(inputJson: string | undefined) {
+    if (!inputJson) return "";
+    try {
+        const input = JSON.parse(inputJson) as {
+            metadata?: { requestedImageSize?: unknown };
+            imageParameters?: { size?: unknown };
+            config?: { size?: unknown };
+        };
+        return String(input.metadata?.requestedImageSize || input.imageParameters?.size || input.config?.size || "").trim();
+    } catch {
+        return "";
+    }
+}
+
 export function imageOutputRatioWarning(
     requestedSize: string | undefined,
     width: number | undefined,

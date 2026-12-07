@@ -167,3 +167,58 @@ test("executor blocks a family switch until the user confirms a new quote", asyn
     expect(capturedNodes.find((node) => node.id === source.id)?.metadata?.generationPreflightError).toContain("未提交任务，也未扣费");
     expect(errors.at(-1)).toContain("切换模型后重新报价");
 });
+
+test("executor treats an undeclared default capability as unknown instead of text-only", async () => {
+    const undeclaredModel = encodeChannelModel("custom", "rh-unversioned-t2i");
+    const undeclaredConfig = {
+        channels: [{
+            id: "custom",
+            name: "自定义模型",
+            scope: "user",
+            baseUrl: "https://example.invalid",
+            apiKey: "test",
+            apiFormat: "openai",
+            models: ["rh-unversioned-t2i"],
+            modelProfiles: [{
+                model: "rh-unversioned-t2i",
+                displayName: "未声明能力的图片模型",
+                capability: "image",
+                capabilityConfig: imageCapability(0),
+            }],
+        }],
+        models: [],
+    } as unknown as AiConfig;
+    const source = imageNode("source", "idle");
+    const refs = [imageNode("ref-1", "success")];
+    resetCanvas(source, refs);
+    let capturedNodes: CanvasNodeData[] = [];
+    const stop = new Error("stop before upstream");
+
+    await expect(executeImageGeneration({
+        pageUi: createCanvasPageUiStore(),
+        nodeId: source.id,
+        sourceNode: source,
+        canvasNodes: [source, ...refs],
+        canvasConnections: [],
+        prompt: "使用未声明能力的模型读取参考图",
+        effectivePrompt: "使用未声明能力的模型读取参考图",
+        generationConfig: { ...undeclaredConfig, model: undeclaredModel, imageModel: undeclaredModel, size: "1:1", count: "1" },
+        generationContext: { referenceImages: [reference("ref-1")], referenceVideos: [], referenceAudios: [] },
+        controller: new AbortController(),
+        projectId: "canvas-1",
+        clientOperationId: "route-test-undeclared",
+        nodesRef: { current: [source, ...refs] },
+        setNodes: (value) => { capturedNodes = typeof value === "function" ? value(capturedNodes) : value; },
+        setConnections: () => undefined,
+        startGenerationRequest: () => { throw stop; },
+        finishGenerationRequest: () => undefined,
+        bindGenerationTask: () => undefined,
+        applyGenerationTaskResult: async () => undefined,
+        showError: () => undefined,
+        registerPendingNodeIds: () => undefined,
+        styleMetadata: {},
+        skillMetadata: {},
+    } as unknown as CanvasGenerationExecution)).rejects.toBe(stop);
+
+    expect(capturedNodes.find((node) => node.metadata?.generatedFromNodeId === source.id)?.metadata?.model).toBe(undeclaredModel);
+});

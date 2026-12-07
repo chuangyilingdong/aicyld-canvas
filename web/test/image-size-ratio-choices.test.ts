@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { imageSizePresets, imageSizeRatioChoices } from "@/lib/image-size-presets";
-import { imageOutputRatioWarning } from "@/lib/canvas/canvas-image-output-warning";
+import { imageOutputRatioWarning, requestedImageSizeFromTaskInput } from "@/lib/canvas/canvas-image-output-warning";
 
 const seedream = {
     references: {
@@ -68,5 +68,11 @@ describe("image output ratio verification", () => {
         expect(imageOutputRatioWarning("16:9", 1424, 800)).toBeUndefined();
         expect(imageOutputRatioWarning("9:16", 800, 1424)).toBeUndefined();
         expect(imageOutputRatioWarning("auto", 1424, 800)).toBeUndefined();
+    });
+
+    test("reads the frozen requested size from task input metadata", () => {
+        expect(requestedImageSizeFromTaskInput(JSON.stringify({ metadata: { requestedImageSize: "4:3" } }))).toBe("4:3");
+        expect(requestedImageSizeFromTaskInput(JSON.stringify({ imageParameters: { size: "9:16" } }))).toBe("9:16");
+        expect(requestedImageSizeFromTaskInput("invalid")).toBe("");
     });
 });

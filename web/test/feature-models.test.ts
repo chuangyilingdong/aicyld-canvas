@@ -8,7 +8,6 @@ import {
     isImageEditModel,
     planImageReferenceModelRoute,
     setCanvasFeatureModels,
-    withPlatformImageEditModel,
 } from "../src/lib/canvas/feature-models";
 
 const models = {
@@ -65,10 +64,6 @@ test("image edit routing keeps capability-declared edit models", () => {
 
     expect(isImageEditModel("image::vendor-image-v2.5")).toBe(true);
     expect(isImageEditModel("aicyld-seedance::zhenzhen-image-g-v2.6-lowprice")).toBe(true);
-    expect(withPlatformImageEditModel({ model: "image::t2i-model", imageModel: "image::t2i-model" })).toMatchObject({
-        model: models["image.edit"],
-        imageModel: models["image.edit"],
-    });
     expect(isImageEditModel("text::plain-model")).toBe(false);
 });
 
@@ -131,4 +126,16 @@ test("reference routing requires an explicit switch before changing image famili
         kind: "blocked",
         message: expect.stringContaining("未提交任务，也未扣费"),
     });
+
+    expect(planImageReferenceModelRoute({
+        model: "image::undeclared",
+        referenceCount: 4,
+        maxImages: 0,
+        editModel: false,
+        capabilityDeclared: false,
+        fallbackModel: "image::edit-model",
+        fallbackMaxImages: 4,
+        fallbackEditModel: true,
+        fallbackCapabilityDeclared: true,
+    })).toEqual({ kind: "compatible", model: "image::undeclared" });
 });
