@@ -1,6 +1,7 @@
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { seedanceOutputWarning } from "@/lib/seedance-output-warning";
 import { fitNodeSize, nodeSizeFromRatio, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
+import { imageOutputRatioWarning } from "@/lib/canvas/canvas-image-output-warning";
 import { compositeEmotionImage } from "@/lib/canvas/canvas-emotion";
 import { storeGeneratedAudio } from "@/services/api/audio";
 import { storeGeneratedVideo } from "@/services/api/video";
@@ -178,13 +179,17 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
         const normalizedImage = resultWidth === uploaded.width && resultHeight === uploaded.height ? uploaded : { ...uploaded, width: resultWidth, height: resultHeight };
         const imageSize =
             node.metadata?.generationType === "edit" && !requestedImageSize ? { width: node.width || imageConfig.width, height: node.height || imageConfig.height } : fitNodeSize(resultWidth, resultHeight, imageSizeBounds.width, imageSizeBounds.height);
+        const resultMetadata = {
+            ...imageMetadata(normalizedImage),
+            outputParameterWarning: imageOutputRatioWarning(node.metadata?.size, resultWidth, resultHeight),
+        };
         return {
             ...node,
             type: CanvasNodeType.Image,
             width: imageSize.width,
             height: imageSize.height,
             position: { x: node.position.x + node.width / 2 - imageSize.width / 2, y: node.position.y + node.height / 2 - imageSize.height / 2 },
-            metadata: applyGeneratedMediaResultMetadata(node, imageMetadata(normalizedImage), { prompt, ...completedTaskMetadata(task) }),
+            metadata: applyGeneratedMediaResultMetadata(node, resultMetadata, { prompt, ...completedTaskMetadata(task) }),
         };
     }
 

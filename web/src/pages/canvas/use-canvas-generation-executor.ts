@@ -18,7 +18,8 @@ import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution
 import { imagePromptLengthError } from "@/lib/canvas/image-prompt-limits";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
-import { modelCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
+import { configuredModelDisplayName, defaultImageParamsForModel, mergedImageCapabilityConfig, modelCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
+import { canvasFeatureModel, isImageEditModel, planImageReferenceModelRoute } from "@/lib/canvas/feature-models";
 import { resolveTextMediaModel } from "@/lib/media-review-model";
 import { referencedAssetIdsInPrompt } from "@/lib/canvas/canvas-resource-references";
 import type { Skill } from "@/services/api/skills";
@@ -390,6 +391,68 @@ export function useCanvasGenerationExecutor({
                         }
                         const generationContext = { ...rawGenerationContext, prompt: effectivePrompt };
                         if (!usesWorkflowProvider) {
+                            if (mode === "image") {
+                                const imageModel = generationConfig.model || generationConfig.imageModel;
+                                const imageProfile = mergedImageCapabilityConfig(inputConfig, imageModel);
+                                const fallbackModel = canvasFeatureModel("image.edit");
+                                const fallbackProfile = fallbackModel ? mergedImageCapabilityConfig(inputConfig, fallbackModel) : undefined;
+                                const referenceRoute = planImageReferenceModelRoute({
+                                    model: imageModel,
+                                    referenceCount: generationContext.referenceImages.length,
+                                    maxImages: imageProfile.references.maxImages,
+                                    editModel: isImageEditModel(imageModel),
+                                    fallbackModel,
+                                    fallbackMaxImages: fallbackProfile?.references.maxImages,
+                                    fallbackEditModel: isImageEditModel(fallbackModel),
+                                });
+                                if (referenceRoute.kind === "blocked") {
+                                    reportError(new Error(referenceRoute.message));
+                                    return;
+                                }
+                                if (referenceRoute.kind === "switch") {
+                                    if (!modal?.confirm) {
+                                        reportError(new Error(referenceRoute.message));
+                                        return;
+                                    }
+                                    stage = "parameters";
+                                    diagnostic("generation_model_switch_waiting", "warning", `${referenceRoute.fromModel} -> ${referenceRoute.model}`);
+                                    const targetName = configuredModelDisplayName(inputConfig, referenceRoute.model);
+                                    const accepted = await confirmCanvasGeneration((callbacks) => modal.confirm({
+                                        title: "需要切换图片模型",
+                                        content: `${referenceRoute.message} 将切换到「${targetName}」，并按新模型重新计算积分；确认后才会提交。`,
+                                        okText: "切换并重新报价",
+                                        cancelText: "取消",
+                                        centered: true,
+                                        ...callbacks,
+                                    }), controller.signal);
+                                    if (!accepted) {
+                                        diagnostic("generation_model_switch_cancelled");
+                                        return;
+                                    }
+                                    const nextImageParams = defaultImageParamsForModel(inputConfig, referenceRoute.model);
+                                    generationConfig = {
+                                        ...generationConfig,
+                                        ...nextImageParams,
+                                        model: referenceRoute.model,
+                                        imageModel: referenceRoute.model,
+                                    };
+                                    selectedModel = referenceRoute.model;
+                                    setNodes((current) => current.map((item) => item.id === nodeId
+                                        ? {
+                                            ...item,
+                                            metadata: {
+                                                ...item.metadata,
+                                                model: referenceRoute.model,
+                                                size: generationConfig.size,
+                                                quality: generationConfig.quality,
+                                                transparentBackground: generationConfig.transparentBackground,
+                                                imageOutputFormat: generationConfig.imageOutputFormat,
+                                            },
+                                        }
+                                        : item));
+                                    diagnostic("generation_model_switched", "warning", `${referenceRoute.fromModel} -> ${referenceRoute.model}`);
+                                }
+                            }
                             let compatibilityError = modelCompatibilityError(
                                 inputConfig,
                                 generationConfig.model,

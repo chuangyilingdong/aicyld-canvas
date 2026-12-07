@@ -32,7 +32,7 @@ import { totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote
 import { confirmCanvasBillingQuote } from "@/components/canvas/canvas-billing-confirmation";
 import { quoteGenerationTask } from "@/services/api/task-billing";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { defaultImageParamsForModel, normalizeMaskEditQuality, normalizeMaskEditSize, resolveMaskEditModel } from "@/lib/model-selection";
+import { configuredModelDisplayName, defaultImageParamsForModel, normalizeMaskEditQuality, normalizeMaskEditSize, resolveMaskEditModel } from "@/lib/model-selection";
 import { resolveImageEditModel, withPlatformImageEditModel } from "@/lib/canvas/feature-models";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
@@ -83,6 +83,8 @@ export function useCanvasImageTools({
     ) => {
         try {
             const quote = await quoteGenerationTask(request);
+            const model = request.model || request.logicalModelId || "";
+            const modelLabel = model ? configuredModelDisplayName(effectiveConfig, model) : "";
             const aggregate = taskCount > 1 ? {
                 ...quote,
                 points: totalGenerationQuotePoints(quote.points, taskCount),
@@ -93,13 +95,13 @@ export function useCanvasImageTools({
                 },
             } : quote;
             return confirmCanvasBillingQuote(modal, aggregate, {
-                description: "提交后先预扣积分；任务失败、取消或确认未发出上游请求时，会按规则退回预扣积分。",
+                description: `${modelLabel ? `本次将使用「${modelLabel}」。` : ""}提交后先预扣积分；任务失败、取消或确认未发出上游请求时，会按规则退回预扣积分。`,
             });
         } catch (error) {
             message.error(generationErrorMessage(error) || "获取积分报价失败，请稍后重试");
             return false;
         }
-    }, [message, modal]);
+    }, [effectiveConfig, message, modal]);
 
     const clearDeletedImageNodes = useCallback((removedIds: Set<string>) => {
         const clear = (current: string | null) => (current && removedIds.has(current) ? null : current);

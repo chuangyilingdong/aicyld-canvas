@@ -6,6 +6,7 @@ import {
     canvasFeatureModelForMode,
     collectCapabilityImageEditModels,
     isImageEditModel,
+    planImageReferenceModelRoute,
     setCanvasFeatureModels,
     withPlatformImageEditModel,
 } from "../src/lib/canvas/feature-models";
@@ -84,4 +85,50 @@ test("models that declare reference capacity keep the user's selected family", (
     });
 
     expect(isImageEditModel("aicyld-runninghub-ai-media::rh-midjourney-v8.2-fast-t2i")).toBe(true);
+});
+
+test("reference routing requires an explicit switch before changing image families", () => {
+    expect(planImageReferenceModelRoute({
+        model: "aicyld-runninghub-ai-media::rh-midjourney-v8.2-fast-t2i",
+        referenceCount: 2,
+        maxImages: 2,
+        editModel: false,
+    })).toEqual({
+        kind: "compatible",
+        model: "aicyld-runninghub-ai-media::rh-midjourney-v8.2-fast-t2i",
+    });
+
+    expect(planImageReferenceModelRoute({
+        model: "image::text-only",
+        referenceCount: 1,
+        maxImages: 0,
+        editModel: false,
+        fallbackModel: "image::edit-model",
+        fallbackMaxImages: 4,
+        fallbackEditModel: true,
+    })).toMatchObject({
+        kind: "switch",
+        fromModel: "image::text-only",
+        model: "image::edit-model",
+    });
+
+    expect(planImageReferenceModelRoute({
+        model: "image::edit-limited",
+        referenceCount: 2,
+        maxImages: 1,
+        editModel: true,
+        fallbackModel: "image::edit-model",
+        fallbackMaxImages: 4,
+        fallbackEditModel: true,
+    })).toMatchObject({ kind: "switch", model: "image::edit-model" });
+
+    expect(planImageReferenceModelRoute({
+        model: "image::text-only",
+        referenceCount: 1,
+        maxImages: 0,
+        editModel: false,
+    })).toMatchObject({
+        kind: "blocked",
+        message: expect.stringContaining("未提交任务，也未扣费"),
+    });
 });

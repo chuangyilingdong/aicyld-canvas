@@ -541,11 +541,20 @@ describe("release regression source contracts", () => {
     test("keeps reference-capable image models from silently switching families", () => {
         const featureModels = source("lib/canvas/feature-models.ts");
         const executor = source("pages/canvas/canvas-image-generation-executor.ts");
+        const generationExecutor = source("pages/canvas/use-canvas-generation-executor.ts");
+        const imageTools = source("pages/canvas/use-canvas-image-tools.ts");
         expect(featureModels).toContain("references?: { maxImages?: unknown }");
         expect(featureModels).toContain("maxReferenceImages <= 0");
         expect(featureModels).toContain("models.push(`${channel.id}::${name}`)");
-        expect(executor).toContain("selectedProfile.references.maxImages >= referenceImages.length");
-        expect(executor).toContain("!selectedSupportsReferences && !isImageEditModel(generationConfig.model)");
+        expect(featureModels).toContain("planImageReferenceModelRoute");
+        expect(featureModels).toContain("未提交任务，也未扣费");
+        expect(executor).toContain("planImageReferenceModelRoute");
+        expect(executor).not.toContain("withPlatformImageEditModel");
+        expect(executor).toContain("generationPreflightError");
+        expect(generationExecutor).toContain("generation_model_switch_waiting");
+        expect(generationExecutor).toContain("切换并重新报价");
+        expect(imageTools).toContain("configuredModelDisplayName(effectiveConfig, model)");
+        expect(imageTools).toContain("本次将使用");
     });
 
     test("keeps active summaries and the workspace capsule wired to in-place approvals", () => {

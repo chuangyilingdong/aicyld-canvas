@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { imageSizePresets, imageSizeRatioChoices } from "@/lib/image-size-presets";
+import { imageOutputRatioWarning } from "@/lib/canvas/canvas-image-output-warning";
 
 const seedream = {
     references: {
@@ -54,5 +55,18 @@ describe("declared ratio contracts", () => {
             size: { parameter: "aspect_ratio", values: ["1:1", "16:9", "9:16", "1:8", "8:1"], default: "1:1", allowCustom: false },
         } satisfies ImageCapabilityConfig;
         expect(imageSizePresets(profile).map((item) => item.ratio)).toEqual(["1:1", "16:9", "9:16", "1:8", "8:1"]);
+    });
+});
+
+describe("image output ratio verification", () => {
+    test("marks a requested portrait output that comes back as landscape", () => {
+        expect(imageOutputRatioWarning("9:16", 1424, 800)).toContain("模型未按所选比例生成");
+        expect(imageOutputRatioWarning("4:3", 800, 1424)).toContain("实际输出 800×1424");
+    });
+
+    test("accepts matching ratios and leaves auto sizing unverified", () => {
+        expect(imageOutputRatioWarning("16:9", 1424, 800)).toBeUndefined();
+        expect(imageOutputRatioWarning("9:16", 800, 1424)).toBeUndefined();
+        expect(imageOutputRatioWarning("auto", 1424, 800)).toBeUndefined();
     });
 });

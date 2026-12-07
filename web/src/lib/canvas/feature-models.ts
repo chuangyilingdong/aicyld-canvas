@@ -106,6 +106,52 @@ export function isImageEditModel(model: string | undefined) {
     return /(^|[^a-z])g-v2\.(?:5|6)-lowprice$/.test(name);
 }
 
+export type ImageReferenceModelRoute =
+    | { kind: "compatible"; model: string }
+    | { kind: "switch"; model: string; fromModel: string; message: string }
+    | { kind: "blocked"; model: string; message: string };
+
+/**
+ * 图片参考输入的提交路由。
+ *
+ * 有明确容量时必须按容量判断；没有容量声明但模型名本身是编辑模型时，
+ * 保留旧目录的兼容路径。需要跨模型族切换时只返回待确认路由，绝不在这里
+ * 改写模型，避免界面显示、报价和实际扣费使用不同模型。
+ */
+export function planImageReferenceModelRoute(input: {
+    model?: string;
+    referenceCount: number;
+    maxImages: number;
+    editModel: boolean;
+    fallbackModel?: string;
+    fallbackMaxImages?: number;
+    fallbackEditModel?: boolean;
+}): ImageReferenceModelRoute {
+    const model = String(input.model || "").trim();
+    const referenceCount = Math.max(0, Math.trunc(input.referenceCount) || 0);
+    const maxImages = Math.max(0, Math.trunc(input.maxImages) || 0);
+    if (referenceCount === 0 || maxImages >= referenceCount || (maxImages <= 0 && input.editModel)) {
+        return { kind: "compatible", model };
+    }
+    const fallbackModel = String(input.fallbackModel || "").trim();
+    const fallbackMaxImages = Math.max(0, Math.trunc(Number(input.fallbackMaxImages) || 0));
+    const fallbackSupportsReferences = fallbackMaxImages >= referenceCount || (fallbackMaxImages <= 0 && Boolean(input.fallbackEditModel));
+    const capacity = maxImages > 0 ? `最多支持 ${maxImages} 张` : "未声明支持";
+    if (fallbackModel && fallbackModel !== model && fallbackSupportsReferences) {
+        return {
+            kind: "switch",
+            model: fallbackModel,
+            fromModel: model,
+            message: `当前图片模型${capacity}参考图，本次需要 ${referenceCount} 张。需要切换模型后重新报价。`,
+        };
+    }
+    return {
+        kind: "blocked",
+        model,
+        message: `当前图片模型${capacity}参考图，本次需要 ${referenceCount} 张，且没有可用的图片编辑模型。未提交任务，也未扣费。请改选支持参考图的模型。`,
+    };
+}
+
 /** 图片编辑类功能解析实际模型：当前档已能编辑则保留，否则回退 image.edit。 */
 export function resolveImageEditModel(candidate: string | undefined) {
     const trimmed = String(candidate || "").trim();
