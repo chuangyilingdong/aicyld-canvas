@@ -119,19 +119,31 @@ type ChannelCapabilityLike = {
         modelProfiles?: Array<{
             model?: string;
             capability?: string;
-            capabilityConfig?: { image?: { operations?: unknown } };
+            capabilityConfig?: {
+                image?: {
+                    operations?: unknown;
+                    references?: { maxImages?: unknown };
+                };
+            };
         }>;
     }>;
 };
 
-/** 收集渠道能力中声明 image_to_image 的模型，供图片编辑模型判定。 */
+/**
+ * 收集能接收参考图的图片模型。部分模型（例如悠船 V8.2）在目录里声明了
+ * references.maxImages，却没有列出 operations；只按 image_to_image 名称判断
+ * 会把它们误当成纯文生图模型，提交时错误回退到平台图片编辑模型。
+ */
 export function collectCapabilityImageEditModels(config: ChannelCapabilityLike | undefined) {
     const models: string[] = [];
     for (const channel of config?.channels || []) {
         for (const profile of channel.modelProfiles || []) {
             if (profile.capability !== "image") continue;
-            const operations = profile.capabilityConfig?.image?.operations;
-            if (!Array.isArray(operations) || !operations.includes("image_to_image")) continue;
+            const image = profile.capabilityConfig?.image;
+            const operations = image?.operations;
+            const declaresImageToImage = Array.isArray(operations) && operations.includes("image_to_image");
+            const maxReferenceImages = Number(image?.references?.maxImages) || 0;
+            if (!declaresImageToImage && maxReferenceImages <= 0) continue;
             const name = String(profile.model || "").trim();
             if (!name) continue;
             models.push(name);

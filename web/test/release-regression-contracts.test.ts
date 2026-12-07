@@ -538,6 +538,16 @@ describe("release regression source contracts", () => {
         expect(assistantApi).toContain("所选助手模型已下线或不可用");
     });
 
+    test("keeps reference-capable image models from silently switching families", () => {
+        const featureModels = source("lib/canvas/feature-models.ts");
+        const executor = source("pages/canvas/canvas-image-generation-executor.ts");
+        expect(featureModels).toContain("references?: { maxImages?: unknown }");
+        expect(featureModels).toContain("maxReferenceImages <= 0");
+        expect(featureModels).toContain("models.push(`${channel.id}::${name}`)");
+        expect(executor).toContain("selectedProfile.references.maxImages >= referenceImages.length");
+        expect(executor).toContain("!selectedSupportsReferences && !isImageEditModel(generationConfig.model)");
+    });
+
     test("keeps active summaries and the workspace capsule wired to in-place approvals", () => {
         const summary = rootSource("backend/internal/handler/assistant_active_summary.go");
         const store = source("stores/use-workspace-multi-project-store.ts");

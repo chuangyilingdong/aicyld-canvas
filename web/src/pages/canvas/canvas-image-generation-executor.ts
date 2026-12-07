@@ -61,9 +61,13 @@ export async function executeImageGeneration({
         showError(canvasImagePendingResultMessage(sourceNode, canvasNodes));
         return;
     }
-    // 带参考图时，如果当前模型本身不能做图改图，切换到平台绑定的图片编辑模型。
-    // 用户显式选中的可编辑模型保持不变。
-    if (generationContext.referenceImages.length > 0 && !isImageEditModel(generationConfig.model)) {
+    const referenceImages = generationContext.referenceImages;
+    // 带参考图时，只有当前模型既没有声明参考图容量、也不是图片编辑模型时，
+    // 才回退到平台图片编辑模型。悠船 V8.2 等目录模型会声明 maxImages，但名称仍是 t2i；
+    // 只看名称会误切换模型并改变计费与画幅。
+    const selectedProfile = mergedImageCapabilityConfig(generationConfig, generationConfig.model || generationConfig.imageModel);
+    const selectedSupportsReferences = referenceImages.length === 0 || selectedProfile.references.maxImages >= referenceImages.length;
+    if (referenceImages.length > 0 && !selectedSupportsReferences && !isImageEditModel(generationConfig.model)) {
         const nextConfig = withPlatformImageEditModel(generationConfig);
         generationConfig = nextConfig.model !== generationConfig.model
             ? { ...nextConfig, imageOutputFormat: defaultImageParamsForModel(nextConfig, nextConfig.model).imageOutputFormat }
@@ -78,7 +82,6 @@ export async function executeImageGeneration({
     const isExistingImageNode = isImageNode && Boolean(sourceNode?.metadata?.content || sourceNode?.metadata?.storageKey);
     const reuseSourceNode = canGenerateImageInPlace(sourceNode);
     // 已有图片生成新结果并保留旧版本；参考图只来自入边，避免把旧结果误当成自身输入。
-    const referenceImages = generationContext.referenceImages;
     const generationType = referenceImages.length ? ("edit" as const) : ("generation" as const);
     const generationMetadata = buildImageGenerationMetadata(generationType, generationConfig, count, referenceImages);
     const parentConfig = NODE_DEFAULT_SIZE[isConfigNode ? CanvasNodeType.Config : isImageNode ? CanvasNodeType.Image : CanvasNodeType.Text];

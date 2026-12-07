@@ -70,3 +70,18 @@ test("image edit routing keeps capability-declared edit models", () => {
     });
     expect(isImageEditModel("text::plain-model")).toBe(false);
 });
+
+test("models that declare reference capacity keep the user's selected family", () => {
+    collectCapabilityImageEditModels({
+        channels: [{
+            id: "aicyld-runninghub-ai-media",
+            modelProfiles: [{
+                model: "rh-midjourney-v8.2-fast-t2i",
+                capability: "image",
+                capabilityConfig: { image: { references: { maxImages: 2 } } },
+            }],
+        }],
+    });
+
+    expect(isImageEditModel("aicyld-runninghub-ai-media::rh-midjourney-v8.2-fast-t2i")).toBe(true);
+});
