@@ -382,12 +382,20 @@ describe("release regression source contracts", () => {
 
     test("keeps smart-film asset pagination and server-side cost previews wired", () => {
         const picker = source("components/assets/asset-library-picker-modal.tsx");
+        const cachedImage = source("components/cached-resource-image.tsx");
+        const resourceCache = source("services/resource-blob-cache.ts");
         const createPage = source("pages/smart-film/batch-new.tsx");
         const detailPage = source("pages/smart-film/batch-detail.tsx");
         const scriptGeneration = source("pages/smart-film/smart-film-script-generation.ts");
         const referenceLimits = source("pages/smart-film/smart-film-reference-limits.ts");
         expect(picker).toContain("placeholderData: (previousData) => previousData");
         expect(picker).toContain("if (!remoteEnabled || !remoteQuery.data) return;");
+        expect(picker).toContain("if (useRemoteItems) return activeSourceItems;");
+        expect(picker).toContain("setRemotePage(1);");
+        expect(picker).toContain("remoteQuery.isPlaceholderData");
+        expect(picker).toContain("thumbnailWidth={480}");
+        expect(cachedImage).toContain("cacheResourceThumbnailObjectUrl");
+        expect(resourceCache).toContain("getResourceThumbnailBlob");
         expect(createPage).toContain("previewSmartFilmBatchCost(request)");
         expect(createPage).not.toContain("budgetPoints");
         expect(createPage).toContain("smart-film-batch-quote");

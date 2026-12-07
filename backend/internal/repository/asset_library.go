@@ -52,20 +52,31 @@ func (r *Repository) UserAssetsPage(userID string, page int, pageSize int, filte
 	return assets, total, err
 }
 
-func (r *Repository) UserAssetFacets(userID string, status string) ([]UserAssetFacetRow, []UserAssetFacetRow, []UserAssetFacetRow, error) {
-	base := func() *gorm.DB {
-		return userAssetFilteredQuery(r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity"), UserAssetPageFilter{Status: status}, false)
+func (r *Repository) UserAssetFacets(userID string, filter UserAssetPageFilter) ([]UserAssetFacetRow, []UserAssetFacetRow, []UserAssetFacetRow, error) {
+	base := func(value UserAssetPageFilter) *gorm.DB {
+		return userAssetFilteredQuery(r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity"), value, true)
 	}
+	// Each facet is counted under every active filter except its own dimension.
+	// Category tabs in the asset picker therefore describe the same image/search set
+	// as the grid instead of only the current 40-row page or the whole mixed library.
+	kindFilter := filter
+	kindFilter.Kind = ""
+	categoryFilter := filter
+	categoryFilter.Category = ""
+	folderFilter := filter
+	folderFilter.FolderID = nil
+	folderFilter.Uncategorized = false
+
 	var kindRows []UserAssetFacetRow
-	if err := base().Select("kind AS key, COUNT(*) AS count").Group("kind").Scan(&kindRows).Error; err != nil {
+	if err := base(kindFilter).Select("kind AS key, COUNT(*) AS count").Group("kind").Scan(&kindRows).Error; err != nil {
 		return nil, nil, nil, err
 	}
 	var categoryRows []UserAssetFacetRow
-	if err := base().Select("category AS key, COUNT(*) AS count").Group("category").Scan(&categoryRows).Error; err != nil {
+	if err := base(categoryFilter).Select("category AS key, COUNT(*) AS count").Group("category").Scan(&categoryRows).Error; err != nil {
 		return nil, nil, nil, err
 	}
 	var folderRows []UserAssetFacetRow
-	if err := base().Select("folder_id AS key, COUNT(*) AS count").Group("folder_id").Scan(&folderRows).Error; err != nil {
+	if err := base(folderFilter).Select("folder_id AS key, COUNT(*) AS count").Group("folder_id").Scan(&folderRows).Error; err != nil {
 		return nil, nil, nil, err
 	}
 	return kindRows, categoryRows, folderRows, nil

@@ -1,6 +1,6 @@
 import { RESOURCE_BLOB_META_STORE_NAME, RESOURCE_BLOBS_STORE_NAME, localForageInstance } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { getResourceBlob, resourceIdFromStorageKey } from "@/services/api/resources";
+import { getResourceBlob, getResourceThumbnailBlob, resourceIdFromStorageKey } from "@/services/api/resources";
 import { createCanvasImagePreviewBlob } from "@/lib/canvas/canvas-image-preview-blob";
 
 type ResourceCacheMeta = {
@@ -108,11 +108,22 @@ export function peekFallbackResourceImagePreviewUrl(storageKey: string, previewS
 export async function cacheResourceObjectUrl(storageKey: string, reload = false, priority = false) {
     const target = cacheTarget(storageKey, getActiveUserScope());
     if (!target) return "";
+    return cacheResourceTargetObjectUrl(target, reload, priority, () => downloadResourceBlob(storageKey, target));
+}
+
+/** Grid previews use the server-rendered thumbnail variant and cache it under its own key. */
+export async function cacheResourceThumbnailObjectUrl(storageKey: string, width: number, reload = false, priority = false) {
+    const target = thumbnailCacheTarget(storageKey, getActiveUserScope(), width);
+    if (!target) return "";
+    return cacheResourceTargetObjectUrl(target, reload, priority, () => downloadAndCacheThumbnail(storageKey, target, width));
+}
+
+async function cacheResourceTargetObjectUrl(target: ResourceCacheMeta, reload: boolean, priority: boolean, download: () => Promise<Blob | null>) {
     const requestKey = target.key;
     if (reload) {
         // Explicit image decode recovery must bypass both memory and IndexedDB.
         await inFlight.get(requestKey)?.catch(() => undefined);
-        const blob = await withDownloadSlot(() => downloadResourceBlob(storageKey, target), priority);
+        const blob = await withDownloadSlot(download, priority);
         if (!blob) return "";
         const oldUrl = objectUrls.get(target.key);
         objectUrls.delete(target.key);
@@ -131,7 +142,9 @@ export async function cacheResourceObjectUrl(storageKey: string, reload = false,
         return pending;
     }
 
-    const task = withDownloadSlot(() => downloadAndCacheResource(storageKey, target), priority, requestKey).finally(() => inFlight.delete(requestKey));
+    const task = withDownloadSlot(download, priority, requestKey)
+        .then((blob) => (blob ? objectUrl(target.key, blob) : ""))
+        .finally(() => inFlight.delete(requestKey));
     inFlight.set(requestKey, task);
     return task;
 }
@@ -219,6 +232,14 @@ async function downloadResourceBlob(storageKey: string, target: ResourceCacheMet
     return blob;
 }
 
+async function downloadAndCacheThumbnail(storageKey: string, target: ResourceCacheMeta, width: number) {
+    const blob = await getResourceThumbnailBlob(storageKey, width);
+    if (!blob) return null;
+    sessionBlobs.set(target.key, blob);
+    if (blob.size <= MAX_CACHE_BYTES) void enqueuePersist(target, blob);
+    return blob;
+}
+
 function enqueuePersist(target: ResourceCacheMeta, blob: Blob) {
     const task = persistQueue.then(() => persistBlob(target, blob));
     // IndexedDB 缓存是读性能优化，不得反向判定服务端资源上传失败；但失败必须可观测，
@@ -299,6 +320,14 @@ function readPersistedBlob(target: ResourceCacheMeta) {
     }).finally(() => persistedReads.delete(requestKey));
     persistedReads.set(requestKey, read);
     return read;
+}
+
+function thumbnailCacheTarget(storageKey: string, userScope: string, width: number): ResourceCacheMeta | null {
+    const target = cacheTarget(storageKey, userScope);
+    if (!target) return null;
+    const normalizedWidth = Math.max(64, Math.min(1280, Math.round(width)));
+    const version = `thumbnail-${normalizedWidth}`;
+    return { ...target, key: `${userScope}:${target.resourceId}:${version}`, version, mimeType: "image/jpeg" };
 }
 
 function cacheTarget(storageKey: string, userScope: string): ResourceCacheMeta | null {

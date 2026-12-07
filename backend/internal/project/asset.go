@@ -113,6 +113,7 @@ func (s *Service) LinkProjectAsset(userID string, projectID string, req LinkProj
 		return s.assetSummary(userID, projectID, asset)
 	}
 	asset.Category = category
+	asset.PayloadJSON = relabelAssetCategoryPayload(asset.PayloadJSON, category, now)
 	if asset.Status == "" {
 		asset.Status = model.AssetVersionStatusConfirmed
 	}
@@ -269,6 +270,7 @@ func (s *Service) UpdateProjectAsset(userID string, projectID string, assetID st
 		}
 		asset.Category = category
 		asset.UpdatedAt = time.Now()
+		asset.PayloadJSON = relabelAssetCategoryPayload(asset.PayloadJSON, category, asset.UpdatedAt)
 		if err := s.repo.UpdateProjectAssetCategoryAndBump(userID, projectID, project.Revision, asset); err != nil {
 			return AssetSummary{}, mapProjectWriteError(err)
 		}
@@ -661,6 +663,26 @@ func (s *Service) assetFromCandidatePreview(userID string, candidate *model.Proj
 		ID: kernel.NewID(), TaskID: representationTaskID, AssetVersionID: versionID, ResourceID: resource.ID, MediaType: resource.Kind, Role: "primary", CreatedAt: now,
 	}
 	return asset, version, []model.AssetRepresentation{representation}, false, nil
+}
+
+// relabelAssetCategoryPayload keeps the denormalised category column and the
+// embedded client payload in lock-step. Invalid legacy JSON is preserved rather
+// than blocking a category change; reads still overlay the relational category.
+func relabelAssetCategoryPayload(payloadJSON string, category model.AssetCategory, now time.Time) string {
+	if strings.TrimSpace(payloadJSON) == "" {
+		return payloadJSON
+	}
+	payload := map[string]any{}
+	if err := json.Unmarshal([]byte(payloadJSON), &payload); err != nil || payload == nil {
+		return payloadJSON
+	}
+	payload["category"] = category
+	payload["updatedAt"] = now.Format(time.RFC3339Nano)
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return payloadJSON
+	}
+	return string(encoded)
 }
 
 func relabelCandidatePreviewAssetPayload(payloadJSON, assetID, title string, category model.AssetCategory, now time.Time) (string, error) {

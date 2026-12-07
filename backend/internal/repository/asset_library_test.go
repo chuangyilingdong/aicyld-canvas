@@ -50,6 +50,34 @@ func TestUserAssetsPagePaginatesAndIsolatesUsers(t *testing.T) {
 	}
 }
 
+func TestUserAssetFacetsRespectTheActiveMediaKind(t *testing.T) {
+	repo, db := newAssetLibraryTestRepository(t)
+	now := time.Now().UTC()
+	for _, asset := range []model.Asset{
+		{ID: "image-character", UserID: "user-1", Kind: "image", Category: model.AssetCategoryCharacter, Status: model.AssetVersionStatusConfirmed, Title: "角色", PayloadJSON: `{"id":"image-character"}`, CreatedAt: now, UpdatedAt: now},
+		{ID: "image-prop", UserID: "user-1", Kind: "image", Category: model.AssetCategoryProp, Status: model.AssetVersionStatusConfirmed, Title: "道具", PayloadJSON: `{"id":"image-prop"}`, CreatedAt: now, UpdatedAt: now},
+		{ID: "video-prop", UserID: "user-1", Kind: "video", Category: model.AssetCategoryProp, Status: model.AssetVersionStatusConfirmed, Title: "视频道具", PayloadJSON: `{"id":"video-prop"}`, CreatedAt: now, UpdatedAt: now},
+		{ID: "text-material", UserID: "user-1", Kind: "text", Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: "文本素材", PayloadJSON: `{"id":"text-material"}`, CreatedAt: now, UpdatedAt: now},
+	} {
+		if err := db.Create(&asset).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kindRows, categoryRows, _, err := repo.UserAssetFacets("user-1", UserAssetPageFilter{Kind: "image", Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	categories := facetCountMap(categoryRows)
+	if categories[string(model.AssetCategoryCharacter)] != 1 || categories[string(model.AssetCategoryProp)] != 1 || categories[string(model.AssetCategoryMaterial)] != 0 {
+		t.Fatalf("image category facets = %#v", categories)
+	}
+	kinds := facetCountMap(kindRows)
+	if kinds["image"] != 2 || kinds["video"] != 1 || kinds["text"] != 1 {
+		t.Fatalf("kind facets = %#v", kinds)
+	}
+}
+
 func TestDeleteAssetFolderMovesAssetsToUncategorized(t *testing.T) {
 	repo, db := newAssetLibraryTestRepository(t)
 	now := time.Now().UTC()

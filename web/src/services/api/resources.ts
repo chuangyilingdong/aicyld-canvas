@@ -517,6 +517,15 @@ export async function getResourcePlaybackBlob(storageKey: string, config?: HttpR
 }
 
 export async function getResourceBlob(storageKey: string, config?: HttpRequestConfig) {
+    return getResourceBlobWithQuery(storageKey, "proxy=1", config);
+}
+
+export async function getResourceThumbnailBlob(storageKey: string, width: number, config?: HttpRequestConfig) {
+    const normalizedWidth = Math.max(64, Math.min(1280, Math.round(width)));
+    return getResourceBlobWithQuery(storageKey, `proxy=1&thumbnail=${normalizedWidth}`, config);
+}
+
+async function getResourceBlobWithQuery(storageKey: string, query: string, config?: HttpRequestConfig) {
     const id = resourceIdFromStorageKey(storageKey);
     if (!id) return null;
     // Do not use a bare fetch here. Desktop mode protects resource routes with
@@ -528,7 +537,7 @@ export async function getResourceBlob(storageKey: string, config?: HttpRequestCo
         const response = await http.raw<Blob>({
             ...config,
             method: "get",
-            url: `/resources/${encodeURIComponent(id)}/file?proxy=1`,
+            url: `/resources/${encodeURIComponent(id)}/file?${query}`,
             responseType: "blob",
             // Images may be much larger than JSON responses; keep the shared
             // authenticated media path independent of the 4 s JSON timeout.

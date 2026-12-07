@@ -10,9 +10,10 @@ type AssetMediaPreviewProps = {
     className?: string;
     fallback?: ReactNode;
     hoverPlayDelayMs?: number;
+    thumbnailWidth?: number;
 };
 
-export function AssetMediaPreview({ asset, alt, className = "", fallback = null, hoverPlayDelayMs }: AssetMediaPreviewProps) {
+export function AssetMediaPreview({ asset, alt, className = "", fallback = null, hoverPlayDelayMs, thumbnailWidth }: AssetMediaPreviewProps) {
     const hoverTimerRef = useRef<number | null>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
     const [mediaFailed, setMediaFailed] = useState(false);
@@ -59,6 +60,7 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
                     loading="lazy"
                     decoding="async"
                     className={className}
+                    thumbnailWidth={thumbnailWidth}
                     fallback={fallback}
                     onMouseEnter={hoverPlayDelayMs === undefined ? undefined : () => setHoverActive(true)}
                     onMouseLeave={hoverPlayDelayMs === undefined ? undefined : () => {
@@ -116,5 +118,5 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
     const storageKey = asset.kind === "image" ? asset.data.storageKey : undefined;
     const imageUrl = asset.coverUrl || (asset.kind === "image" ? asset.data.dataUrl : "");
     if (!imageUrl && !storageKey) return fallback;
-    return <CachedResourceImage storageKey={storageKey} src={imageUrl} alt={alt} loading="lazy" decoding="async" className={className} fallback={fallback} />;
+    return <CachedResourceImage storageKey={storageKey} src={imageUrl} alt={alt} thumbnailWidth={thumbnailWidth} loading="lazy" decoding="async" className={className} fallback={fallback} />;
 }

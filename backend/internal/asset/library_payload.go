@@ -26,6 +26,12 @@ func ClientAssetPayload(asset model.Asset) json.RawMessage {
 	if _, ok := payload["tags"]; !ok {
 		payload["tags"] = []string{}
 	}
+	// The relational columns are the filter authority for pagination and facets. Keep
+	// client payloads consistent with them so a category-filtered API response cannot
+	// be dropped again by the browser because its embedded JSON still says "material".
+	if strings.TrimSpace(string(asset.Category)) != "" {
+		payload["category"] = string(model.NormalizeAssetCategory(asset.Category, asset.Kind))
+	}
 	if _, ok := payload["createdAt"]; !ok {
 		payload["createdAt"] = formatClientAssetTime(asset.CreatedAt)
 	}

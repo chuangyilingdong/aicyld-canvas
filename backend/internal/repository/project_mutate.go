@@ -661,7 +661,7 @@ func (r *Repository) UpdateProjectAssetCategoryAndBump(userID, projectID string,
 			return gorm.ErrRecordNotFound
 		}
 		result := tx.Model(&model.Asset{}).Where("id = ? AND user_id = ?", asset.ID, asset.UserID).Updates(map[string]any{
-			"category": asset.Category, "updated_at": asset.UpdatedAt,
+			"category": asset.Category, "payload_json": asset.PayloadJSON, "updated_at": asset.UpdatedAt,
 		})
 		if result.Error != nil {
 			return result.Error

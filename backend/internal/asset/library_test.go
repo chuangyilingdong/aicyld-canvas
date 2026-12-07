@@ -289,6 +289,20 @@ func TestClientAssetPayloadPreservesCompleteDocument(t *testing.T) {
 	}
 }
 
+func TestClientAssetPayloadUsesDatabaseCategoryForFilteredResponses(t *testing.T) {
+	raw := ClientAssetPayload(model.Asset{
+		Kind: "image", Category: model.AssetCategoryCharacter,
+		PayloadJSON: `{"id":"asset-character","kind":"image","title":"角色","category":"material"}`,
+	})
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["category"] != string(model.AssetCategoryCharacter) {
+		t.Fatalf("category = %#v, want character", payload["category"])
+	}
+}
+
 func TestUpsertRejectsMissingFolderInsideTransaction(t *testing.T) {
 	lib, _ := newLibraryFixture(t)
 	raw, err := json.Marshal(testLibraryAssetPayload("image", map[string]any{"id": "asset-missing-folder", "folderId": "missing"}))

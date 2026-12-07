@@ -1815,7 +1815,7 @@ func (r *Repository) LinkProjectAsset(asset *model.Asset, version *model.AssetVe
 			}
 		}
 		result := tx.Model(&model.Asset{}).Where("id = ? AND user_id = ?", asset.ID, asset.UserID).Updates(map[string]any{
-			"title": asset.Title, "category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "updated_at": asset.UpdatedAt,
+			"title": asset.Title, "category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "payload_json": asset.PayloadJSON, "updated_at": asset.UpdatedAt,
 		})
 		if result.Error != nil {
 			return result.Error
@@ -1859,7 +1859,7 @@ func (r *Repository) AssetReferenceCount(assetID string) (int64, error) {
 }
 
 func (r *Repository) UpdateAssetDomain(asset *model.Asset) error {
-	return r.db.Model(&model.Asset{}).Where("id = ? AND user_id = ?", asset.ID, asset.UserID).Updates(map[string]any{"category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "updated_at": asset.UpdatedAt}).Error
+	return r.db.Model(&model.Asset{}).Where("id = ? AND user_id = ?", asset.ID, asset.UserID).Updates(map[string]any{"category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "payload_json": asset.PayloadJSON, "updated_at": asset.UpdatedAt}).Error
 }
 
 func (r *Repository) AssetVersions(assetID string) ([]model.AssetVersion, error) {

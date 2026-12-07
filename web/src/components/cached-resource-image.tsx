@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 
 import { resourceIdFromStorageKey } from "@/services/api/resources";
-import { cacheResourceObjectUrl } from "@/services/resource-blob-cache";
+import { cacheResourceObjectUrl, cacheResourceThumbnailObjectUrl } from "@/services/resource-blob-cache";
 import { resolveImageUrl } from "@/services/image-storage";
 
 type CachedResourceImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & {
@@ -10,14 +10,16 @@ type CachedResourceImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src">
     fallback?: ReactNode;
     loadingFallback?: ReactNode;
     eager?: boolean;
+    thumbnailWidth?: number;
 };
 
 /**
  * 资源图片优先读取按用户隔离的本地 Blob 缓存，避免刷新后再次从对象存储下载。
  * 任意本地图片 storageKey 都会自动从 LocalForage 恢复有效的 Object URL。
  */
-export function CachedResourceImage({ storageKey, src = "", fallback = null, loadingFallback = fallback, eager = false, onError, ...props }: CachedResourceImageProps) {
+export function CachedResourceImage({ storageKey, src = "", fallback = null, loadingFallback = fallback, eager = false, thumbnailWidth, onError, ...props }: CachedResourceImageProps) {
     const remoteResource = Boolean(resourceIdFromStorageKey(storageKey));
+    const normalizedThumbnailWidth = thumbnailWidth ? Math.max(64, Math.min(1280, Math.round(thumbnailWidth))) : 0;
     const localImageResource = Boolean(storageKey && !remoteResource);
     const storageBackedImage = remoteResource || localImageResource;
     const targetRef = useRef<HTMLSpanElement>(null);
@@ -79,7 +81,7 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
                 };
             }
             setCachedSrc("");
-            const resolve = cacheResourceObjectUrl(storageKey);
+            const resolve = normalizedThumbnailWidth ? cacheResourceThumbnailObjectUrl(storageKey, normalizedThumbnailWidth) : cacheResourceObjectUrl(storageKey);
             void resolve
                 .then((url) => {
                     if (!cancelled) {
@@ -116,7 +118,7 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
         return () => {
             cancelled = true;
         };
-    }, [localImageResource, nearViewport, remoteResource, src, storageKey]);
+    }, [localImageResource, nearViewport, normalizedThumbnailWidth, remoteResource, src, storageKey]);
 
     const handleImgError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
         if (localImageResource && storageKey && cachedSrc.startsWith("blob:")) {
