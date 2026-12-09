@@ -986,4 +986,12 @@ describe("release regression source contracts", () => {
         expect(rootSource("backend/internal/operations/generation_proposal_guard.go")).toContain("validateProposedProductionNodesInTx");
         expect(rootSource("backend/internal/database/local_schema.go")).toContain('"assistant-resource-scope"');
     });
+
+    test("assistant history bootstrap is single-flight per canvas session", () => {
+        const assistant = source("pages/canvas/use-canvas-assistant.ts");
+        expect(assistant).toContain("historyInFlight");
+        expect(assistant).toContain("if (run.historyInFlight?.key === key) return run.historyInFlight.promise;");
+        expect(assistant).toContain("invalidateHistoryLoad(run)");
+        expect(rootSource("agent-host/server.mjs")).toContain("url.pathname === '/active-summary'");
+    });
 });

@@ -527,6 +527,22 @@ const server = http.createServer(async (req, res) => {
         action:body.action,expectedRevision:body.expectedRevision,requestId:body.requestId,...(body.pins?{pins:body.pins}:{})});
       respond(res,200,result);return;
     }
+    if (req.method === 'GET' && url.pathname === '/active-summary') {
+      const sessions = [];
+      for (const entry of [...durable.sessions.values()]) {
+        const state = await durable.busyState(entry.canvasId);
+        if (!state.busy || !state.entry) continue;
+        sessions.push({
+          canvasId: state.entry.canvasId,
+          sessionId: state.entry.sessionId,
+          turnId: state.entry.turn?.turnId || null,
+          busy: true,
+          phase: 'running',
+        });
+      }
+      respond(res, 200, { sessions });
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/active') {
       const canvasId = String(url.searchParams.get('canvasId') || '');
       const requestedSessionId = String(url.searchParams.get('sessionId') || '').trim();

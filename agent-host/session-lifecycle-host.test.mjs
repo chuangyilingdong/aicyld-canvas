@@ -276,6 +276,35 @@ test('真实宿主：新建会话替换会释放上一条，忙碌时拒绝替�
   }, {}, { canvasId: 'life-canvas' });
 }, 35000);
 
+test('真实宿主：active-summary 能读到正在运行的会话', async () => {
+  await withHost(async ({ api, waitFor, getModelCalls }) => {
+    const created = await api('/sessions', { canvasId: 'summary-canvas' });
+    expect(created.status).toBe(200);
+
+    const chat = api('/chat', {
+      canvasId: 'summary-canvas',
+      message: 'Keep this turn visible in the workspace summary.',
+      turnId: 'summaryturn1',
+      revisionBefore: 1,
+      sessionId: created.payload.sessionId,
+    });
+    await waitFor(() => getModelCalls() >= 1, 8000);
+
+    const summary = await api('/active-summary');
+    expect(summary.status).toBe(200);
+    expect(summary.payload.sessions).toEqual(expect.arrayContaining([{
+      canvasId: 'summary-canvas',
+      sessionId: created.payload.sessionId,
+      turnId: 'summaryturn1',
+      busy: true,
+      phase: 'running',
+    }]));
+
+    await api('/cancel', { canvasId: 'summary-canvas' });
+    await chat;
+  }, {}, { canvasId: 'summary-canvas' });
+}, 35000);
+
 test('真实宿主：并发新建会话最终只有一条当前会话', async () => {
   await withHost(async ({ api }) => {
     const [a, b] = await Promise.all([
