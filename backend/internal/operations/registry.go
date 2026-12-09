@@ -444,12 +444,42 @@ func (r *Registry) Execute(req Request) (Result, error) {
 			}
 		}
 	}
+	rev := revisionFromResult(decoded)
+	if !op.ReadOnly && !outcome.Replayed && r.canvasUIBridge != nil {
+		notifyCanvasID := strings.TrimSpace(target.CanvasID)
+		notifyRev := rev
+		if pendingWrite != nil {
+			if notifyCanvasID == "" {
+				notifyCanvasID = strings.TrimSpace(pendingWrite.CanvasID)
+			}
+			if notifyRev <= 0 {
+				notifyRev = pendingWrite.RevisionAfter
+			}
+		}
+		if notifyCanvasID == "" {
+			if resMap, ok := decoded.(map[string]any); ok {
+				if id, ok := resMap["canvasId"].(string); ok {
+					notifyCanvasID = strings.TrimSpace(id)
+				}
+			}
+		}
+		if notifyCanvasID != "" && notifyRev > 0 {
+			if activity, ok := buildWriteAgentActivity(op.ID, notifyCanvasID, req.TurnID, caller, pendingWrite, params, notifyRev); ok {
+				r.canvasUIBridge.PublishActivity(req.UserID, notifyCanvasID, activity)
+			}
+		}
+	} else if op.ReadOnly && r.canvasUIBridge != nil {
+		if activity, ok := buildReadAgentActivity(op.ID, req.TurnID, caller, params); ok {
+			r.canvasUIBridge.PublishActivity(req.UserID, activity.CanvasID, activity)
+		}
+	}
+
 	return Result{
 		Op:       op.ID,
 		OpID:     opID,
 		Replayed: outcome.Replayed,
 		Result:   decoded,
-		Revision: revisionFromResult(decoded),
+		Revision: rev,
 		Caller:   caller.Kind,
 	}, nil
 }

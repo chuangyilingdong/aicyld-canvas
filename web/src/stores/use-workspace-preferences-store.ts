@@ -4,6 +4,7 @@ import { withAgentUiSessionRetry } from "@/services/api/agent-assistant";
 import { http } from "@/services/api/request";
 import {
     normalizeAssistantModelPreference,
+    normalizeCanvasAgentFollowPreference,
     normalizeVideoDefaultAudioPreference,
     type VideoDefaultAudioPreference,
     type WorkspacePreferencesSnapshot,
@@ -16,6 +17,7 @@ import type { CanvasNodeMetadata } from "@/types/canvas";
 
 const VIDEO_DEFAULT_AUDIO_KEY = "workspace.videoDefaultAudio";
 const ASSISTANT_MODEL_KEY = "workspace.assistantModel";
+const CANVAS_AGENT_FOLLOW_KEY = "canvas:agent-follow";
 let platformDefaultAssistantModel = "";
 
 function readLocal(): VideoDefaultAudioPreference {
@@ -34,6 +36,14 @@ function writeLocalAssistantModel(value: string): void {
     scopedLocalStorage.setItem(ASSISTANT_MODEL_KEY, normalizeAssistantModelPreference(value));
 }
 
+function readLocalCanvasAgentFollow(): boolean {
+    return normalizeCanvasAgentFollowPreference(scopedLocalStorage.getItem(CANVAS_AGENT_FOLLOW_KEY) !== "0");
+}
+
+function writeLocalCanvasAgentFollow(value: boolean): void {
+    scopedLocalStorage.setItem(CANVAS_AGENT_FOLLOW_KEY, value ? "1" : "0");
+}
+
 /** Remember the platform selection before applying a user-scoped preference. */
 export function prepareAssistantModelPreference(defaultModel: string): void {
     platformDefaultAssistantModel = normalizeAssistantModelPreference(defaultModel);
@@ -50,11 +60,13 @@ type WorkspacePreferencesState = {
     revision: number;
     videoDefaultAudio: VideoDefaultAudioPreference;
     assistantModel: string;
+    canvasAgentFollow: boolean;
     loaded: boolean;
     applySnapshot: (snapshot: WorkspacePreferencesSnapshot) => void;
     hydrate: (signal?: AbortSignal) => Promise<void>;
     updateVideoDefaultAudio: (value: VideoDefaultAudioPreference) => Promise<boolean>;
     updateAssistantModel: (value: string) => Promise<boolean>;
+    updateCanvasAgentFollow: (value: boolean) => Promise<boolean>;
 };
 
 let latestHydrateSeq = 0;
@@ -63,16 +75,19 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
     revision: 0,
     videoDefaultAudio: readLocal(),
     assistantModel: readLocalAssistantModel(),
+    canvasAgentFollow: readLocalCanvasAgentFollow(),
     loaded: false,
 
     applySnapshot: (snapshot) => {
         if (get().loaded && snapshot.revision < get().revision) return;
         const videoDefaultAudio = normalizeVideoDefaultAudioPreference(snapshot.preferences?.videoDefaultAudio);
         const assistantModel = normalizeAssistantModelPreference(snapshot.preferences?.assistantModel);
+        const canvasAgentFollow = normalizeCanvasAgentFollowPreference(snapshot.preferences?.canvasAgentFollow);
         writeLocal(videoDefaultAudio);
         writeLocalAssistantModel(assistantModel);
+        writeLocalCanvasAgentFollow(canvasAgentFollow);
         applyAssistantModelToConfig(assistantModel);
-        set({ revision: snapshot.revision, videoDefaultAudio, assistantModel, loaded: true });
+        set({ revision: snapshot.revision, videoDefaultAudio, assistantModel, canvasAgentFollow, loaded: true });
     },
 
     hydrate: async (signal) => {
@@ -107,6 +122,26 @@ export const useWorkspacePreferencesStore = create<WorkspacePreferencesState>((s
         } catch {
             writeLocal(previous);
             set({ videoDefaultAudio: previous });
+            return false;
+        }
+    },
+
+    updateCanvasAgentFollow: async (value) => {
+        const previous = get().canvasAgentFollow;
+        const next = Boolean(value);
+        writeLocalCanvasAgentFollow(next);
+        set({ canvasAgentFollow: next });
+        try {
+            const snapshot = await withAgentUiSessionRetry((sessionConfig) => http.patch<WorkspacePreferencesSnapshot>(
+                "/assistant/workspace-preferences",
+                { canvasAgentFollow: next },
+                sessionConfig,
+            ));
+            get().applySnapshot(snapshot);
+            return true;
+        } catch {
+            writeLocalCanvasAgentFollow(previous);
+            set({ canvasAgentFollow: previous });
             return false;
         }
     },

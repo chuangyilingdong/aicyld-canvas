@@ -33,6 +33,19 @@ func TestCanvasUIBridgeSupersedesSameClientAndPublishesRevision(t *testing.T) {
 		t.Fatal("command was not delivered")
 	}
 
+	activity := CanvasAgentActivity{CanvasID: "canvas", Op: "canvas.node.update", Phase: "write", CallerKind: string(CallerAssistant), ClientLabel: "创作助手", Summary: "修改节点内容", FocusNodeIDs: []string{"node-1"}}
+	if got := bridge.PublishActivity("user", "canvas", activity); got != 1 {
+		t.Fatalf("PublishActivity delivered=%d want 1", got)
+	}
+	select {
+	case received := <-first.Activities:
+		if received.Summary != activity.Summary || len(received.FocusNodeIDs) != 1 || received.FocusNodeIDs[0] != "node-1" {
+			t.Fatalf("received activity=%#v", received)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("activity was not delivered")
+	}
+
 	if got := bridge.PublishRevision("user", "canvas", 7); got != 1 {
 		t.Fatalf("PublishRevision delivered=%d want 1", got)
 	}
@@ -106,5 +119,32 @@ func TestCanvasUIControlValidatesCanvasAndPublishesCommand(t *testing.T) {
 
 	if _, err := opCanvasUIControl(ctx, json.RawMessage(`{"canvasId":"canvas-1","action":"open_panel","panel":"angle","nodeId":"video-1"}`)); err == nil || AsError(err).Reason != "invalid_node_type" {
 		t.Fatalf("expected invalid_node_type for angle on video node, got %v", err)
+	}
+}
+
+func TestCanvasAgentActivityBuildersUseWriteDeltasAndReadTargets(t *testing.T) {
+	caller := Caller{Kind: CallerAssistant, ClientID: "host-1", ClientLabel: "assistant-host"}
+	write := &ExternalCanvasWrite{
+		CanvasID:       "canvas-1",
+		RevisionAfter:  9,
+		Summary:        "新增 镜1首帧",
+		CreatedNodeIDs: []string{"node-1"},
+		UpdatedNodeIDs: []string{"node-2"},
+		CreatedEdgeIDs: []string{"edge-1"},
+	}
+	activity, ok := buildWriteAgentActivity("canvas.nodes.create", "canvas-1", "turn-1", caller, write, nil, 9)
+	if !ok || activity.Phase != "write" || activity.ClientLabel != "创作助手" || activity.Revision != 9 {
+		t.Fatalf("unexpected write activity: %#v ok=%v", activity, ok)
+	}
+	if len(activity.FocusNodeIDs) != 2 || len(activity.CreatedEdgeIDs) != 1 {
+		t.Fatalf("write deltas missing: %#v", activity)
+	}
+
+	read, ok := buildReadAgentActivity("canvas.nodes.get", "turn-2", Caller{Kind: CallerExternal, ClientLabel: "Codex"}, json.RawMessage(`{"canvasId":"canvas-1","nodeIds":["node-3","node-4"]}`))
+	if !ok || read.Phase != "inspect" || read.ClientLabel != "Codex" || len(read.FocusNodeIDs) != 2 {
+		t.Fatalf("unexpected read activity: %#v ok=%v", read, ok)
+	}
+	if _, ok := buildWriteAgentActivity("canvas.node.update", "canvas-1", "", Caller{Kind: CallerManual}, write, nil, 9); ok {
+		t.Fatal("manual callers must not emit assistant activity")
 	}
 }

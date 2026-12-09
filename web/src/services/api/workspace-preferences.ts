@@ -3,6 +3,7 @@ export type VideoDefaultAudioPreference = "model" | "on" | "off";
 export type WorkspacePreferences = {
     videoDefaultAudio: VideoDefaultAudioPreference;
     assistantModel: string;
+    canvasAgentFollow: boolean;
 };
 
 export type WorkspacePreferencesSnapshot = {
@@ -13,6 +14,7 @@ export type WorkspacePreferencesSnapshot = {
 export type WorkspacePreferencesPatch = {
     videoDefaultAudio?: VideoDefaultAudioPreference;
     assistantModel?: string;
+    canvasAgentFollow?: boolean;
 };
 
 export function normalizeVideoDefaultAudioPreference(value: unknown): VideoDefaultAudioPreference {
@@ -28,4 +30,8 @@ export function normalizeAssistantModelPreference(value: unknown): string {
         return channelId.trim() && modelId.trim() ? normalized : "";
     }
     return normalized;
+}
+
+export function normalizeCanvasAgentFollowPreference(value: unknown): boolean {
+    return value !== false;
 }

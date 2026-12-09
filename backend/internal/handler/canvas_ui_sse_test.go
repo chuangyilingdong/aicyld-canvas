@@ -124,6 +124,21 @@ func TestCanvasEventsSSEStreamsUICommandAndRevision(t *testing.T) {
 		t.Fatalf("revision payload=%s err=%v want=%d", data, err, summary.Revision)
 	}
 
+	if got := bridge.PublishActivity(owner.ID, env.canvasID, operations.CanvasAgentActivity{
+		CanvasID: env.canvasID, Op: "canvas.node.update", Phase: "write", CallerKind: string(operations.CallerAssistant),
+		ClientLabel: "创作助手", Revision: summary.Revision, Summary: "修改 镜1首帧", FocusNodeIDs: []string{"node-1"},
+	}); got != 1 {
+		t.Fatalf("expected one activity subscriber, got %d", got)
+	}
+	event, data, err = readCanvasSSEFrame(t, reader)
+	if err != nil || event != "canvas.agent_activity" {
+		t.Fatalf("expected activity event, got %q err=%v data=%s", event, err, data)
+	}
+	var activity operations.CanvasAgentActivity
+	if err := json.Unmarshal([]byte(data), &activity); err != nil || activity.Summary != "修改 镜1首帧" || len(activity.FocusNodeIDs) != 1 {
+		t.Fatalf("unexpected activity: %s err=%v", data, err)
+	}
+
 	reconnectContext, reconnectCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer reconnectCancel()
 	reconnectReq, err := http.NewRequestWithContext(reconnectContext, http.MethodGet, server.URL+"/api/canvas-projects/"+env.canvasID+"/events?streamClient=win-1", nil)
