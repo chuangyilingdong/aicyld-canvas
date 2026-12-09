@@ -78,6 +78,44 @@ func TestUserAssetFacetsRespectTheActiveMediaKind(t *testing.T) {
 	}
 }
 
+func TestUserAssetsPageIncludesOnlyUserLevelEntitiesWhenRequested(t *testing.T) {
+	repo, db := newAssetLibraryTestRepository(t)
+	now := time.Now().UTC()
+	for _, asset := range []model.Asset{
+		{ID: "image-1", UserID: "user-1", Kind: "image", Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: "图片", PayloadJSON: `{"id":"image-1"}`, CreatedAt: now, UpdatedAt: now.Add(2 * time.Second)},
+		{ID: "entity-user", UserID: "user-1", Kind: "entity", Category: model.AssetCategoryCharacter, Status: model.AssetVersionStatusConfirmed, Title: "用户角色", PayloadJSON: `{"id":"entity-user","data":{"definition":{}}}`, CreatedAt: now, UpdatedAt: now.Add(time.Second)},
+		{ID: "entity-project", UserID: "user-1", Kind: "entity", Category: model.AssetCategoryCharacter, Status: model.AssetVersionStatusConfirmed, PrimaryVersionID: "version-1", Title: "项目角色", PayloadJSON: `{"id":"entity-project"}`, CreatedAt: now, UpdatedAt: now},
+	} {
+		if err := db.Create(&asset).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	defaultPage, total, err := repo.UserAssetsPage("user-1", 1, 40, UserAssetPageFilter{Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || assetIDs(defaultPage) != "image-1" {
+		t.Fatalf("default library page = total %d ids %s", total, assetIDs(defaultPage))
+	}
+
+	entityPage, total, err := repo.UserAssetsPage("user-1", 1, 40, UserAssetPageFilter{Status: "active", IncludeEntities: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || !assetIDSet(entityPage).Equal("image-1", "entity-user") {
+		t.Fatalf("entity-enabled page = total %d ids %s", total, assetIDs(entityPage))
+	}
+
+	kindRows, _, _, err := repo.UserAssetFacets("user-1", UserAssetPageFilter{Status: "active", IncludeEntities: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kindCounts := facetCountMap(kindRows)
+	if kindCounts["image"] != 1 || kindCounts["entity"] != 1 {
+		t.Fatalf("entity-enabled kind facets = %#v", kindCounts)
+	}
+}
 func TestDeleteAssetFolderMovesAssetsToUncategorized(t *testing.T) {
 	repo, db := newAssetLibraryTestRepository(t)
 	now := time.Now().UTC()

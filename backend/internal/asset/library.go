@@ -112,7 +112,8 @@ func (l *Library) UserAssetsPage(userID string, page int, pageSize int, filter U
 	repoFilter := repository.UserAssetPageFilter{
 		Kind: filter.Kind, Category: filter.Category, FolderID: filter.FolderID,
 		Uncategorized: filter.Uncategorized, Status: filter.Status, Query: filter.Query,
-		Favorite: filter.Favorite, Recent: filter.Recent, Project: filter.Project, ProjectID: filter.ProjectID, Generated: filter.Generated,
+		Favorite: filter.Favorite, Recent: filter.Recent, Project: filter.Project, ProjectID: filter.ProjectID,
+		Generated: filter.Generated, IncludeEntities: filter.IncludeEntities,
 	}
 	assets, total, err := l.repo.UserAssetsPage(userID, page, pageSize, repoFilter)
 	if err != nil {
@@ -159,7 +160,8 @@ func clientPayloads(assets []model.Asset) []json.RawMessage {
 func summaryFromAsset(item model.Asset) Summary {
 	return Summary{
 		ID: item.ID, FolderID: item.FolderID, Kind: item.Kind, Category: string(item.Category),
-		Status: string(item.Status), Title: item.Title, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+		Status: string(item.Status), Title: item.Title, PrimaryVersionID: item.PrimaryVersionID,
+		CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
 	}
 }
 

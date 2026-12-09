@@ -21,17 +21,18 @@ const (
 )
 
 type UserAssetPageFilter struct {
-	Kind          string
-	Category      string
-	FolderID      *string
-	Uncategorized bool
-	Status        string
-	Query         string
-	Favorite      bool
-	Recent        bool
-	Project       string
-	ProjectID     string // Verified domain-project relation; distinct from display-label Project.
-	Generated     bool
+	Kind            string
+	Category        string
+	FolderID        *string
+	Uncategorized   bool
+	Status          string
+	Query           string
+	Favorite        bool
+	Recent          bool
+	Project         string
+	ProjectID       string // Verified domain-project relation; distinct from display-label Project.
+	Generated       bool
+	IncludeEntities bool
 }
 
 type UserAssetFacetRow struct {
@@ -42,9 +43,7 @@ type UserAssetFacetRow struct {
 func (r *Repository) UserAssetsPage(userID string, page int, pageSize int, filter UserAssetPageFilter) ([]model.Asset, int64, error) {
 	var assets []model.Asset
 	var total int64
-	// 素材库页面只展示媒体与文本素材；entity 角色卡由项目资产页管理。列表与 facets 必须同口径排除，
-	// 否则 facets 会计入 entity，前端出现“全部计数 30 但列表为空”的矛盾。
-	query := userAssetFilteredQuery(r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity"), filter, true)
+	query := userAssetLibraryQuery(r.db, userID, filter, true)
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -54,7 +53,7 @@ func (r *Repository) UserAssetsPage(userID string, page int, pageSize int, filte
 
 func (r *Repository) UserAssetFacets(userID string, filter UserAssetPageFilter) ([]UserAssetFacetRow, []UserAssetFacetRow, []UserAssetFacetRow, error) {
 	base := func(value UserAssetPageFilter) *gorm.DB {
-		return userAssetFilteredQuery(r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity"), value, true)
+		return userAssetLibraryQuery(r.db, userID, value, true)
 	}
 	// Each facet is counted under every active filter except its own dimension.
 	// Category tabs in the asset picker therefore describe the same image/search set
@@ -84,7 +83,7 @@ func (r *Repository) UserAssetFacets(userID string, filter UserAssetPageFilter) 
 
 func (r *Repository) UserAssetQuickFilterCounts(userID string) (favorite int64, recent int64, err error) {
 	base := func() *gorm.DB {
-		return r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity")
+		return userAssetLibraryQuery(r.db, userID, UserAssetPageFilter{}, false)
 	}
 	if err := userAssetFilteredQuery(base(), UserAssetPageFilter{Status: "active", Favorite: true}, false).Count(&favorite).Error; err != nil {
 		return 0, 0, err
@@ -99,7 +98,7 @@ func (r *Repository) UserAssetProjectCounts(userID string) ([]UserAssetFacetRow,
 	expr := userAssetProjectLabelSQL()
 	var rows []UserAssetFacetRow
 	err := userAssetFilteredQuery(
-		r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity"),
+		userAssetLibraryQuery(r.db, userID, UserAssetPageFilter{}, false),
 		UserAssetPageFilter{Status: "active"},
 		false,
 	).Select(expr + " AS key, COUNT(*) AS count").Group(expr).Scan(&rows).Error
@@ -109,7 +108,7 @@ func (r *Repository) UserAssetProjectCounts(userID string) ([]UserAssetFacetRow,
 func (r *Repository) UserAssetGeneratedCounts(userID string) (total int64, kindRows []UserAssetFacetRow, err error) {
 	base := func() *gorm.DB {
 		return userAssetFilteredQuery(
-			r.db.Model(&model.Asset{}).Where("user_id = ? AND kind <> ?", userID, "entity"),
+			userAssetLibraryQuery(r.db, userID, UserAssetPageFilter{}, false),
 			UserAssetPageFilter{Status: "active", Generated: true},
 			false,
 		)
@@ -123,6 +122,18 @@ func (r *Repository) UserAssetGeneratedCounts(userID string) (total int64, kindR
 	return total, kindRows, nil
 }
 
+func userAssetLibraryQuery(db *gorm.DB, userID string, filter UserAssetPageFilter, includeSearch bool) *gorm.DB {
+	query := db.Model(&model.Asset{}).Where("user_id = ?", userID)
+	if filter.IncludeEntities {
+		// Project-versioned characters are projected by the project workbench.
+		// The generic library only exposes user-level subject cards.
+		query = query.Where("NOT (kind = ? AND COALESCE(primary_version_id, '') <> '')", "entity")
+	} else {
+		query = query.Where("kind <> ?", "entity")
+	}
+	return userAssetFilteredQuery(query, filter, includeSearch)
+}
+
 func userAssetFilteredQuery(query *gorm.DB, filter UserAssetPageFilter, includeSearch bool) *gorm.DB {
 	if value := strings.TrimSpace(filter.Kind); value != "" {
 		query = query.Where("kind = ?", value)
@@ -133,7 +144,15 @@ func userAssetFilteredQuery(query *gorm.DB, filter UserAssetPageFilter, includeS
 	if filter.Uncategorized {
 		query = query.Where("folder_id = ''")
 	} else if filter.FolderID != nil {
-		query = query.Where("folder_id = ?", strings.TrimSpace(*filter.FolderID))
+		folderID := strings.TrimSpace(*filter.FolderID)
+		if folderID == "" {
+			query = query.Where("folder_id = ''")
+		} else {
+			query = query.Where(
+				"(folder_id = ? OR folder_id IN (SELECT id FROM asset_folders WHERE user_id = assets.user_id AND parent_id = ?))",
+				folderID, folderID,
+			)
+		}
 	}
 	switch strings.TrimSpace(filter.Status) {
 	case "active":
@@ -199,13 +218,19 @@ func (r *Repository) AssetFolderForUser(userID string, folderID string) (*model.
 	return &folder, nil
 }
 
-func (r *Repository) AssetFolderNameExists(userID string, nameKey string, excludeID string) (bool, error) {
-	query := r.db.Model(&model.AssetFolder{}).Where("user_id = ? AND name_key = ?", userID, nameKey)
+func (r *Repository) AssetFolderNameExists(userID string, parentID string, nameKey string, excludeID string) (bool, error) {
+	query := r.db.Model(&model.AssetFolder{}).Where("user_id = ? AND parent_id = ? AND name_key = ?", userID, strings.TrimSpace(parentID), nameKey)
 	if excludeID != "" {
 		query = query.Where("id <> ?", excludeID)
 	}
 	var count int64
 	err := query.Count(&count).Error
+	return count > 0, err
+}
+
+func (r *Repository) AssetFolderHasChildren(userID string, folderID string) (bool, error) {
+	var count int64
+	err := r.db.Model(&model.AssetFolder{}).Where("user_id = ? AND parent_id = ?", userID, folderID).Count(&count).Error
 	return count > 0, err
 }
 
@@ -221,7 +246,7 @@ func (r *Repository) CreateAssetFolder(folder *model.AssetFolder) error {
 
 func (r *Repository) UpdateAssetFolder(folder *model.AssetFolder) error {
 	result := r.db.Model(&model.AssetFolder{}).Where("id = ? AND user_id = ?", folder.ID, folder.UserID).Updates(map[string]any{
-		"name": folder.Name, "name_key": folder.NameKey, "updated_at": folder.UpdatedAt,
+		"name": folder.Name, "name_key": folder.NameKey, "parent_id": folder.ParentID, "updated_at": folder.UpdatedAt,
 	})
 	if result.Error != nil {
 		return result.Error
@@ -260,8 +285,17 @@ func (r *Repository) DeleteAssetFolder(userID string, folderID string) error {
 		if err := tx.First(&folder, "id = ? AND user_id = ?", folderID, userID).Error; err != nil {
 			return err
 		}
+		var children []model.AssetFolder
+		if err := tx.Where("user_id = ? AND parent_id = ?", userID, folderID).Find(&children).Error; err != nil {
+			return err
+		}
+		folderIDs := make([]string, 0, 1+len(children))
+		folderIDs = append(folderIDs, folderID)
+		for _, child := range children {
+			folderIDs = append(folderIDs, child.ID)
+		}
 		var assets []model.Asset
-		if err := tx.Where("user_id = ? AND folder_id = ?", userID, folderID).Find(&assets).Error; err != nil {
+		if err := tx.Where("user_id = ? AND folder_id IN ?", userID, folderIDs).Find(&assets).Error; err != nil {
 			return err
 		}
 		ids := make([]string, len(assets))
@@ -270,6 +304,11 @@ func (r *Repository) DeleteAssetFolder(userID string, folderID string) error {
 		}
 		if err := moveUserAssetsToFolder(tx, userID, ids, ""); err != nil {
 			return err
+		}
+		if len(children) > 0 {
+			if err := tx.Delete(&model.AssetFolder{}, "user_id = ? AND parent_id = ?", userID, folderID).Error; err != nil {
+				return err
+			}
 		}
 		result := tx.Delete(&model.AssetFolder{}, "id = ? AND user_id = ?", folderID, userID)
 		if result.Error != nil {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { useResourceVideoPlayback } from "@/hooks/use-resource-video-playback";
+import { isVideoHoverPreviewAllowed, useCanvasMemoryMode } from "@/lib/canvas/canvas-memory-policy";
 import type { Asset } from "@/stores/use-asset-store";
 
 type AssetMediaPreviewProps = {
@@ -16,12 +17,14 @@ type AssetMediaPreviewProps = {
 export function AssetMediaPreview({ asset, alt, className = "", fallback = null, hoverPlayDelayMs, thumbnailWidth }: AssetMediaPreviewProps) {
     const hoverTimerRef = useRef<number | null>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
+    const [memoryMode] = useCanvasMemoryMode();
+    const hoverPreviewAllowed = isVideoHoverPreviewAllowed(memoryMode);
     const [mediaFailed, setMediaFailed] = useState(false);
     const [hoverActive, setHoverActive] = useState(false);
     const videoStorageKey = asset?.kind === "video" ? asset.data.storageKey : undefined;
     const videoFallbackUrl = asset?.kind === "video" ? asset.data.url : "";
     const videoPoster = asset?.kind === "video" && asset.coverUrl && asset.coverUrl !== asset.data.url ? asset.coverUrl : "";
-    const loadVideo = asset?.kind === "video" && (!videoPoster || hoverActive || hoverPlayDelayMs === undefined);
+    const loadVideo = asset?.kind === "video" && (!videoPoster || (hoverPreviewAllowed && hoverActive) || hoverPlayDelayMs === undefined);
     const playback = useResourceVideoPlayback(videoStorageKey || "", videoFallbackUrl || "", loadVideo);
     const resolvedVideoUrl = playback.url;
     useEffect(() => {
@@ -30,7 +33,7 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
     }, [asset?.id]);
     useEffect(() => () => { if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current); }, []);
     useEffect(() => {
-        if (!hoverActive || hoverPlayDelayMs === undefined || !resolvedVideoUrl) return;
+        if (!hoverPreviewAllowed || !hoverActive || hoverPlayDelayMs === undefined || !resolvedVideoUrl) return;
         hoverTimerRef.current = window.setTimeout(() => {
             void videoRef.current?.play().catch(() => undefined);
         }, hoverPlayDelayMs);
@@ -40,7 +43,7 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
                 hoverTimerRef.current = null;
             }
         };
-    }, [hoverActive, hoverPlayDelayMs, resolvedVideoUrl]);
+    }, [hoverActive, hoverPlayDelayMs, hoverPreviewAllowed, resolvedVideoUrl]);
     if (!asset) return fallback;
     if (!videoPoster && (mediaFailed || playback.error)) return fallback;
 
@@ -52,7 +55,7 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
             }
         };
         const poster = videoPoster || undefined;
-        if (poster && hoverPlayDelayMs !== undefined && (!hoverActive || !resolvedVideoUrl)) {
+        if (poster && hoverPlayDelayMs !== undefined && (!hoverPreviewAllowed || !hoverActive || !resolvedVideoUrl)) {
             return (
                 <CachedResourceImage
                     src={poster}
@@ -62,8 +65,8 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
                     className={className}
                     thumbnailWidth={thumbnailWidth}
                     fallback={fallback}
-                    onMouseEnter={hoverPlayDelayMs === undefined ? undefined : () => setHoverActive(true)}
-                    onMouseLeave={hoverPlayDelayMs === undefined ? undefined : () => {
+                    onMouseEnter={!hoverPreviewAllowed || hoverPlayDelayMs === undefined ? undefined : () => setHoverActive(true)}
+                    onMouseLeave={!hoverPreviewAllowed || hoverPlayDelayMs === undefined ? undefined : () => {
                         setHoverActive(false);
                         clearHoverTimer();
                     }}
@@ -88,12 +91,12 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
                     }
                 }}
                 onMouseEnter={() => {
-                    if (hoverPlayDelayMs === undefined) return;
+                    if (!hoverPreviewAllowed || hoverPlayDelayMs === undefined) return;
                     setHoverActive(true);
                     clearHoverTimer();
                 }}
                 onMouseLeave={(event) => {
-                    if (hoverPlayDelayMs === undefined) return;
+                    if (!hoverPreviewAllowed || hoverPlayDelayMs === undefined) return;
                     clearHoverTimer();
                     setHoverActive(false);
                     event.currentTarget.pause();

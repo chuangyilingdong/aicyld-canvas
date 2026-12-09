@@ -14,7 +14,9 @@ import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-con
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
-import type { CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, ConnectionHandle, Position, SelectionBox } from "@/types/canvas";
+import type { CanvasConnection, CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, ConnectionHandle, Position, SelectionBox } from "@/types/canvas";
+import type { AgentStageSpotlight } from "./canvas-agent-choreography";
+import { CanvasAgentStageOverlay } from "./canvas-agent-stage-overlay";
 
 type DragPreview = { x: number; y: number; nodeIds: Set<string> } | null;
 type NodeBounds = { left: number; top: number; width: number; height: number; count: number } | null;
@@ -24,8 +26,15 @@ type CanvasProjectWorldLayersProps = {
     projectId: string;
     viewportScale: number;
     displayConnections: CanvasDisplayConnection[];
+    spotlightConnections?: boolean;
     selectedConnectionId: string | null;
     relatedConnectionIds: Set<string>;
+    agentSpotlightEdgeIds?: Set<string>;
+    agentSpotlight?: AgentStageSpotlight | null;
+    allConnections?: CanvasConnection[];
+    lodActive?: boolean;
+    effectiveConfig?: AiConfig;
+    suppressedPromptNodeId?: string | null;
     scriptScrollTopById: Record<string, number>;
     connectingParams: ConnectionHandle | null;
     mouseWorld: Position;
@@ -335,6 +344,17 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     ) : null}
                 </div>
             ) : null}
+            <CanvasAgentStageOverlay
+                containerRef={props.containerRef}
+                spotlight={props.agentSpotlight ?? null}
+                nodeById={props.nodeById}
+                visibleNodes={props.visibleNodes}
+                connections={props.allConnections ?? []}
+                viewportScale={viewportScale}
+                lodActive={props.lodActive}
+                effectiveConfig={props.effectiveConfig}
+                suppressedPromptNodeId={props.suppressedPromptNodeId}
+            />
         </>
     );
 });

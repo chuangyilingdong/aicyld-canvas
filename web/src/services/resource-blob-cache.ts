@@ -44,7 +44,7 @@ export async function getCachedResourceObjectUrl(storageKey: string) {
 
 export async function cacheResourceImagePreviewObjectUrl(storageKey: string, maxSize: number, reload = false) {
     const originalTarget = cacheTarget(storageKey, getActiveUserScope());
-    if (!originalTarget || ![128, 512, 1024, 2048].includes(maxSize)) return "";
+    if (!originalTarget || ![128, 256, 512, 1024, 2048].includes(maxSize)) return "";
     const version = `canvas-preview-v2-p3-${maxSize}`;
     const target = { ...originalTarget, version, key: `${getActiveUserScope()}:${originalTarget.resourceId}:${version}` };
     if (reload) await cacheResourceObjectUrl(storageKey, true);
@@ -83,7 +83,7 @@ export function peekCachedResourceObjectUrl(storageKey: string, previewSize?: nu
     const resourceId = resourceIdFromStorageKey(storageKey);
     if (!resourceId) return "";
     const userScope = getActiveUserScope();
-    if (previewSize && [128, 512, 1024, 2048].includes(previewSize)) {
+    if (previewSize && [128, 256, 512, 1024, 2048].includes(previewSize)) {
         return objectUrls.get(`${userScope}:${resourceId}:canvas-preview-v2-p3-${previewSize}`) || "";
     }
     return objectUrls.get(`${userScope}:${resourceId}:file`) || "";
@@ -97,7 +97,7 @@ export function peekFallbackResourceImagePreviewUrl(storageKey: string, previewS
     if (!resourceId) return "";
     const userScope = getActiveUserScope();
     const maxCandidate = previewSize || 2048;
-    for (const tier of [2048, 1024, 512, 128]) {
+    for (const tier of [2048, 1024, 512, 256, 128]) {
         if (tier >= maxCandidate) continue;
         const candidate = objectUrls.get(`${userScope}:${resourceId}:canvas-preview-v2-p3-${tier}`);
         if (candidate) return candidate;
