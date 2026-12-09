@@ -42,6 +42,7 @@ func registerAssistantActiveSummaryRoute(r gin.IRouter, svc *app.Service, host *
 			return allowed
 		}
 		sessions := []activeSessionSummary{}
+		activeTasks := make([]operations.ActiveCanvasTaskCount, 0)
 		byCanvas := map[string]int{}
 		hostReachable := true
 		if host != nil && host.State().Running {
@@ -97,6 +98,16 @@ func registerAssistantActiveSummaryRoute(r gin.IRouter, svc *app.Service, host *
 				})
 			}
 		}
-		ok(c, gin.H{"sessions": sessions, "pendingApprovals": visibleApprovals, "hostReachable": hostReachable})
+		if taskCounts, taskErr := operations.ListActiveCanvasTaskCountsInTx(svc.Database(), userID); taskErr == nil {
+			for _, entry := range taskCounts {
+				canvasID := strings.TrimSpace(entry.CanvasID)
+				if canvasID == "" || entry.TotalCount <= 0 || !isOwned(canvasID) {
+					continue
+				}
+				entry.CanvasID = canvasID
+				activeTasks = append(activeTasks, entry)
+			}
+		}
+		ok(c, gin.H{"sessions": sessions, "pendingApprovals": visibleApprovals, "activeTasks": activeTasks, "hostReachable": hostReachable})
 	})
 }

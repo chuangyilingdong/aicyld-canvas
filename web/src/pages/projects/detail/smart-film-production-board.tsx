@@ -592,7 +592,7 @@ function SmartFilmVideoShotRow({ detail, shot, index, artifact, revision, target
 
             <div className="flex flex-col items-stretch justify-between gap-2 lg:items-end">
                 <ArtifactStatus artifact={artifact} />
-                <Button type={dirty ? "primary" : "default"} icon={<Save className="size-3.5" />} loading={saving} disabled={busy || !dirty || !ready} onClick={() => void confirmPrompt()}>{dirty ? "保存提示词" : "提示词已保存"}</Button>
+                <Button type={dirty ? "primary" : "default"} icon={<Save className="size-3.5" />} loading={saving} disabled={busy || !dirty} onClick={() => void confirmPrompt()}>{dirty ? "保存提示词" : "提示词已保存"}</Button>
             </div>
         </article>
     );

@@ -90,6 +90,80 @@ func registerAssistantToolApprovalRoutes(
 		ok(c, gin.H{"approvals": approvals})
 	})
 
+	r.POST("/assistant/approvals/batch-decide", func(c *gin.Context) {
+		if strings.TrimSpace(c.GetHeader("X-Beeftv-Client")) != "" || isAssistantHostRequest(c, svc) {
+			c.JSON(http.StatusForbidden, gin.H{"code": http.StatusForbidden, "reason": "agent_token_cannot_approve", "msg": "Agent 或宿主凭据不能自批工具审批"})
+			return
+		}
+		if !guard(c, true) {
+			return
+		}
+		_, payload, valid := readAssistantBody(c, struct {
+			ProposalIDs []string `json:"proposalIds"`
+			Decision    string   `json:"decision"`
+			Reason      string   `json:"reason"`
+		}{})
+		if !valid {
+			return
+		}
+		userID := c.GetString("agentUserId")
+		proposalIDs := make([]string, 0, len(payload.ProposalIDs))
+		seen := map[string]bool{}
+		for _, raw := range payload.ProposalIDs {
+			proposalID := strings.TrimSpace(raw)
+			if !assistantProposalIDPattern.MatchString(proposalID) {
+				fail(c, http.StatusBadRequest, kernel.BadAuthRequest("审批标识无效"))
+				return
+			}
+			if !seen[proposalID] {
+				seen[proposalID] = true
+				proposalIDs = append(proposalIDs, proposalID)
+			}
+		}
+		if len(proposalIDs) == 0 || len(proposalIDs) > 50 {
+			fail(c, http.StatusBadRequest, kernel.BadAuthRequest("批量审批必须包含 1..50 项"))
+			return
+		}
+		for _, proposalID := range proposalIDs {
+			existing, err := operations.LookupToolApprovalInTx(svc.Database(), userID, proposalID)
+			if err != nil {
+				failAssistantProposal(c, err)
+				return
+			}
+			if existing == nil {
+				failAssistantProposal(c, operations.NotFound("approval_not_found", "待审批记录不存在"))
+				return
+			}
+			if canvasID := strings.TrimSpace(existing.CanvasID); canvasID != "" {
+				if _, canvasErr := svc.CanvasService().UserCanvasProject(userID, canvasID); canvasErr != nil {
+					fail(c, http.StatusNotFound, kernel.BadAuthRequest("画布不存在或不属于当前工作区"))
+					return
+				}
+			}
+		}
+		approvedBy := "ui"
+		if identity := strings.TrimSpace(c.GetString("agentIdentity")); identity == "owner-cli" {
+			approvedBy = "owner-cli"
+		}
+		var decided []*operations.ToolApprovalRecord
+		err := svc.Database().Transaction(func(tx *gorm.DB) error {
+			var decideErr error
+			decided, decideErr = operations.DecideToolApprovalsBatchInTx(tx, userID, proposalIDs, payload.Decision, approvedBy, payload.Reason)
+			return decideErr
+		})
+		if err != nil {
+			failAssistantProposal(c, err)
+			return
+		}
+		signaledCount := 0
+		for _, rec := range decided {
+			if dispatchToolApprovalSignal(c.Request.Context(), host, rec, rec.Decision, rec.RejectReason) {
+				signaledCount++
+			}
+		}
+		ok(c, gin.H{"approvals": decided, "signaledCount": signaledCount, "unsignaledCount": len(decided) - signaledCount})
+	})
+
 	r.POST("/assistant/approvals/:proposalId/decide", func(c *gin.Context) {
 		if strings.TrimSpace(c.GetHeader("X-Beeftv-Client")) != "" || isAssistantHostRequest(c, svc) {
 			c.JSON(http.StatusForbidden, gin.H{"code": http.StatusForbidden, "reason": "agent_token_cannot_approve", "msg": "Agent 或宿主凭据不能自批工具审批"})

@@ -28,7 +28,8 @@ import { loadWorkspaceAssetsForUse } from "@/services/workspace-asset-read";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
 import { buildCanvasGenerationQuoteInput } from "@/lib/canvas/canvas-generation-quote-input";
 import { buildGenerationQuotePlan, totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote-plan";
-import { quoteGenerationTask } from "@/services/api/task-billing";
+import { quoteGenerationTask, type GenerationPromptWarning } from "@/services/api/task-billing";
+import { canApplyCanvasPromptWarningSuggestion } from "@/lib/canvas/canvas-prompt-warning-actions";
 import { findGenerationTaskByOperation, queryGenerationTask, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig, resolveModelRequestConfig } from "@/stores/use-config-store";
 import { seedanceReferenceRatioWarning } from "@/lib/seedance-channel-warning";
@@ -64,6 +65,8 @@ type UseCanvasGenerationExecutorOptions = {
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
     bindGenerationTask: (targetNodeId: string, task: GenerationTask) => void;
     applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask, allowDifferentNode?: boolean) => Promise<void>;
+    locateCanvasNode?: (nodeId: string) => void;
+    applyPromptWarningSuggestion?: (warning: GenerationPromptWarning) => boolean | Promise<boolean>;
 };
 
 const NODE_STATUS_IDLE = "idle" as const;
@@ -101,6 +104,8 @@ export function useCanvasGenerationExecutor({
     finishGenerationRequest,
     bindGenerationTask,
     applyGenerationTaskResult,
+    locateCanvasNode: optionalLocateCanvasNode,
+    applyPromptWarningSuggestion,
 }: UseCanvasGenerationExecutorOptions) {
     const { message, modal } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
@@ -594,6 +599,8 @@ export function useCanvasGenerationExecutor({
                                 }, generationContext);
                                 const quote = await quoteGenerationTask(quoteInput);
                                 message.destroy(quoteMessageKey);
+                                const quoteWarnings = quote.promptWarnings || [];
+                                pageUi.getState().recordPromptWarnings(nodeId, quoteWarnings);
                                 const confirmed = await confirmCanvasBillingQuote(modal, quotePlan.taskCount > 1 ? {
                                     ...quote,
                                     points: totalGenerationQuotePoints(quote.points, quotePlan.taskCount),
@@ -605,6 +612,19 @@ export function useCanvasGenerationExecutor({
                                 } : quote, {
                                     signal: controller.signal,
                                     description: "提交后先预扣积分；任务失败、取消或确认未发出上游请求时，会按规则退回预扣积分。",
+                                    warningActionAvailability: (warning) => {
+                                        const warningNode = warning.nodeId ? nodesRef.current.find((node) => node.id === warning.nodeId) : undefined;
+                                        return {
+                                            locate: Boolean(warning.nodeId && optionalLocateCanvasNode),
+                                            apply: Boolean(applyPromptWarningSuggestion && canApplyCanvasPromptWarningSuggestion(warning, warningNode, effectiveConfig)),
+                                        };
+                                    },
+                                    onLocateWarning: (warning) => {
+                                        if (warning.nodeId) optionalLocateCanvasNode?.(warning.nodeId);
+                                    },
+                                    onApplyWarning: async (warning) => {
+                                        if (applyPromptWarningSuggestion) await applyPromptWarningSuggestion(warning);
+                                    },
                                 });
                                 if (!confirmed) {
                                     diagnostic("generation_confirmation_cancelled");
@@ -810,6 +830,7 @@ export function useCanvasGenerationExecutor({
         [
             addedSkills,
             applyGenerationTaskResult,
+            applyPromptWarningSuggestion,
             bindGenerationTask,
             confirmDuplicateSubmission,
             domainProjectId,
@@ -819,6 +840,7 @@ export function useCanvasGenerationExecutor({
             message,
             modal,
             nodesRef,
+            optionalLocateCanvasNode,
             connectionsRef,
             projectId,
             setConnections,

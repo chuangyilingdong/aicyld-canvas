@@ -3,17 +3,11 @@ import { ArrowUpRight, Check, ChevronDown, Clock, Layers } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
-import { listCanvasWorkspaceProjectRoots } from "@/lib/canvas/canvas-workspace-project";
+import { canvasWorkspaceProjectId, listCanvasWorkspaceProjectRoots } from "@/lib/canvas/canvas-workspace-project";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
-import {
-    projectPhaseRank,
-    resolveActiveCanvasId,
-    sessionPhaseLabel,
-    useWorkspaceMultiProjectStore,
-} from "@/stores/use-workspace-multi-project-store";
-import type { AssistantActiveSessionSummary } from "@/services/api/agent-assistant";
-import { WorkspaceSidebarApprovalTrigger } from "./workspace-running-capsule";
+import { buildProjectMemberCanvasMap, projectPhaseRank, resolveActiveCanvasId, summarizeWorkspaceProjectActivity, useWorkspaceMultiProjectStore, type WorkspaceProjectActivity } from "@/stores/use-workspace-multi-project-store";
+import { WorkspaceApprovalTriagePopover } from "./workspace-approval-triage";
 import "./workspace-active-projects.css";
 
 type SidebarProjectGroupBy = "time" | "status";
@@ -22,7 +16,6 @@ type SidebarProject = ReturnType<typeof useCanvasStore.getState>["projects"][num
 type ProjectBucket = {
     key: string;
     label: string;
-    dotPhase?: string;
     showCount?: boolean;
     projects: SidebarProject[];
 };
@@ -47,22 +40,12 @@ function timeBucketFor(updatedAt: string, now: Date): { key: string; label: stri
     return { key: "time:earlier", label: "更早", order: 4 };
 }
 
-function buildProjectBuckets(
-    projects: SidebarProject[],
-    groupBy: SidebarProjectGroupBy,
-    onlyActive: boolean,
-    sessionsByCanvas: Record<string, AssistantActiveSessionSummary>,
-    unreadSet: Set<string>,
-): ProjectBucket[] {
-    // 先完整提取全部正在运行或待确认的项目，永不被历史项目数量截断
-    const liveAll = projects.filter((project) => {
-        const session = sessionsByCanvas[project.id];
-        return Boolean(session?.busy || session?.phase === "approval");
-    });
+function buildProjectBuckets(projects: SidebarProject[], groupBy: SidebarProjectGroupBy, onlyActive: boolean, activityByProject: ReadonlyMap<string, WorkspaceProjectActivity>): ProjectBucket[] {
+    // Keep every live project visible. Historical projects are capped only after
+    // assistant sessions and GPU tasks have both been considered.
+    const liveAll = projects.filter((project) => Boolean(activityByProject.get(project.id)?.isLive));
     const liveIds = new Set(liveAll.map((project) => project.id));
-    const idleCapped = onlyActive
-        ? []
-        : projects.filter((project) => !liveIds.has(project.id)).slice(0, 14);
+    const idleCapped = onlyActive ? [] : projects.filter((project) => !liveIds.has(project.id)).slice(0, 14);
 
     if (liveAll.length === 0 && idleCapped.length === 0) return [];
 
@@ -73,62 +56,38 @@ function buildProjectBuckets(
         const rest: SidebarProject[] = [];
 
         for (const project of liveAll) {
-            const session = sessionsByCanvas[project.id];
-            if (session?.phase === "approval") approval.push(project);
+            const activity = activityByProject.get(project.id);
+            if (activity?.hasApproval) approval.push(project);
             else running.push(project);
         }
         for (const project of idleCapped) {
-            if (unreadSet.has(project.id)) unread.push(project);
+            const activity = activityByProject.get(project.id);
+            if (activity?.unread) unread.push(project);
             else rest.push(project);
         }
 
         const hasLiveBucket = approval.length > 0 || running.length > 0 || unread.length > 0;
         const buckets: ProjectBucket[] = [];
-        if (approval.length > 0) {
-            buckets.push({ key: "status:approval", label: "待确认", dotPhase: "approval", showCount: true, projects: approval });
-        }
-        if (running.length > 0) {
-            buckets.push({ key: "status:running", label: "进行中", dotPhase: "running", showCount: true, projects: running });
-        }
-        if (unread.length > 0) {
-            buckets.push({ key: "status:unread", label: "刚完成", dotPhase: "unread", showCount: true, projects: unread });
-        }
-        if (rest.length > 0) {
-            buckets.push({
-                key: "status:rest",
-                label: hasLiveBucket ? "其余" : "全部项目",
-                projects: rest,
-            });
-        }
+        if (approval.length > 0) buckets.push({ key: "status:approval", label: "待确认", showCount: true, projects: approval });
+        if (running.length > 0) buckets.push({ key: "status:running", label: "进行中", showCount: true, projects: running });
+        if (unread.length > 0) buckets.push({ key: "status:unread", label: "刚完成", showCount: true, projects: unread });
+        if (rest.length > 0) buckets.push({ key: "status:rest", label: hasLiveBucket ? "其余" : "全部项目", projects: rest });
         return buckets;
     }
 
-    // 按时间分组：所有后台进行中的项目置顶为「进行中」，其余历史项目按今天/昨天/近7天/更早自然归组
     const timeMap = new Map<string, { label: string; order: number; projects: SidebarProject[] }>();
     const now = new Date();
-
     for (const project of idleCapped) {
         const bucket = timeBucketFor(project.updatedAt, now);
         const existing = timeMap.get(bucket.key);
-        if (existing) {
-            existing.projects.push(project);
-        } else {
-            timeMap.set(bucket.key, { label: bucket.label, order: bucket.order, projects: [project] });
-        }
+        if (existing) existing.projects.push(project);
+        else timeMap.set(bucket.key, { label: bucket.label, order: bucket.order, projects: [project] });
     }
 
     const buckets: ProjectBucket[] = [];
     if (liveAll.length > 0) {
-        const hasApproval = liveAll.some((project) => sessionsByCanvas[project.id]?.phase === "approval");
-        buckets.push({
-            key: "time:live",
-            label: "进行中",
-            dotPhase: hasApproval ? "approval" : "running",
-            showCount: true,
-            projects: liveAll,
-        });
+        buckets.push({ key: "time:live", label: "进行中", showCount: true, projects: liveAll });
     }
-
     const sortedTimeBuckets = [...timeMap.entries()].sort((a, b) => a[1].order - b[1].order);
     for (const [key, entry] of sortedTimeBuckets) {
         buckets.push({ key, label: entry.label, projects: entry.projects });
@@ -136,13 +95,7 @@ function buildProjectBuckets(
     return buckets;
 }
 
-export function WorkspaceActiveProjects({
-    collapsed,
-    onNavigate,
-}: {
-    collapsed: boolean;
-    onNavigate: () => void;
-}) {
+export function WorkspaceActiveProjects({ collapsed, onNavigate }: { collapsed: boolean; onNavigate: () => void }) {
     const navigate = useNavigate();
     const { pathname, search } = useLocation();
     const [groupBy, setGroupBy] = useState<SidebarProjectGroupBy>(readStoredGroupBy);
@@ -151,43 +104,51 @@ export function WorkspaceActiveProjects({
 
     const localProjects = useCanvasStore((state) => state.projects);
     const sessionsByCanvas = useWorkspaceMultiProjectStore((state) => state.sessionsByCanvas);
+    const activeTasksByCanvas = useWorkspaceMultiProjectStore((state) => state.activeTasksByCanvas);
     const pendingApprovals = useWorkspaceMultiProjectStore((state) => state.pendingApprovals);
     const unreadCompletedIds = useWorkspaceMultiProjectStore((state) => state.unreadCompletedIds);
 
-    const activeCanvasId = useMemo(
-        () => resolveActiveCanvasId(pathname, search),
-        [pathname, search],
-    );
+    const activeCanvasId = useMemo(() => resolveActiveCanvasId(pathname, search), [pathname, search]);
+    const activeWorkspaceProjectId = useMemo(() => {
+        const current = localProjects.find((project) => project.id === activeCanvasId);
+        return current ? canvasWorkspaceProjectId(current) : activeCanvasId;
+    }, [activeCanvasId, localProjects]);
 
     const unreadSet = useMemo(() => new Set(unreadCompletedIds), [unreadCompletedIds]);
+    const projectRoots = useMemo(() => listCanvasWorkspaceProjectRoots(localProjects), [localProjects]);
+    const memberCanvasIdsByProject = useMemo(() => buildProjectMemberCanvasMap(localProjects), [localProjects]);
+    const activityByProject = useMemo(() => {
+        const activities = new Map<string, WorkspaceProjectActivity>();
+        for (const project of projectRoots) {
+            activities.set(
+                project.id,
+                summarizeWorkspaceProjectActivity({
+                    projectId: project.id,
+                    memberCanvasIds: memberCanvasIdsByProject.get(project.id),
+                    sessionsByCanvas,
+                    activeTasksByCanvas,
+                    unreadSet,
+                }),
+            );
+        }
+        return activities;
+    }, [activeTasksByCanvas, memberCanvasIdsByProject, projectRoots, sessionsByCanvas, unreadSet]);
 
     const sortedProjects = useMemo(() => {
-        return listCanvasWorkspaceProjectRoots(localProjects)
-            .slice()
-            .sort((a, b) => {
-                if (groupBy === "status") {
-                    const rankDiff = projectPhaseRank(sessionsByCanvas[a.id]?.phase, unreadSet.has(a.id))
-                        - projectPhaseRank(sessionsByCanvas[b.id]?.phase, unreadSet.has(b.id));
-                    if (rankDiff !== 0) return rankDiff;
-                }
-                return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-            });
-    }, [groupBy, localProjects, sessionsByCanvas, unreadSet]);
+        return projectRoots.slice().sort((a, b) => {
+            if (groupBy === "status") {
+                const rankDiff = projectPhaseRank(activityByProject.get(a.id)?.phase, Boolean(activityByProject.get(a.id)?.unread)) - projectPhaseRank(activityByProject.get(b.id)?.phase, Boolean(activityByProject.get(b.id)?.unread));
+                if (rankDiff !== 0) return rankDiff;
+            }
+            return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        });
+    }, [activityByProject, groupBy, projectRoots]);
 
-    const activeCount = useMemo(
-        () => sortedProjects.filter((project) => {
-            const session = sessionsByCanvas[project.id];
-            return Boolean(session?.busy || session?.phase === "approval");
-        }).length,
-        [sessionsByCanvas, sortedProjects],
-    );
+    const activeCount = useMemo(() => sortedProjects.filter((project) => Boolean(activityByProject.get(project.id)?.isLive)).length, [activityByProject, sortedProjects]);
 
     const effectiveOnlyActive = onlyActive && activeCount > 0;
 
-    const buckets = useMemo(
-        () => buildProjectBuckets(sortedProjects, groupBy, effectiveOnlyActive, sessionsByCanvas, unreadSet),
-        [effectiveOnlyActive, groupBy, sessionsByCanvas, sortedProjects, unreadSet],
-    );
+    const buckets = useMemo(() => buildProjectBuckets(sortedProjects, groupBy, effectiveOnlyActive, activityByProject), [activityByProject, effectiveOnlyActive, groupBy, sortedProjects]);
 
     if (collapsed) {
         return null;
@@ -253,17 +214,8 @@ export function WorkspaceActiveProjects({
 
     const groupModeTrigger = (
         <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items: groupMenuItems }}>
-            <button
-                type="button"
-                className="workspace-project-group-mode-btn"
-                aria-label="切换项目分组方式"
-                title="切换项目分组方式（按时间 / 按状态）"
-            >
-                {groupBy === "status" ? (
-                    <Layers size={11.5} strokeWidth={1.9} aria-hidden="true" />
-                ) : (
-                    <Clock size={11.5} strokeWidth={1.9} aria-hidden="true" />
-                )}
+            <button type="button" className="workspace-project-group-mode-btn" aria-label="切换项目分组方式" title="切换项目分组方式（按时间 / 按状态）">
+                {groupBy === "status" ? <Layers size={11.5} strokeWidth={1.9} aria-hidden="true" /> : <Clock size={11.5} strokeWidth={1.9} aria-hidden="true" />}
                 <span>{effectiveOnlyActive ? "进行中" : groupBy === "status" ? "状态" : "时间"}</span>
             </button>
         </Dropdown>
@@ -271,7 +223,7 @@ export function WorkspaceActiveProjects({
 
     return (
         <section className="workspace-active-projects" aria-label="项目列表">
-            <WorkspaceSidebarApprovalTrigger count={pendingApprovals.length} />
+            <WorkspaceApprovalTriagePopover count={pendingApprovals.length} />
 
             {buckets.length === 0 ? (
                 <div className="workspace-project-group">
@@ -288,26 +240,10 @@ export function WorkspaceActiveProjects({
                     return (
                         <div key={bucket.key} className="workspace-project-group">
                             <div className="workspace-project-group-divider">
-                                <button
-                                    type="button"
-                                    className="workspace-project-group-toggle"
-                                    aria-expanded={!isCollapsed}
-                                    onClick={() => toggleGroup(bucket.key)}
-                                >
-                                    {bucket.dotPhase ? (
-                                        <span className="workspace-project-status-dot" data-phase={bucket.dotPhase} />
-                                    ) : null}
+                                <button type="button" className="workspace-project-group-toggle" aria-expanded={!isCollapsed} onClick={() => toggleGroup(bucket.key)}>
                                     <span>{bucket.label}</span>
-                                    {bucket.showCount ? (
-                                        <span className="workspace-project-group-count">{bucket.projects.length}</span>
-                                    ) : null}
-                                    <ChevronDown
-                                        size={11}
-                                        strokeWidth={2}
-                                        className="workspace-project-group-chevron"
-                                        data-collapsed={isCollapsed ? "true" : "false"}
-                                        aria-hidden="true"
-                                    />
+                                    {bucket.showCount ? <span className="workspace-project-group-count">{bucket.projects.length}</span> : null}
+                                    <ChevronDown size={11} strokeWidth={2} className="workspace-project-group-chevron" data-collapsed={isCollapsed ? "true" : "false"} aria-hidden="true" />
                                 </button>
                                 <span className="workspace-project-group-line" aria-hidden="true" />
                                 {index === 0 ? groupModeTrigger : null}
@@ -316,25 +252,18 @@ export function WorkspaceActiveProjects({
                             {!isCollapsed ? (
                                 <div className="workspace-active-projects-list">
                                     {bucket.projects.map((project) => {
-                                        const session = sessionsByCanvas[project.id];
-                                        const unread = unreadSet.has(project.id);
-                                        const dotPhase = session?.phase && session.phase !== "idle" ? session.phase : unread ? "unread" : "idle";
+                                        const activity = activityByProject.get(project.id);
+                                        const dotPhase = activity?.phase ?? "idle";
                                         const hasLiveState = dotPhase !== "idle";
-                                        const subtitle = sessionPhaseLabel(session) || (unread ? "刚完成" : "");
-                                        const isCurrent = activeCanvasId === project.id;
+                                        const subtitle = activity?.subtitle ?? "";
+                                        const targetCanvasId = activity?.targetCanvasId ?? project.id;
+                                        const isCurrent = activeWorkspaceProjectId === canvasWorkspaceProjectId(project);
                                         const label = project.title?.trim() || "未命名项目";
                                         return (
                                             <div key={project.id} className="workspace-active-project-row" data-current={isCurrent ? "true" : "false"}>
-                                                <button
-                                                    type="button"
-                                                    className="workspace-active-project-main"
-                                                    title={subtitle ? `${label} · ${subtitle}` : label}
-                                                    onClick={() => handleOpenProject(project.id)}
-                                                >
+                                                <button type="button" className="workspace-active-project-main" title={subtitle ? `${label} · ${subtitle}` : label} onClick={() => handleOpenProject(targetCanvasId)}>
                                                     <span className="workspace-active-project-title-line">
-                                                        {hasLiveState ? (
-                                                            <span className="workspace-project-status-dot" data-phase={dotPhase} />
-                                                        ) : null}
+                                                        {hasLiveState ? <span className="workspace-project-status-dot" data-phase={dotPhase} /> : null}
                                                         <span className="workspace-active-project-title">{label}</span>
                                                     </span>
                                                     {subtitle ? (
@@ -343,13 +272,7 @@ export function WorkspaceActiveProjects({
                                                         </span>
                                                     ) : null}
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    className="workspace-active-project-canvas-btn"
-                                                    aria-label={`在画布中打开 ${label}`}
-                                                    title="在画布中打开"
-                                                    onClick={() => handleOpenProject(project.id, true)}
-                                                >
+                                                <button type="button" className="workspace-active-project-canvas-btn" aria-label={`在画布中打开 ${label}`} title="在画布中打开" onClick={() => handleOpenProject(targetCanvasId, true)}>
                                                     <ArrowUpRight className="size-3.5" strokeWidth={1.8} />
                                                 </button>
                                             </div>

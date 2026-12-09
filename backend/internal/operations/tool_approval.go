@@ -19,30 +19,32 @@ import (
 const toolApprovalTTL = 24 * time.Hour
 
 type ToolApprovalRecord struct {
-	ProposalID      string         `json:"proposalId"`
-	CanvasID        string         `json:"canvasId,omitempty"`
-	SessionID       string         `json:"sessionId,omitempty"`
-	TurnID          string         `json:"turnId,omitempty"`
-	DurableTaskID   int64          `json:"durableTaskId,omitempty"`
-	ToolName        string         `json:"toolName,omitempty"`
-	OpName          string         `json:"opName,omitempty"`
-	CallID          string         `json:"callId,omitempty"`
-	NodeIDs         []string       `json:"nodeIds,omitempty"`
-	Kinds           []string       `json:"kinds,omitempty"`
-	TargetDigest    string         `json:"targetDigest,omitempty"`
-	Summary         string         `json:"summary,omitempty"`
-	Reason          string         `json:"reason,omitempty"`
-	EstimatedPoints int            `json:"estimatedPoints,omitempty"`
-	EstimatedCNY    *float64       `json:"estimatedCny,omitempty"`
-	UnquotedCount   int            `json:"unquotedCount,omitempty"`
-	Status          string         `json:"status"`
-	Decision        string         `json:"decision,omitempty"`
-	ApprovedBy      string         `json:"approvedBy,omitempty"`
-	MandateID       string         `json:"mandateId,omitempty"`
-	RejectReason    string         `json:"rejectReason,omitempty"`
-	Details         map[string]any `json:"details,omitempty"`
-	CreatedAt       string         `json:"createdAt"`
-	UpdatedAt       string         `json:"updatedAt"`
+	ProposalID           string         `json:"proposalId"`
+	CanvasID             string         `json:"canvasId,omitempty"`
+	SessionID            string         `json:"sessionId,omitempty"`
+	TurnID               string         `json:"turnId,omitempty"`
+	DurableTaskID        int64          `json:"durableTaskId,omitempty"`
+	ToolName             string         `json:"toolName,omitempty"`
+	OpName               string         `json:"opName,omitempty"`
+	CallID               string         `json:"callId,omitempty"`
+	NodeIDs              []string       `json:"nodeIds,omitempty"`
+	Kinds                []string       `json:"kinds,omitempty"`
+	TargetDigest         string         `json:"targetDigest,omitempty"`
+	Summary              string         `json:"summary,omitempty"`
+	Reason               string         `json:"reason,omitempty"`
+	EstimatedPoints      int            `json:"estimatedPoints,omitempty"`
+	EstimatedCNY         *float64       `json:"estimatedCny,omitempty"`
+	UnquotedCount        int            `json:"unquotedCount,omitempty"`
+	Status               string         `json:"status"`
+	Decision             string         `json:"decision,omitempty"`
+	ApprovedBy           string         `json:"approvedBy,omitempty"`
+	MandateID            string         `json:"mandateId,omitempty"`
+	RejectReason         string         `json:"rejectReason,omitempty"`
+	Details              map[string]any `json:"details,omitempty"`
+	BatchApproveEligible bool           `json:"batchApproveEligible"`
+	BatchApproveBlocker  string         `json:"batchApproveBlocker,omitempty"`
+	CreatedAt            string         `json:"createdAt"`
+	UpdatedAt            string         `json:"updatedAt"`
 }
 
 type ToolPrecheckRequest struct {
@@ -125,7 +127,64 @@ func approvalRecordFromModel(row model.AssistantToolApproval) ToolApprovalRecord
 	if strings.TrimSpace(row.DetailsJSON) != "" {
 		_ = json.Unmarshal([]byte(row.DetailsJSON), &rec.Details)
 	}
+	rec.BatchApproveEligible, rec.BatchApproveBlocker = ToolApprovalBatchApproveEligibility(rec)
 	return rec
+}
+
+// ToolApprovalBatchApproveEligibility is deliberately stricter than a single
+// approval. Batch approval must have enough frozen information for the user to
+// understand every target and cost before any item is released.
+func ToolApprovalBatchApproveEligibility(rec ToolApprovalRecord) (bool, string) {
+	if rec.Status != "" && rec.Status != model.ToolApprovalStatusPending {
+		return false, "审批已处理或失效"
+	}
+	if strings.TrimSpace(rec.CanvasID) == "" {
+		return false, "缺少画布信息"
+	}
+	if len(sortedUniqueStrings(rec.NodeIDs)) == 0 {
+		return false, "缺少目标节点"
+	}
+	if strings.TrimSpace(rec.TargetDigest) == "" {
+		return false, "缺少目标指纹"
+	}
+	if strings.TrimSpace(rec.Summary) == "" {
+		return false, "缺少操作摘要"
+	}
+	if rec.UnquotedCount > 0 {
+		return false, "仍有未报价任务"
+	}
+	if rec.EstimatedPoints <= 0 && (rec.EstimatedCNY == nil || *rec.EstimatedCNY <= 0) {
+		return false, "缺少可靠报价"
+	}
+	if strings.TrimSpace(toolApprovalModelSummary(rec.Details)) == "" {
+		return false, "缺少模型信息"
+	}
+	return true, ""
+}
+
+func toolApprovalModelSummary(details map[string]any) string {
+	if details == nil {
+		return ""
+	}
+	if summary, _ := details["modelSummary"].(string); strings.TrimSpace(summary) != "" {
+		return strings.TrimSpace(summary)
+	}
+	if model, _ := details["model"].(string); strings.TrimSpace(model) != "" {
+		return strings.TrimSpace(model)
+	}
+	switch models := details["models"].(type) {
+	case []string:
+		return strings.Join(sortedUniqueStrings(models), " / ")
+	case []any:
+		values := make([]string, 0, len(models))
+		for _, raw := range models {
+			if value, _ := raw.(string); strings.TrimSpace(value) != "" {
+				values = append(values, value)
+			}
+		}
+		return strings.Join(sortedUniqueStrings(values), " / ")
+	}
+	return ""
 }
 
 func approvalRecordToModel(userID string, rec ToolApprovalRecord, now time.Time) model.AssistantToolApproval {
@@ -316,6 +375,50 @@ func DecideToolApprovalInTx(tx *gorm.DB, userID, proposalID, decision, approvedB
 	}
 	rec.Status, rec.Decision, rec.ApprovedBy, rec.RejectReason = status, decision, strings.TrimSpace(approvedBy), strings.TrimSpace(rejectReason)
 	return rec, nil
+}
+
+// DecideToolApprovalsBatchInTx applies one decision to 1..50 approvals in a
+// single transaction. Batch approval is all-or-nothing: every item must have a
+// complete frozen target, model summary, quote and no unquoted tasks.
+func DecideToolApprovalsBatchInTx(tx *gorm.DB, userID string, proposalIDs []string, decision, approvedBy, reason string) ([]*ToolApprovalRecord, error) {
+	if tx == nil {
+		return nil, kernelUnavailableApproval()
+	}
+	decision = strings.ToLower(strings.TrimSpace(decision))
+	if decision != "approve" && decision != "reject" {
+		return nil, InvalidArg("invalid_decision", "decision 必须是 approve 或 reject")
+	}
+	ids := sortedUniqueStrings(proposalIDs)
+	if len(ids) == 0 || len(ids) > 50 {
+		return nil, InvalidArg("invalid_batch", "批量审批必须包含 1..50 项")
+	}
+	if decision == "approve" {
+		for _, proposalID := range ids {
+			rec, err := LookupToolApprovalInTx(tx, userID, proposalID)
+			if err != nil {
+				return nil, err
+			}
+			if rec == nil {
+				return nil, NotFound("approval_not_found", "待审批记录不存在")
+			}
+			if eligible, blocker := ToolApprovalBatchApproveEligibility(*rec); !eligible {
+				return nil, Conflict("batch_approval_incomplete", rec.ProposalID+" 不能批量放行："+blocker, nil)
+			}
+		}
+	}
+	decided := make([]*ToolApprovalRecord, 0, len(ids))
+	for _, proposalID := range ids {
+		rec, err := DecideToolApprovalInTx(tx, userID, proposalID, decision, approvedBy, reason)
+		if err != nil {
+			return nil, err
+		}
+		decided = append(decided, rec)
+	}
+	return decided, nil
+}
+
+func kernelUnavailableApproval() error {
+	return Conflict("approval_store_unavailable", "审批存储暂不可用", nil)
 }
 
 func mustParseRFC3339(value string) time.Time {

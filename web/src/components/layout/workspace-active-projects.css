@@ -218,6 +218,7 @@
 }
 
 .workspace-project-status-dot[data-phase="running"],
+.workspace-project-status-dot[data-phase="generating"],
 .workspace-project-status-dot[data-phase="gpu_parked"] {
     background: var(--product-accent-green, #287f65);
     animation: workspaceProjectPulse 1.6s ease-in-out infinite;

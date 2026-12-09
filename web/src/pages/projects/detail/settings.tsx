@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { App, Button, Input, Modal } from "antd";
+import { App, Button, Checkbox, Input, Modal } from "antd";
 import { Select } from "@/components/ui/base/select";
 import { Archive, Check, Eye, FolderOpen, Image as ImageIcon, Palette, Pencil, Save, ShieldAlert, Trash2 } from "lucide-react";
 
@@ -45,6 +45,13 @@ function ProjectSettingsSession({ detail, refreshProject }: ProjectDetailViewPro
     const [defaultImageModel, setDefaultImageModel] = useState(project.defaultImageModel || "");
     const [defaultVideoModel, setDefaultVideoModel] = useState(project.defaultVideoModel || "");
     const [defaultVideoResolution, setDefaultVideoResolution] = useState(project.defaultVideoResolution || "");
+    const [policyPrimaryVideoModel, setPolicyPrimaryVideoModel] = useState(project.productionPolicy?.primaryVideoModel || "");
+    const [policyDraftVideoModel, setPolicyDraftVideoModel] = useState(project.productionPolicy?.draftVideoModel || "");
+    const [policyImageModel, setPolicyImageModel] = useState(project.productionPolicy?.imageModel || "");
+    const [policyAudioModel, setPolicyAudioModel] = useState(project.productionPolicy?.audioModel || "");
+    const [policyFirstHandAnchorsOnly, setPolicyFirstHandAnchorsOnly] = useState(project.productionPolicy?.firstHandAnchorsOnly === true);
+    const [policyAuxiliaryNotes, setPolicyAuxiliaryNotes] = useState(project.productionPolicy?.auxiliaryNotes || "");
+    const [policyStagingRules, setPolicyStagingRules] = useState(project.productionPolicy?.stagingRules || "");
     const [styleDetail, setStyleDetail] = useState<CanvasStylePreset | null>(null);
     const [stylePickerOpen, setStylePickerOpen] = useState(false);
     const [styleEditorRequested, setStyleEditorRequested] = useState(false);
@@ -58,8 +65,8 @@ function ProjectSettingsSession({ detail, refreshProject }: ProjectDetailViewPro
         enabled: coverPickerOpen,
     });
     const projectCoverAssets = coverAssetsQuery.data?.assets || [];
-    useEffect(() => { setName(project.name); setDescription(project.description || ""); setAspectRatio(project.aspectRatio); setSourceType(project.sourceType); setStylePresetId(project.stylePresetId || ""); setStyleProfileJson(project.styleProfileJson || ""); setDefaultImageModel(project.defaultImageModel || ""); setDefaultVideoModel(project.defaultVideoModel || ""); setDefaultVideoResolution(project.defaultVideoResolution || ""); }, [project]);
-    const dirty = useMemo(() => name.trim() !== project.name || description !== (project.description || "") || aspectRatio !== project.aspectRatio || sourceType !== project.sourceType || stylePresetId !== (project.stylePresetId || "") || styleProfileJson !== (project.styleProfileJson || "") || defaultImageModel !== (project.defaultImageModel || "") || defaultVideoModel !== (project.defaultVideoModel || "") || defaultVideoResolution !== (project.defaultVideoResolution || ""), [aspectRatio, defaultImageModel, defaultVideoModel, defaultVideoResolution, description, name, project, sourceType, stylePresetId, styleProfileJson]);
+    useEffect(() => { setName(project.name); setDescription(project.description || ""); setAspectRatio(project.aspectRatio); setSourceType(project.sourceType); setStylePresetId(project.stylePresetId || ""); setStyleProfileJson(project.styleProfileJson || ""); setDefaultImageModel(project.defaultImageModel || ""); setDefaultVideoModel(project.defaultVideoModel || ""); setDefaultVideoResolution(project.defaultVideoResolution || ""); setPolicyPrimaryVideoModel(project.productionPolicy?.primaryVideoModel || ""); setPolicyDraftVideoModel(project.productionPolicy?.draftVideoModel || ""); setPolicyImageModel(project.productionPolicy?.imageModel || ""); setPolicyAudioModel(project.productionPolicy?.audioModel || ""); setPolicyFirstHandAnchorsOnly(project.productionPolicy?.firstHandAnchorsOnly === true); setPolicyAuxiliaryNotes(project.productionPolicy?.auxiliaryNotes || ""); setPolicyStagingRules(project.productionPolicy?.stagingRules || ""); }, [project]);
+    const dirty = useMemo(() => name.trim() !== project.name || description !== (project.description || "") || aspectRatio !== project.aspectRatio || sourceType !== project.sourceType || stylePresetId !== (project.stylePresetId || "") || styleProfileJson !== (project.styleProfileJson || "") || defaultImageModel !== (project.defaultImageModel || "") || defaultVideoModel !== (project.defaultVideoModel || "") || defaultVideoResolution !== (project.defaultVideoResolution || "") || policyPrimaryVideoModel !== (project.productionPolicy?.primaryVideoModel || "") || policyDraftVideoModel !== (project.productionPolicy?.draftVideoModel || "") || policyImageModel !== (project.productionPolicy?.imageModel || "") || policyAudioModel !== (project.productionPolicy?.audioModel || "") || policyFirstHandAnchorsOnly !== (project.productionPolicy?.firstHandAnchorsOnly === true) || policyAuxiliaryNotes !== (project.productionPolicy?.auxiliaryNotes || "") || policyStagingRules !== (project.productionPolicy?.stagingRules || ""), [aspectRatio, defaultImageModel, defaultVideoModel, defaultVideoResolution, description, name, project, sourceType, stylePresetId, styleProfileJson, policyAudioModel, policyAuxiliaryNotes, policyDraftVideoModel, policyFirstHandAnchorsOnly, policyImageModel, policyPrimaryVideoModel, policyStagingRules]);
     const resolvedVideoModel = defaultVideoModel || effectiveConfig.videoModel;
     const videoProfile = modelCapabilityConfigFor(effectiveConfig, resolvedVideoModel).video || defaultModelCapabilityConfig(undefined, resolvedVideoModel).video!;
     const selectedStyle = useMemo(() => resolveProjectCanvasStyle(stylePresetId, styleProfileJson), [stylePresetId, styleProfileJson]);
@@ -164,7 +171,7 @@ function ProjectSettingsSession({ detail, refreshProject }: ProjectDetailViewPro
 
     return (
         <div>
-            <header className="flex items-end justify-between gap-3 pb-3"><div><h2 className="text-lg font-semibold">项目设置</h2><p className="mt-1 text-xs text-foreground/48">基础信息、项目画风与归档管理</p></div><Button type={dirty ? "primary" : "default"} icon={dirty ? <Save className="size-3.5" /> : <Check className="size-3.5" />} disabled={!dirty || !name.trim()} loading={saveMutation.isPending} onClick={() => saveMutation.mutate({ projectId: mountedProjectId, payload: { name: name.trim(), description, aspectRatio, sourceType, stylePresetId, styleProfileJson, defaultImageModel, defaultVideoModel, defaultVideoResolution } })}>{dirty ? "保存设置" : "已保存"}</Button></header>
+            <header className="flex items-end justify-between gap-3 pb-3"><div><h2 className="text-lg font-semibold">项目设置</h2><p className="mt-1 text-xs text-foreground/48">基础信息、整剧制作策略、项目画风与归档管理</p></div><Button type={dirty ? "primary" : "default"} icon={dirty ? <Save className="size-3.5" /> : <Check className="size-3.5" />} disabled={!dirty || !name.trim()} loading={saveMutation.isPending} onClick={() => saveMutation.mutate({ projectId: mountedProjectId, payload: { name: name.trim(), description, aspectRatio, sourceType, stylePresetId, styleProfileJson, defaultImageModel, defaultVideoModel, defaultVideoResolution, productionPolicy: { primaryVideoModel: policyPrimaryVideoModel, draftVideoModel: policyDraftVideoModel, imageModel: policyImageModel, audioModel: policyAudioModel, firstHandAnchorsOnly: policyFirstHandAnchorsOnly, auxiliaryNotes: policyAuxiliaryNotes, stagingRules: policyStagingRules } } })}>{dirty ? "保存设置" : "已保存"}</Button></header>
 
             <section className="py-5">
                 <h3 className="mb-3 text-sm font-semibold">基础设置</h3>
@@ -173,6 +180,30 @@ function ProjectSettingsSession({ detail, refreshProject }: ProjectDetailViewPro
                     <Field label="默认画幅"><Select className="w-full" value={aspectRatio} options={[{ label: "9:16 · 竖屏短剧", value: "9:16" }, { label: "16:9 · 横屏", value: "16:9" }, { label: "1:1 · 方形", value: "1:1" }]} onChange={setAspectRatio} /></Field>
                     <Field label="内容来源"><Select className="w-full" value={sourceType} options={[{ label: "空白开始", value: "blank" }, { label: "导入小说", value: "novel" }, { label: "粘贴文本", value: "text" }]} onChange={setSourceType} /></Field>
                     <Field label="项目简介" className="md:col-span-2 xl:col-span-4"><Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="一句话说明项目目标" /></Field>
+                </div>
+            </section>
+
+            <section className="border-t border-border/70 py-5">
+                <div className="mb-3"><h3 className="text-sm font-semibold">整剧制作策略</h3><p className="mt-0.5 text-[var(--fs-label)] text-foreground/45">锁定整部短剧的主力与试片模型。生成报价和画布预检会把偏离锁模、视频链式回喂一手母图等风险作为提醒展示，但不会静默阻断创作者提交。</p></div>
+                <div className="grid gap-4 md:grid-cols-2">
+                    <Field label="主力视频模型">
+                        <ModelPicker config={effectiveConfig} value={policyPrimaryVideoModel} capability="video" onChange={setPolicyPrimaryVideoModel} fullWidth placeholder="未锁定 · 建议选择同剧主表演模型" />
+                    </Field>
+                    <Field label="试片视频模型">
+                        <ModelPicker config={effectiveConfig} value={policyDraftVideoModel} capability="video" onChange={setPolicyDraftVideoModel} fullWidth placeholder="未锁定 · 可选低成本预演模型" />
+                    </Field>
+                    <Field label="定妆/首帧图片模型">
+                        <ModelPicker config={effectiveConfig} value={policyImageModel} capability="image" onChange={setPolicyImageModel} fullWidth placeholder="未锁定 · 建议固定角色母图模型" />
+                    </Field>
+                    <Field label="旁白/配音音频模型">
+                        <ModelPicker config={effectiveConfig} value={policyAudioModel} capability="audio" onChange={setPolicyAudioModel} fullWidth placeholder="未锁定 · 建议固定整剧声线模型" />
+                    </Field>
+                    <label className="flex items-start gap-2.5 rounded-lg border border-border/70 bg-surface-active px-3 py-2.5 md:col-span-2">
+                        <Checkbox checked={policyFirstHandAnchorsOnly} onChange={(event) => setPolicyFirstHandAnchorsOnly(event.target.checked)} />
+                        <span className="min-w-0"><span className="block text-xs font-medium text-foreground/70">仅使用一手角色/场景母图</span><span className="mt-0.5 block text-[var(--fs-label)] leading-5 text-foreground/45">图片节点引用视频或视频抽帧时提示链式二次参考风险，减少跨镜脸型漂移。</span></span>
+                    </label>
+                    <Field label="高光/特写辅助规则" className="md:col-span-2"><Input.TextArea value={policyAuxiliaryNotes} onChange={(event) => setPolicyAuxiliaryNotes(event.target.value)} rows={2} maxLength={4000} placeholder="例如：高光特写允许切换另一个模型；12 秒双镜与首尾帧转场的适用条件。" /></Field>
+                    <Field label="多人空间调度规则" className="md:col-span-2"><Input.TextArea value={policyStagingRules} onChange={(event) => setPolicyStagingRules(event.target.value)} rows={2} maxLength={4000} placeholder="例如：固定 180° 轴线，双角色左屏/右屏站位，主光方向与反应先后。" /></Field>
                 </div>
             </section>
 

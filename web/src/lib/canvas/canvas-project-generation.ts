@@ -239,34 +239,45 @@ export function createGenerationBatchRetryContexts(taskIds: readonly string[], a
     return Promise.all(taskIds.map((taskId) => createGenerationRetryContext(taskId, attemptGroupId)));
 }
 
+/**
+ * Stable generation facts that belong in the canvas document.
+ *
+ * Pollable fields such as progress, stage and last update time live in
+ * `use-generation-task-telemetry`. Keeping them out of node metadata prevents
+ * every status tick from looking like an undoable canvas edit.
+ *
+ * Until a task reaches a terminal state, the node only needs to know which
+ * task it owns. Terminal fields are copied once so old projects and failed
+ * tasks remain diagnosable after reload.
+ */
 export function generationTaskMetadata(task: GenerationTask): CanvasNodeMetadata {
-    const progress = normalizeTaskProgress(task.progress, task.status);
+    const terminal = task.status === "succeeded" || task.status === "failed" || task.status === "cancelled";
     return {
         taskId: task.id,
         taskTraceId: task.traceId,
         taskType: task.type,
-        taskOutcome: task.outcome,
+        taskOutcome: terminal ? task.outcome : undefined,
         taskOutcomeSource: undefined,
         generationPreflightError: undefined,
         taskClientOperationId: task.clientOperationId,
         generationSubmissionState: "accepted",
         retryOf: task.retryOf,
         attemptGroupId: task.attemptGroupId,
-        taskStatus: task.status,
-        taskProgress: progress,
-        taskStage: task.stage,
+        taskStatus: terminal ? task.status : undefined,
+        taskProgress: undefined,
+        taskStage: undefined,
         taskProvider: task.provider,
         taskStartedAt: task.startedAt,
-        taskCompletedAt: task.completedAt,
-        taskDurationMs: task.startedAt && task.completedAt ? Math.max(0, Date.parse(task.completedAt) - Date.parse(task.startedAt)) : undefined,
-        taskErrorCode: task.errorCode,
-        taskFailureDiagnostics: task.failureDiagnostics,
+        taskCompletedAt: terminal ? task.completedAt : undefined,
+        taskDurationMs: terminal && task.startedAt && task.completedAt ? Math.max(0, Date.parse(task.completedAt) - Date.parse(task.startedAt)) : undefined,
+        taskErrorCode: terminal ? task.errorCode : undefined,
+        taskFailureDiagnostics: terminal ? task.failureDiagnostics : undefined,
         taskProviderRequestId: task.providerRequestId,
-        taskProviderCancelStatus: task.providerCancelStatus,
-        taskOfficialStatus: task.officialStatus,
+        taskProviderCancelStatus: terminal ? task.providerCancelStatus : undefined,
+        taskOfficialStatus: terminal ? task.officialStatus : undefined,
         taskReceiptRecorded: task.receiptRecorded,
         taskCreatedAt: task.createdAt || task.created_at,
-        taskUpdatedAt: task.updatedAt || task.updated_at,
+        taskUpdatedAt: undefined,
     };
 }
 
@@ -340,13 +351,6 @@ export function clearInPlaceMediaOutputMetadata(metadata: CanvasNodeMetadata | u
     delete next.generationEffectKeys;
     delete next.outputParameterWarning;
     return next;
-}
-
-function normalizeTaskProgress(progress: number | undefined, status: GenerationTask["status"]) {
-    if (typeof progress === "number" && Number.isFinite(progress)) return Math.max(0, Math.min(100, Math.round(progress)));
-    if (status === "queued") return 0;
-    if (status === "succeeded") return 100;
-    return undefined;
 }
 
 export function imageExtension(dataUrl: string) {

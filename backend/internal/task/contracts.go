@@ -19,8 +19,12 @@ type CreateRequest struct {
 	Model          string         `json:"model"`
 	LogicalModelID string         `json:"logicalModelId"`
 	Input          map[string]any `json:"input"`
-	TraceID        string         `json:"-"`
-	RequestID      string         `json:"-"`
+	// PrecheckPrompt and PrecheckParameters are quote-only advisory inputs.
+	// They never enter task admission, billing facts or persisted task input.
+	PrecheckPrompt     string            `json:"precheckPrompt,omitempty"`
+	PrecheckParameters map[string]string `json:"precheckParameters,omitempty"`
+	TraceID            string            `json:"-"`
+	RequestID          string            `json:"-"`
 	// AdmissionID is a trusted internal identity. Transports cannot set it
 	// through public JSON; only in-process callers may populate it.
 	AdmissionID string `json:"-"`

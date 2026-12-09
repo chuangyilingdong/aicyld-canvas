@@ -37,6 +37,8 @@ import { useCanvasGenerationExecutor } from "./use-canvas-generation-executor";
 import { useCanvasGenerationRetry } from "./use-canvas-generation-retry";
 import { useCanvasStoryboard } from "./use-canvas-storyboard";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
+import type { GenerationPromptWarning } from "@/services/api/task-billing";
+import { canvasPromptWarningKey, canvasPromptWarningSuggestion } from "@/lib/canvas/canvas-prompt-warning-actions";
 
 type UseCanvasGenerationOrchestrationOptions = {
     pageUi: CanvasPageUiStoreHook;
@@ -57,6 +59,7 @@ type UseCanvasGenerationOrchestrationOptions = {
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setGenerationHistoryOpen: Dispatch<SetStateAction<boolean>>;
     getCanvasCenter: () => Position;
+    focusCanvasNode: (nodeId: string) => void;
 };
 
 export function useCanvasGenerationOrchestration({
@@ -76,6 +79,7 @@ export function useCanvasGenerationOrchestration({
     setConnections,
     setGenerationHistoryOpen,
     getCanvasCenter,
+    focusCanvasNode,
 }: UseCanvasGenerationOrchestrationOptions) {
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
@@ -110,6 +114,27 @@ export function useCanvasGenerationOrchestration({
         setNodes,
     });
 
+    const applyPromptWarningSuggestion = useCallback((warning: GenerationPromptWarning) => {
+        const node = warning.nodeId ? nodesRef.current.find((item) => item.id === warning.nodeId) : undefined;
+        if (!node) {
+            message.info("提醒对应的节点已不在画布上");
+            return false;
+        }
+        const suggestion = canvasPromptWarningSuggestion(warning, node, effectiveConfig);
+        if (!suggestion) {
+            message.info("这条建议需要按提示手动修改");
+            return false;
+        }
+        setNodes((current) => {
+            const next = current.map((item) => item.id !== node.id ? item : { ...item, metadata: { ...item.metadata, ...suggestion.metadataPatch } });
+            nodesRef.current = next;
+            return next;
+        });
+        pageUi.getState().dismissPromptWarning(canvasPromptWarningKey(warning));
+        message.success(`${suggestion.summary}，请重新提交生成`);
+        return true;
+    }, [effectiveConfig, message, nodesRef, pageUi, setNodes]);
+
     const handleGenerateNode = useCanvasGenerationExecutor({
         pageUi,
         projectId,
@@ -125,6 +150,8 @@ export function useCanvasGenerationOrchestration({
         finishGenerationRequest,
         bindGenerationTask,
         applyGenerationTaskResult: (nodeId, task, allowDifferentNode) => applyGenerationTaskResult(nodeId, task, () => true, allowDifferentNode),
+        locateCanvasNode: focusCanvasNode,
+        applyPromptWarningSuggestion,
     });
 
     const { enqueueGenerationBatch, retryFailedBatchItems, stopRemainingBatchItems } = useCanvasGenerationBatches({
@@ -473,6 +500,7 @@ export function useCanvasGenerationOrchestration({
 
     return {
         applyGenerationTaskResult,
+        applyPromptWarningSuggestion,
         bindGenerationTask,
         cancelNodeGeneration,
         finishGenerationRequest,

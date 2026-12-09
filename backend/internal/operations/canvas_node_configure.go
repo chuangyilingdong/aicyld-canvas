@@ -87,7 +87,9 @@ func opCanvasNodeConfigure(ctx *Context, raw json.RawMessage) (any, error) {
 		return nil, mapDomainError(err)
 	}
 	return canvasWriteResult(ctx, args.CanvasID, func(doc map[string]any) map[string]any {
-		return map[string]any{"canvasId": args.CanvasID, "nodeId": args.NodeID, "node": findDocNode(doc, args.NodeID), "draftConfigured": true}
+		result := map[string]any{"canvasId": args.CanvasID, "nodeId": args.NodeID, "node": findDocNode(doc, args.NodeID), "draftConfigured": true}
+		attachSingleNodePromptWarnings(ctx, doc, args.CanvasID, args.NodeID, result)
+		return result
 	})
 }
 

@@ -353,10 +353,35 @@ export async function prepareBackendGenerationTask(options: BackendGenerationTas
 export function buildBackendGenerationTaskQuoteInput(options: BackendGenerationTaskOptions): CreateTaskInput {
     throwIfAborted(options.signal);
     assertBackendRuntimeConfigured(options.config, options.mode);
-    return backendGenerationTaskInput(
+    const quoteInput = backendGenerationTaskInput(
         { ...options, prompt: options.prompt.trim() ? options.prompt : "生成" },
         quoteGenerationReferences(options),
     );
+    if (options.mode === "text") return quoteInput;
+    const precheckPrompt = options.prompt.trim();
+    return {
+        ...quoteInput,
+        ...(precheckPrompt ? { precheckPrompt } : {}),
+        precheckParameters: generationPrecheckParameters(options.config, options.mode),
+    };
+}
+
+function generationPrecheckParameters(config: AiConfig, mode: BackendGenerationMode): Record<string, string> {
+    const parameters: Record<string, string> = {};
+    const set = (key: string, value: unknown) => {
+        if (value === undefined || value === null) return;
+        const normalized = String(value).trim();
+        if (normalized) parameters[key] = normalized;
+    };
+    if (mode === "video") {
+        set("seconds", config.videoSeconds);
+        set("generateAudio", config.videoGenerateAudio);
+    } else if (mode === "image") {
+        set("transparentBackground", config.transparentBackground);
+    } else if (mode === "audio") {
+        set("audioVoice", config.audioVoice);
+    }
+    return parameters;
 }
 
 // The quote must see the same reference counts and resource identities as the

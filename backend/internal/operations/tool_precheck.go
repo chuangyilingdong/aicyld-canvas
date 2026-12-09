@@ -22,6 +22,7 @@ type ToolQuote struct {
 	Nodes        []string
 	Summary      string
 	TargetDigest string
+	Details      map[string]any
 }
 
 func EvaluatePaidToolPrecheckInTx(
@@ -126,7 +127,7 @@ func EvaluatePaidToolPrecheckInTx(
 	rec := ToolApprovalRecord{
 		ProposalID: proposalID, CanvasID: canvasID, SessionID: sessionID, TurnID: turnID,
 		DurableTaskID: req.DurableTaskID, ToolName: strings.TrimSpace(req.ToolName), OpName: opName, CallID: callID,
-		NodeIDs: quote.Nodes, Kinds: quote.Kinds, TargetDigest: targetDigest, Summary: quote.Summary,
+		NodeIDs: quote.Nodes, Kinds: quote.Kinds, TargetDigest: targetDigest, Summary: quote.Summary, Details: quote.Details,
 		Reason: "approval_required", EstimatedPoints: quote.Points, EstimatedCNY: floatPointer(quote.CNY),
 		Status: model.ToolApprovalStatusPending, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -199,7 +200,15 @@ func quotePaidTool(domain Domain, processor MediaProcessor, userID string, req T
 		if err != nil {
 			return nil, err
 		}
-		return &ToolQuote{Points: quotePoints(quote), CNY: quoteCNY(quote), Kinds: []string{model.MandateKindMediaUpscale}, Nodes: []string{args.NodeID}, Summary: fmt.Sprintf("%s · AI超分", digestString(node, "title")), TargetDigest: mediaUpscaleTargetDigest(canvasID, args.NodeID, resourceID, request)}, nil
+		modelSummary := strings.TrimSpace(request.Model)
+		if modelSummary == "" {
+			modelSummary = "平台默认 AI 超分模型"
+		}
+		return &ToolQuote{
+			Points: quotePoints(quote), CNY: quoteCNY(quote), Kinds: []string{model.MandateKindMediaUpscale}, Nodes: []string{args.NodeID},
+			Summary: fmt.Sprintf("%s · AI超分", digestString(node, "title")), TargetDigest: mediaUpscaleTargetDigest(canvasID, args.NodeID, resourceID, request),
+			Details: map[string]any{"modelSummary": modelSummary, "models": []string{modelSummary}, "mode": mode, "scale": scale, "outputFormat": request.OutputFormat},
+		}, nil
 	case "canvas.video.smart_erase":
 		if processor == nil {
 			return nil, fmt.Errorf("当前运行环境不支持智能擦除报价")
@@ -228,7 +237,23 @@ func quotePaidTool(domain Domain, processor MediaProcessor, userID string, req T
 			return nil, err
 		}
 		kind := model.MandateKindMediaErase
-		return &ToolQuote{Points: quotePoints(quote), CNY: quoteCNY(quote), Kinds: []string{kind}, Nodes: []string{args.NodeID}, Summary: fmt.Sprintf("%s · %s", digestString(node, "title"), smartEraseLabel(eraseType)), TargetDigest: videoSmartEraseTargetDigest(canvasID, args.NodeID, resourceID, request)}, nil
+		models := []string{}
+		for _, candidate := range []string{request.SubtitleModel, request.WatermarkModel, request.PrivacyModel} {
+			if value := strings.TrimSpace(candidate); value != "" {
+				models = append(models, value)
+			}
+		}
+		models = sortedUniqueStrings(models)
+		modelSummary := strings.Join(models, " / ")
+		if modelSummary == "" {
+			modelSummary = "平台默认智能擦除模型"
+			models = []string{modelSummary}
+		}
+		return &ToolQuote{
+			Points: quotePoints(quote), CNY: quoteCNY(quote), Kinds: []string{kind}, Nodes: []string{args.NodeID},
+			Summary: fmt.Sprintf("%s · %s", digestString(node, "title"), smartEraseLabel(eraseType)), TargetDigest: videoSmartEraseTargetDigest(canvasID, args.NodeID, resourceID, request),
+			Details: map[string]any{"modelSummary": modelSummary, "models": models, "eraseType": eraseType, "eraseMethod": request.EraseMethod, "subtitleLang": request.SubtitleLang, "translate": request.Translate},
+		}, nil
 	default:
 		return nil, fmt.Errorf("未知付费操作: %s", opName)
 	}

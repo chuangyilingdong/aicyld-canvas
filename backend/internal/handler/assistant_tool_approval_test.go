@@ -157,3 +157,55 @@ func TestAssistantToolApprovalRejectSignalsHost(t *testing.T) {
 		t.Fatalf("stored=%+v err=%v", stored, err)
 	}
 }
+
+func TestAssistantToolApprovalBatchApproveSignalsEveryDecision(t *testing.T) {
+	var signals []map[string]any
+	env := newAssistantTestEnv(t, func(env *assistantTestEnv) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/signals" && r.Method == http.MethodPost {
+				var payload map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&payload)
+				signals = append(signals, payload)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"ok":true}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		})
+	})
+	const turnID = "aabbccddeeff0014"
+	ownerID, sessionID := beginApprovalTestTurn(t, env, turnID)
+	for index, proposalID := range []string{"ap-1111111111111111", "ap-2222222222222222"} {
+		rec := operations.ToolApprovalRecord{
+			ProposalID: proposalID, CanvasID: env.canvasID, SessionID: sessionID, TurnID: turnID,
+			DurableTaskID: int64(51 + index), ToolName: "canvas_media_upscale", OpName: "canvas.media.upscale",
+			CallID: sessionID + ":batch:" + proposalID, NodeIDs: []string{"node-" + proposalID}, TargetDigest: "digest-" + proposalID,
+			Summary: "批量超分", EstimatedPoints: 12, UnquotedCount: 0, Status: model.ToolApprovalStatusPending,
+			Details: map[string]any{"modelSummary": "Topaz Precision", "models": []string{"Topaz Precision"}},
+		}
+		if err := operations.UpsertToolApprovalInTx(env.service.Database(), ownerID, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	denied := env.callWithHeaders(t, http.MethodPost, "/assistant/approvals/batch-decide", `{"proposalIds":["ap-1111111111111111","ap-2222222222222222"],"decision":"approve"}`, map[string]string{"X-Beeftv-Agent-Token": assistantTestHostToken})
+	if denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "agent_token_cannot_approve") {
+		t.Fatalf("host batch self-approval %d %s", denied.Code, denied.Body.String())
+	}
+	approved := env.call(t, http.MethodPost, "/assistant/approvals/batch-decide", `{"proposalIds":["ap-1111111111111111","ap-2222222222222222"],"decision":"approve"}`)
+	if approved.Code != http.StatusOK {
+		t.Fatalf("batch approve %d %s", approved.Code, approved.Body.String())
+	}
+	data := decodeEnvelope(t, approved)
+	if data["signaledCount"] != float64(2) || data["unsignaledCount"] != float64(0) {
+		t.Fatalf("batch signal result = %s", approved.Body.String())
+	}
+	if len(signals) != 2 {
+		t.Fatalf("signals=%+v", signals)
+	}
+	for _, proposalID := range []string{"ap-1111111111111111", "ap-2222222222222222"} {
+		stored, err := operations.LookupToolApprovalInTx(env.service.Database(), ownerID, proposalID)
+		if err != nil || stored == nil || stored.Status != model.ToolApprovalStatusApproved {
+			t.Fatalf("stored %s = %+v err=%v", proposalID, stored, err)
+		}
+	}
+}

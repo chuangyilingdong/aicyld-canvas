@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { exportDiagnosticBundle, downloadDiagnosticBundle, previewDiagnosticBundle, type DiagnosticExportInput, type DiagnosticPreview } from "@/services/diagnostics/diagnostics-api";
 import { getClientDiagnosticSnapshot, getDiagnosticRuntime } from "@/services/diagnostics/client-diagnostics";
 import { clearVideoPreviewCache } from "@/services/api/resources";
+import { useCanvasMemoryMode, type CanvasMemoryMode } from "@/lib/canvas/canvas-memory-policy";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { getDesktopAppBinding } from "@/services/desktop-runtime";
 import { EnvironmentChecks } from "./environment-checks";
@@ -26,6 +27,12 @@ const rangeOptions: { value: DiagnosticRange; label: string }[] = [
     { value: "24h", label: "最近 24 小时" },
 ];
 
+const memoryModeOptions: { value: CanvasMemoryMode; label: string }[] = [
+    { value: "normal", label: "正常（自动按缩放清晰度加载）" },
+    { value: "low-memory", label: "低内存（最高 512px，关闭悬停预播）" },
+    { value: "thumbnail-only", label: "安全模式（仅 256px 缩略图）" },
+];
+
 export default function DiagnosticsPanel({ taskId, projectId, open, onClose }: DiagnosticsPanelProps) {
     const { message } = App.useApp();
     const [range, setRange] = useState<DiagnosticRange>("30m");
@@ -35,6 +42,7 @@ export default function DiagnosticsPanel({ taskId, projectId, open, onClose }: D
     const [exporting, setExporting] = useState(false);
     const [bundleId, setBundleId] = useState("");
     const [clearingPreviews, setClearingPreviews] = useState(false);
+    const [memoryMode, setMemoryMode] = useCanvasMemoryMode();
 	const openUpdateLogs = getDesktopAppBinding()?.OpenUpdateLogDirectory;
 	const [updateLogError, setUpdateLogError] = useState("");
 
@@ -126,6 +134,27 @@ export default function DiagnosticsPanel({ taskId, projectId, open, onClose }: D
                         问题描述 <span className="ml-1 text-xs font-normal text-foreground/55">可选</span>
                     </label>
                     <Input.TextArea id="diagnostic-description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="例如：生成一直停在处理中。" />
+                </div>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                        <span className="block text-sm font-medium">画布显存与预览模式</span>
+                        <span className="mt-1 block text-xs leading-5 text-foreground/55">
+                            低配置或大画布场景下可限制缩略图清晰度以显著降低内存占用。
+                        </span>
+                    </div>
+                    <Select
+                        ariaLabel="画布显存与预览模式"
+                        className="w-full sm:w-64"
+                        value={memoryMode}
+                        options={memoryModeOptions}
+                        onChange={(value) => {
+                            const next = memoryModeOptions.find((option) => option.value === value)?.value;
+                            if (next) {
+                                setMemoryMode(next);
+                                message.success("已切换画布预览模式");
+                            }
+                        }}
+                    />
                 </div>
                 <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">

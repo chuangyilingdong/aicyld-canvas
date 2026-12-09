@@ -8,6 +8,7 @@ import { listCanvasWorkspaceProjectRoots } from "@/lib/canvas/canvas-workspace-p
 import { navigateToSettings, type SettingsSection } from "@/lib/settings-navigation";
 import { cn } from "@/lib/utils";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { buildProjectMemberCanvasMap, projectPhaseRank, summarizeWorkspaceProjectActivity, useWorkspaceMultiProjectStore } from "@/stores/use-workspace-multi-project-store";
 import { useUserStore } from "@/stores/use-user-store";
 
 type PaletteEntry = {
@@ -28,27 +29,61 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
     const [query, setQuery] = useState("");
     const [highlight, setHighlight] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
+    const dialogRef = useRef<HTMLDivElement>(null);
+    const previousFocusRef = useRef<HTMLElement | null>(null);
 
     const pluginCenterEnabled = useUserStore((state) => state.features.pluginCenterEnabled);
     const localProjects = useCanvasStore((state) => state.projects);
+    const sessionsByCanvas = useWorkspaceMultiProjectStore((state) => state.sessionsByCanvas);
+    const activeTasksByCanvas = useWorkspaceMultiProjectStore((state) => state.activeTasksByCanvas);
+    const unreadCompletedIds = useWorkspaceMultiProjectStore((state) => state.unreadCompletedIds);
     const entries = useMemo<PaletteEntry[]>(() => {
         const toolEntry = (slug: string, to?: string, keywords?: string[]): PaletteEntry => {
             const tool = navigationTools.find((item) => item.slug === slug);
             return { id: slug, title: tool?.label ?? slug, keywords, icon: tool?.icon ?? Home, to };
         };
-        const projectEntries: PaletteEntry[] = listCanvasWorkspaceProjectRoots(localProjects)
+        const unreadSet = new Set(unreadCompletedIds);
+        const roots = listCanvasWorkspaceProjectRoots(localProjects);
+        const memberMap = buildProjectMemberCanvasMap(localProjects);
+        const activityByProject = new Map(
+            roots.map((project) => [
+                project.id,
+                summarizeWorkspaceProjectActivity({
+                    projectId: project.id,
+                    memberCanvasIds: memberMap.get(project.id),
+                    sessionsByCanvas,
+                    activeTasksByCanvas,
+                    unreadSet,
+                }),
+            ]),
+        );
+        const projectEntries: PaletteEntry[] = roots
             .slice()
-            .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())
-            .map((project) => ({
-                id: `project:${project.id}`,
-                title: project.title?.trim() || "未命名项目",
-                subtitle: "画布项目",
-                keywords: ["project", "canvas", "项目", "画布", "画布项目"],
-                icon: FolderKanban,
-                to: `/canvas/${encodeURIComponent(project.id)}`,
-            }));
+            .sort((left, right) => {
+                const activityLeft = activityByProject.get(left.id);
+                const activityRight = activityByProject.get(right.id);
+                const rankDiff = projectPhaseRank(activityLeft?.phase, Boolean(activityLeft?.unread)) - projectPhaseRank(activityRight?.phase, Boolean(activityRight?.unread));
+                if (rankDiff !== 0) return rankDiff;
+                return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
+            })
+            .map((project) => {
+                const activity = activityByProject.get(project.id);
+                return {
+                    id: `project:${project.id}`,
+                    title: project.title?.trim() || "未命名项目",
+                    subtitle: activity?.subtitle || "画布项目",
+                    statusPhase: activity && activity.phase !== "idle" ? activity.phase : undefined,
+                    keywords: ["project", "canvas", "项目", "画布", "画布项目", activity?.subtitle || ""],
+                    icon: FolderKanban,
+                    to: `/canvas/${encodeURIComponent(activity?.targetCanvasId || project.id)}`,
+                };
+            });
         const settingsEntry = (id: string, title: string, section: SettingsSection, icon: PaletteEntry["icon"], keywords: string[]): PaletteEntry => ({
-            id, title, keywords, icon, run: () => navigateToSettings({ section }),
+            id,
+            title,
+            keywords,
+            icon,
+            run: () => navigateToSettings({ section }),
         });
         return [
             ...projectEntries,
@@ -63,7 +98,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
             settingsEntry("settings:storage", "设置 · 存储与缓存", "storage", HardDrive, ["storage", "cache", "download", "directory", "存储设置", "存储", "目录", "自动下载", "迁移", "容量"]),
             settingsEntry("settings:prompts", "设置 · 提示词偏好", "prompts", FileText, ["prompts", "reverse", "提示词", "反推", "反推指令"]),
         ];
-    }, [localProjects, pluginCenterEnabled]);
+    }, [activeTasksByCanvas, localProjects, pluginCenterEnabled, sessionsByCanvas, unreadCompletedIds]);
     const filtered = useMemo(() => {
         const keyword = query.trim().toLowerCase();
         if (!keyword) {
@@ -74,11 +109,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                 return projectCount <= 12;
             });
         }
-        return entries.filter(
-            (entry) =>
-                entry.title.toLowerCase().includes(keyword) ||
-                (entry.keywords ?? []).some((kw) => kw.toLowerCase().includes(keyword)),
-        );
+        return entries.filter((entry) => entry.title.toLowerCase().includes(keyword) || (entry.keywords ?? []).some((kw) => kw.toLowerCase().includes(keyword)));
     }, [entries, query]);
 
     const activateEntry = (entry: PaletteEntry) => {
@@ -91,10 +122,17 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
     };
 
     useEffect(() => {
-        if (open) {
-            setQuery("");
-            window.setTimeout(() => inputRef.current?.focus(), 20);
-        }
+        if (!open) return;
+        previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setQuery("");
+        const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+        return () => {
+            window.clearTimeout(timer);
+            const previous = previousFocusRef.current;
+            window.requestAnimationFrame(() => {
+                if (previous?.isConnected) previous.focus({ preventScroll: true });
+            });
+        };
     }, [open]);
 
     useEffect(() => {
@@ -104,6 +142,25 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
     useEffect(() => {
         if (!open) return;
         const handler = (event: KeyboardEvent) => {
+            if (event.key === "Tab") {
+                const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]),input:not([disabled]),[href],[tabindex]") || []).filter((element) => element.tabIndex >= 0 && element.getAttribute("aria-hidden") !== "true");
+                if (!focusable.length) return;
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                const active = document.activeElement as HTMLElement | null;
+                const activeIndex = active ? focusable.indexOf(active) : -1;
+                if (activeIndex < 0) {
+                    event.preventDefault();
+                    first.focus();
+                } else if (event.shiftKey && activeIndex === 0) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && activeIndex === focusable.length - 1) {
+                    event.preventDefault();
+                    first.focus();
+                }
+                return;
+            }
             if (event.key === "Escape") {
                 event.preventDefault();
                 onClose();
@@ -131,7 +188,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
     if (!open) return null;
 
     return (
-        <div role="dialog" aria-modal="true" aria-label="快速切换项目与设置" className="absolute inset-0 z-50 flex items-start justify-center bg-background/40 px-4 pt-28 backdrop-blur-sm lg:pt-32">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="快速切换项目与设置" className="absolute inset-0 z-50 flex items-start justify-center bg-background/40 px-4 pt-28 backdrop-blur-sm lg:pt-32">
             <div className="absolute inset-0" onClick={onClose} />
             <div className="relative w-full max-w-xl overflow-hidden rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface-strong)] shadow-2xl animate-in fade-in zoom-in-95 duration-200">
                 <div className="p-3 pb-2">
@@ -139,6 +196,12 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                         <Search className="size-4 shrink-0 text-foreground/45" strokeWidth={1.6} />
                         <input
                             ref={inputRef}
+                            role="combobox"
+                            aria-label="搜索命令"
+                            aria-autocomplete="list"
+                            aria-expanded="true"
+                            aria-controls="workspace-command-listbox"
+                            aria-activedescendant={filtered[highlight] ? `workspace-command-option-${highlight}` : undefined}
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                             className="min-w-0 flex-1 bg-transparent text-[var(--fs-body)] outline-none placeholder:text-foreground/45"
@@ -147,12 +210,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                         <Kbd onClick={onClose} className="hidden shrink-0 cursor-pointer transition-colors hover:bg-surface-hover hover:text-foreground sm:inline-flex">
                             ⌘K
                         </Kbd>
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="ml-0.5 shrink-0 rounded-md p-1 text-foreground/50 transition-colors hover:bg-surface-hover hover:text-foreground"
-                            aria-label="关闭搜索"
-                        >
+                        <button type="button" onClick={onClose} className="ml-0.5 shrink-0 rounded-md p-1 text-foreground/50 transition-colors hover:bg-surface-hover hover:text-foreground" aria-label="关闭搜索">
                             <X className="size-4" strokeWidth={1.6} />
                         </button>
                     </div>
@@ -160,13 +218,17 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
 
                 <div className="max-h-80 overflow-y-auto p-2">
                     {filtered.length ? (
-                        <ul className="flex flex-col gap-0.5">
+                        <ul id="workspace-command-listbox" role="listbox" aria-label="命令结果" className="flex flex-col gap-0.5">
                             {filtered.map((entry, index) => {
                                 const Icon = entry.icon;
                                 return (
-                                    <li key={entry.id}>
+                                    <li key={entry.id} role="none">
                                         <button
+                                            id={`workspace-command-option-${index}`}
                                             type="button"
+                                            role="option"
+                                            aria-selected={index === highlight}
+                                            tabIndex={-1}
                                             onMouseEnter={() => setHighlight(index)}
                                             onClick={() => activateEntry(entry)}
                                             className={cn(
@@ -182,18 +244,14 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                                                 )}
                                                 <span className="truncate">{entry.title}</span>
                                             </span>
-                                            {entry.shortcut ? (
-                                                <Kbd className="shrink-0">{entry.shortcut}</Kbd>
-                                            ) : entry.subtitle ? (
-                                                <span className="shrink-0 text-xs text-foreground/45">{entry.subtitle}</span>
-                                            ) : null}
+                                            {entry.shortcut ? <Kbd className="shrink-0">{entry.shortcut}</Kbd> : entry.subtitle ? <span className="shrink-0 text-xs text-foreground/45">{entry.subtitle}</span> : null}
                                         </button>
                                     </li>
                                 );
                             })}
                         </ul>
                     ) : (
-                        <div className="flex flex-col items-center justify-center py-8">
+                        <div role="status" className="flex flex-col items-center justify-center py-8">
                             <Command className="mb-2 size-6 text-foreground/30" strokeWidth={1.5} />
                             <p className="text-[var(--fs-caption)] font-medium text-foreground/55">未找到「{query}」相关页面或设置</p>
                         </div>

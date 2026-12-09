@@ -4,6 +4,7 @@ import { http, compactApiParams, type HttpRequestConfig } from "@/services/api/r
 
 export type AssetFolder = {
     id: string;
+    parentId?: string;
     name: string;
     position: number;
     createdAt: string;
@@ -26,12 +27,12 @@ export function listAssetFolders(config?: HttpRequestConfig) {
     return http.get<{ folders: AssetFolder[] }>("/asset-folders", config);
 }
 
-export function createAssetFolder(name: string, config?: HttpRequestConfig) {
-    return http.post<{ folder: AssetFolder }>("/asset-folders", { name }, config);
+export function createAssetFolder(name: string, parentId?: string, config?: HttpRequestConfig) {
+    return http.post<{ folder: AssetFolder }>("/asset-folders", { name, parentId }, config);
 }
 
-export function updateAssetFolder(id: string, name: string, config?: HttpRequestConfig) {
-    return http.patch<{ folder: AssetFolder }>(`/asset-folders/${encodeURIComponent(id)}`, { name }, config);
+export function updateAssetFolder(id: string, name: string, parentId?: string, config?: HttpRequestConfig) {
+    return http.patch<{ folder: AssetFolder }>(`/asset-folders/${encodeURIComponent(id)}`, { name, parentId }, config);
 }
 
 export function deleteAssetFolder(id: string, config?: HttpRequestConfig) {
@@ -117,6 +118,7 @@ export type WorkspaceAssetSummary = {
     category?: string;
     status?: string;
     title: string;
+    primaryVersionId?: string;
     createdAt: string;
     updatedAt: string;
 };

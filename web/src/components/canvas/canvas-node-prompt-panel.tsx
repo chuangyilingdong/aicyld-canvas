@@ -37,7 +37,7 @@ import { CanvasPromptFontControl } from "./canvas-prompt-font-control";
 import { DEFAULT_PROMPT_FONT_SIZE, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { isNodeRegenerateBlocked } from "@/lib/task-outcome";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
-import { videoSettingsConstraints } from "@/lib/video-settings-constraints";
+import { resolveCanvasVideoSettingsConstraints } from "@/lib/video-settings-constraints";
 import { CanvasVideoPromptTools } from "./canvas-video-prompt-tools";
 import { CanvasH3Controls, CanvasH3UnsupportedFrames } from "./canvas-h3-controls";
 import { CanvasH3ReferenceOrder } from "./canvas-h3-reference-order";
@@ -147,6 +147,8 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const missingSubmissionIdentity = ["submitting", "unknown"].includes(node.metadata?.generationSubmissionState || "") && !node.metadata?.taskId && !node.metadata?.taskClientOperationId?.trim();
     const needsRecoverySection = missingSubmissionIdentity || (!isRunning && isNodeRegenerateBlocked(node.metadata));
     const activeReferences = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill"), [resolvedMentionReferences]);
+    const videoFrameOptions = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind === "image").map((item) => ({ nodeId: item.nodeId, label: item.label, title: item.title, previewUrl: item.previewUrl })), [resolvedMentionReferences]);
+    const connectedImageNodeIds = useMemo(() => new Set(videoFrameOptions.map((item) => item.nodeId)), [videoFrameOptions]);
     const requirements = buildCanvasGenerationRequirements(globalConfig, node, mode, {
         textCount: (prompt.trim() ? 1 : 0) + activeReferences.filter((item) => item.kind === "text").length,
         imageCount: activeReferences.filter((item) => item.kind === "image").length,
@@ -177,7 +179,6 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         : undefined;
     const promptRequired = mode !== "video" || isVideoPromptRequired(config, config.model, effectiveVideoOperation || "");
     const activeReferenceCount = activeReferences.length;
-    const videoFrameOptions = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind === "image").map((item) => ({ nodeId: item.nodeId, label: item.label, title: item.title, previewUrl: item.previewUrl })), [resolvedMentionReferences]);
     const h3Model = isH3Model(config.model);
     const h3Max = isH3MaxModel(config.model);
     const videoProfile = mode === "video" ? modelCapabilityConfigFor(config, config.model).video : undefined;
@@ -218,6 +219,13 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     }, [resolvedMentionReferences, videoModeState, videoProfile]);
     const videoOperationError = effectiveVideoOperation ? videoOperationInputError(videoInputSummary, effectiveVideoOperation) : "";
     const videoSubmissionError = videoModeWarning || (videoModeState ? "" : videoOperationError);
+    const videoConstraintsOperation = videoModeState?.mode === "all"
+        ? "reference_to_video"
+        : videoModeState?.mode === "edit"
+            ? "inpaint"
+            : videoModeState?.mode === "frames"
+                ? "image_to_video"
+                : effectiveVideoOperation;
     // 当前模式缺少必要素材时先做本地校验，不能把无效请求送去 RunningHub 报价；
     // 否则上游会返回 imageUrls/videoUrls/audioUrls 必填之类的模糊错误。
     const visibleVideoSubmissionError = submitAttempted || Boolean(videoSubmissionError) ? videoSubmissionError : "";
@@ -735,12 +743,13 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                             />
                             <CanvasVideoSettingsPopover
                                 config={config}
-                                taskConstraints={videoSettingsConstraints(config, {
-                                    imageCount: requirements.input?.imageCount,
-                                    characterCount: requirements.input?.characterCount,
-                                    videoCount: requirements.input?.videoCount,
-                                    audioCount: requirements.input?.audioCount,
-                                }, node.metadata)}
+                                taskConstraints={resolveCanvasVideoSettingsConstraints({
+                                    config,
+                                    node,
+                                    input: requirements.input,
+                                    preferredOperation: videoConstraintsOperation,
+                                    connectedImageNodeIds,
+                                })}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => {
                                     rememberVideoSettings(videoPreferencePatch(key, value));

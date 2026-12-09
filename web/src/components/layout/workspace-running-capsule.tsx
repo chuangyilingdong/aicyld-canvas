@@ -1,56 +1,64 @@
 import { App, Popover } from "antd";
-import { ArrowUpRight, Bell, Layers, MessageSquare, Plus } from "lucide-react";
+import { ArrowUpRight, Layers, MessageSquare, Plus } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
 import { ProjectPreview } from "@/components/canvas/canvas-project-card";
-import { listCanvasWorkspaceProjectRoots, previewNodesForWorkspaceProject } from "@/lib/canvas/canvas-workspace-project";
+import { canvasWorkspaceProjectId, listCanvasWorkspaceProjectRoots, previewNodesForWorkspaceProject } from "@/lib/canvas/canvas-workspace-project";
 import { describeAssistantApproval } from "@/pages/canvas/canvas-assistant-approval-card";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
-import {
-    projectPhaseRank,
-    sessionPhaseLabel,
-    useWorkspaceMultiProjectStore,
-} from "@/stores/use-workspace-multi-project-store";
+import { buildProjectMemberCanvasMap, countWorkspaceLiveProjects, projectPhaseRank, summarizeWorkspaceProjectActivity, useWorkspaceMultiProjectStore } from "@/stores/use-workspace-multi-project-store";
+import { WorkspaceApprovalInbox } from "./workspace-approval-inbox";
 import "./workspace-active-projects.css";
 
-export function WorkspaceRunningPopoverContent({
-    currentCanvasId,
-    onClose,
-}: {
-    currentCanvasId?: string;
-    onClose: () => void;
-}) {
+export function WorkspaceRunningPopoverContent({ currentCanvasId, onClose, onOpenInbox }: { currentCanvasId?: string; onClose: () => void; onOpenInbox: () => void }) {
     const navigate = useNavigate();
     const { message } = App.useApp();
     const localProjects = useCanvasStore((state) => state.projects);
     const sessionsByCanvas = useWorkspaceMultiProjectStore((state) => state.sessionsByCanvas);
+    const activeTasksByCanvas = useWorkspaceMultiProjectStore((state) => state.activeTasksByCanvas);
     const pendingApprovals = useWorkspaceMultiProjectStore((state) => state.pendingApprovals);
     const unreadCompletedIds = useWorkspaceMultiProjectStore((state) => state.unreadCompletedIds);
     const decidingProposalIds = useWorkspaceMultiProjectStore((state) => state.decidingProposalIds);
     const decideApprovalInPlace = useWorkspaceMultiProjectStore((state) => state.decideApprovalInPlace);
 
+    const currentWorkspaceProjectId = useMemo(() => {
+        const current = localProjects.find((project) => project.id === currentCanvasId);
+        return current ? canvasWorkspaceProjectId(current) : currentCanvasId || "";
+    }, [currentCanvasId, localProjects]);
+
     const projects = useMemo(() => {
         const unreadSet = new Set(unreadCompletedIds);
-        const sorted = listCanvasWorkspaceProjectRoots(localProjects)
-            .slice()
-            .sort((a, b) => {
-                const rankDiff = projectPhaseRank(sessionsByCanvas[a.id]?.phase, unreadSet.has(a.id))
-                    - projectPhaseRank(sessionsByCanvas[b.id]?.phase, unreadSet.has(b.id));
-                if (rankDiff !== 0) return rankDiff;
-                return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-            });
-        const live = sorted.filter((project) => {
-            const session = sessionsByCanvas[project.id];
-            return Boolean(session?.busy || session?.phase === "approval");
+        const roots = listCanvasWorkspaceProjectRoots(localProjects);
+        const memberMap = buildProjectMemberCanvasMap(localProjects);
+        const activityByProject = new Map(
+            roots.map((project) => [
+                project.id,
+                summarizeWorkspaceProjectActivity({
+                    projectId: project.id,
+                    memberCanvasIds: memberMap.get(project.id),
+                    sessionsByCanvas,
+                    activeTasksByCanvas,
+                    unreadSet,
+                }),
+            ]),
+        );
+        const sorted = roots.slice().sort((a, b) => {
+            const activityA = activityByProject.get(a.id);
+            const activityB = activityByProject.get(b.id);
+            const rankDiff = projectPhaseRank(activityA?.phase, Boolean(activityA?.unread)) - projectPhaseRank(activityB?.phase, Boolean(activityB?.unread));
+            if (rankDiff !== 0) return rankDiff;
+            return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
         });
+        const live = sorted.filter((project) => Boolean(activityByProject.get(project.id)?.isLive));
         const liveIds = new Set(live.map((project) => project.id));
         const rest = sorted.filter((project) => !liveIds.has(project.id)).slice(0, Math.max(0, 12 - live.length));
         return [...live, ...rest].map((project) => ({
             ...project,
+            activity: activityByProject.get(project.id),
             previewNodes: previewNodesForWorkspaceProject(localProjects, project.id),
         }));
-    }, [localProjects, sessionsByCanvas, unreadCompletedIds]);
+    }, [activeTasksByCanvas, localProjects, sessionsByCanvas, unreadCompletedIds]);
 
     const projectTitleOf = (canvasId?: string) => {
         if (!canvasId) return "工作区";
@@ -64,9 +72,7 @@ export function WorkspaceRunningPopoverContent({
             return;
         }
         if (!result.signaled) {
-            message.warning(decision === "approve"
-                ? "已记录确认，但后台助手未能自动唤醒，请打开对应项目查看"
-                : "已记录拒绝，但后台助手未能自动唤醒，请打开对应项目查看");
+            message.warning(decision === "approve" ? "已记录确认，但后台助手未能自动唤醒，请打开对应项目查看" : "已记录拒绝，但后台助手未能自动唤醒，请打开对应项目查看");
             return;
         }
         message.success(decision === "approve" ? "已确认，后台继续执行" : "已拒绝本次请求");
@@ -94,8 +100,9 @@ export function WorkspaceRunningPopoverContent({
             <div className="workspace-running-popover-scroll">
                 {pendingApprovals.length > 0 ? (
                     <div>
-                        <div className="workspace-running-popover-section-label" data-tone="warning">
-                            待确认（逐条核对确认，不打断当前画布）
+                        <div className="workspace-running-popover-section-label flex items-center justify-between gap-2" data-tone="warning">
+                            <span>待确认（逐条核对确认，不打断当前画布）</span>
+                            <button type="button" className="workspace-running-popover-btn" onClick={onOpenInbox}>打开收件箱</button>
                         </div>
                         <div className="flex flex-col gap-2">
                             {pendingApprovals.map((item) => {
@@ -122,9 +129,13 @@ export function WorkspaceRunningPopoverContent({
                                                 >
                                                     查看画布
                                                 </button>
-                                            ) : <span />}
+                                            ) : (
+                                                <span />
+                                            )}
                                             <div className="flex items-center gap-1.5">
-                                                <button type="button" className="workspace-running-popover-btn" disabled={busy} onClick={() => void handleDecide(item.proposalId, "reject")}>拒绝</button>
+                                                <button type="button" className="workspace-running-popover-btn" disabled={busy} onClick={() => void handleDecide(item.proposalId, "reject")}>
+                                                    拒绝
+                                                </button>
                                                 <button type="button" className="workspace-running-popover-btn" data-primary="true" disabled={busy} onClick={() => void handleDecide(item.proposalId, "approve")}>
                                                     {busy ? "处理中…" : "确认放行"}
                                                 </button>
@@ -144,12 +155,12 @@ export function WorkspaceRunningPopoverContent({
                     ) : (
                         <div className="flex flex-col gap-0.5">
                             {projects.map((project) => {
-                                const session = sessionsByCanvas[project.id];
-                                const unread = unreadCompletedIds.includes(project.id);
-                                const dotPhase = session?.phase && session.phase !== "idle" ? session.phase : unread ? "unread" : "idle";
+                                const activity = project.activity;
+                                const dotPhase = activity?.phase ?? "idle";
                                 const hasLiveState = dotPhase !== "idle";
-                                const subtitle = sessionPhaseLabel(session) || (unread ? "刚完成" : "");
-                                const isCurrent = currentCanvasId === project.id;
+                                const subtitle = activity?.subtitle ?? "";
+                                const targetCanvasId = activity?.targetCanvasId ?? project.id;
+                                const isCurrent = currentWorkspaceProjectId === canvasWorkspaceProjectId(project);
                                 return (
                                     <div key={project.id} className="workspace-running-project-item" data-current={isCurrent ? "true" : "false"}>
                                         <button
@@ -157,7 +168,7 @@ export function WorkspaceRunningPopoverContent({
                                             className="workspace-running-project-item-main"
                                             onClick={() => {
                                                 onClose();
-                                                void navigate(`/canvas/${encodeURIComponent(project.id)}`);
+                                                void navigate(`/canvas/${encodeURIComponent(targetCanvasId)}`);
                                             }}
                                         >
                                             <span className="workspace-running-project-thumb" aria-hidden="true">
@@ -168,11 +179,23 @@ export function WorkspaceRunningPopoverContent({
                                                     {hasLiveState ? <span className="workspace-project-status-dot" data-phase={dotPhase} /> : null}
                                                     <span className="workspace-active-project-title">{project.title || "未命名项目"}</span>
                                                 </span>
-                                                {subtitle ? <span className="workspace-active-project-sub" data-with-dot={hasLiveState ? "true" : "false"}>{subtitle}</span> : null}
+                                                {subtitle ? (
+                                                    <span className="workspace-active-project-sub" data-with-dot={hasLiveState ? "true" : "false"}>
+                                                        {subtitle}
+                                                    </span>
+                                                ) : null}
                                             </span>
                                         </button>
                                         <div className="workspace-running-project-item-actions">
-                                            <button type="button" className="workspace-running-popover-btn" title="打开画布" onClick={() => { onClose(); void navigate(`/canvas/${encodeURIComponent(project.id)}`); }}>
+                                            <button
+                                                type="button"
+                                                className="workspace-running-popover-btn"
+                                                title="打开画布"
+                                                onClick={() => {
+                                                    onClose();
+                                                    void navigate(`/canvas/${encodeURIComponent(targetCanvasId)}`);
+                                                }}
+                                            >
                                                 <ArrowUpRight size={12} aria-hidden="true" />
                                             </button>
                                         </div>
@@ -187,19 +210,12 @@ export function WorkspaceRunningPopoverContent({
     );
 }
 
-export function WorkspaceRunningCapsule({
-    currentCanvasId,
-    trigger,
-    placement = "bottomRight",
-    compact = false,
-}: {
-    currentCanvasId?: string;
-    trigger?: ReactNode;
-    placement?: "bottomRight" | "topLeft" | "rightBottom" | "bottom";
-    compact?: boolean;
-}) {
+export function WorkspaceRunningCapsule({ currentCanvasId, trigger, placement = "bottomRight", compact = false }: { currentCanvasId?: string; trigger?: ReactNode; placement?: "bottomRight" | "topLeft" | "rightBottom" | "bottom"; compact?: boolean }) {
     const [open, setOpen] = useState(false);
+    const [inboxOpen, setInboxOpen] = useState(false);
+    const localProjects = useCanvasStore((state) => state.projects);
     const sessionsByCanvas = useWorkspaceMultiProjectStore((state) => state.sessionsByCanvas);
+    const activeTasksByCanvas = useWorkspaceMultiProjectStore((state) => state.activeTasksByCanvas);
     const pendingApprovals = useWorkspaceMultiProjectStore((state) => state.pendingApprovals);
     const refreshSummary = useWorkspaceMultiProjectStore((state) => state.refreshSummary);
 
@@ -212,20 +228,14 @@ export function WorkspaceRunningCapsule({
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [open]);
 
-    const runningCount = useMemo(() => Object.values(sessionsByCanvas).filter((item) => item.busy).length, [sessionsByCanvas]);
+    const runningCount = useMemo(() => countWorkspaceLiveProjects({ canvases: localProjects, sessionsByCanvas, activeTasksByCanvas }), [activeTasksByCanvas, localProjects, sessionsByCanvas]);
     const approvalCount = pendingApprovals.length;
     const handleOpenChange = (nextOpen: boolean) => {
         setOpen(nextOpen);
         if (nextOpen) void refreshSummary({ activeCanvasId: currentCanvasId });
     };
     const defaultTrigger = (
-        <button
-            type="button"
-            className="workspace-running-capsule-btn"
-            data-has-approval={approvalCount > 0 ? "true" : "false"}
-            aria-label="进行中的项目"
-            aria-expanded={open}
-        >
+        <button type="button" className="workspace-running-capsule-btn" data-has-approval={approvalCount > 0 ? "true" : "false"} aria-label="进行中的项目" aria-expanded={open}>
             {runningCount > 0 || approvalCount > 0 ? (
                 <>
                     <span className="workspace-project-status-dot" data-phase={approvalCount > 0 ? "approval" : "running"} />
@@ -243,32 +253,11 @@ export function WorkspaceRunningCapsule({
     );
 
     return (
-        <Popover
-            open={open}
-            onOpenChange={handleOpenChange}
-            trigger="click"
-            placement={placement}
-            content={<WorkspaceRunningPopoverContent currentCanvasId={currentCanvasId} onClose={() => setOpen(false)} />}
-        >
-            {trigger ?? defaultTrigger}
-        </Popover>
-    );
-}
-
-export function WorkspaceSidebarApprovalTrigger({ count }: { count: number }) {
-    if (count <= 0) return null;
-    return (
-        <WorkspaceRunningCapsule
-            placement="rightBottom"
-            trigger={
-                <button type="button" className="workspace-active-projects-approval-banner">
-                    <span className="flex items-center gap-1.5">
-                        <Bell size={13} aria-hidden="true" />
-                        <span>全局待确认</span>
-                    </span>
-                    <span>{count} 项</span>
-                </button>
-            }
-        />
+        <>
+            <Popover open={open} onOpenChange={handleOpenChange} trigger="click" placement={placement} content={<WorkspaceRunningPopoverContent currentCanvasId={currentCanvasId} onClose={() => setOpen(false)} onOpenInbox={() => { setOpen(false); setInboxOpen(true); }} />}>
+                {trigger ?? defaultTrigger}
+            </Popover>
+            <WorkspaceApprovalInbox open={inboxOpen} onClose={() => setInboxOpen(false)} currentCanvasId={currentCanvasId} />
+        </>
     );
 }
