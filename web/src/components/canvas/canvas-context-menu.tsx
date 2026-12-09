@@ -94,9 +94,11 @@ type CanvasNodeContextMenuProps = {
     onBindAssetsToStoryboardShots?: (scriptNodeId: string, rowIds: string[]) => void;
     extractingAudio?: boolean;
     extractingAudioNode?: boolean;
+    splittingVideoShots?: boolean;
     trimmingVideo?: boolean;
     onExtractAudio?: () => void;
     onExtractAudioNode?: () => void;
+    onSplitVideoShots?: () => void;
 };
 
 export function CanvasNodeContextMenu({
@@ -145,9 +147,11 @@ export function CanvasNodeContextMenu({
     onBindAssetsToStoryboardShots,
     extractingAudio = false,
     extractingAudioNode = false,
+    splittingVideoShots = false,
     trimmingVideo = false,
     onExtractAudio,
     onExtractAudioNode,
+    onSplitVideoShots,
 }: CanvasNodeContextMenuProps) {
     const theme = canvasThemes[useActiveTheme()];
     const [addOpen, setAddOpen] = useState(false);
@@ -310,7 +314,7 @@ export function CanvasNodeContextMenu({
                                                     icon={<Music2 />}
                                                     label={extractingAudioNode ? "正在提取音频" : "提取音频为节点"}
                                                     detail="仅保留声音，避免参考画面串脸"
-                                                    disabled={!hasVideoPayload || extractingAudioNode || extractingAudio || trimmingVideo}
+                                                    disabled={!hasVideoPayload || extractingAudioNode || extractingAudio || splittingVideoShots || trimmingVideo}
                                                     onClick={() => runAction(onExtractAudioNode)}
                                                 />
                                             ) : null}
@@ -318,8 +322,17 @@ export function CanvasNodeContextMenu({
                                                 <MenuButton
                                                     icon={<AudioLines />}
                                                     label={extractingAudio ? "正在分离音视频" : "音视频分离"}
-                                                    disabled={!hasVideoPayload || extractingAudio || extractingAudioNode || trimmingVideo}
+                                                    disabled={!hasVideoPayload || extractingAudio || extractingAudioNode || splittingVideoShots || trimmingVideo}
                                                     onClick={() => runAction(onExtractAudio)}
+                                                />
+                                            ) : null}
+                                            {workspaceMode !== "simple" && onSplitVideoShots ? (
+                                                <MenuButton
+                                                    icon={<Clapperboard />}
+                                                    label={splittingVideoShots ? "正在自动拆镜" : "自动拆镜"}
+                                                    detail="免费本地检测切点，一键拆出子视频、关键帧与分镜表"
+                                                    disabled={!hasVideoPayload || splittingVideoShots || extractingAudio || extractingAudioNode || trimmingVideo}
+                                                    onClick={() => runAction(onSplitVideoShots)}
                                                 />
                                             ) : null}
                                             {storyboardMenuButton}

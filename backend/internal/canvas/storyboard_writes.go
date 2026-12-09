@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"infinite-canvas/backend/internal/canvas/capability"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/writechange"
 )
@@ -25,6 +26,14 @@ const StoryboardMaxShotSeconds = 60
 
 // storyboardNodeType 是承载分镜表的节点类型；分镜行操作只接受它。
 const storyboardNodeType = "script"
+
+// StoryboardAssetBinding is used only by server-authored storyboard nodes.
+// External row writes intentionally cannot set asset bindings directly.
+type StoryboardAssetBinding struct {
+	NodeID   string `json:"nodeId"`
+	Role     string `json:"role"`
+	Priority int    `json:"priority"`
+}
 
 // StoryboardRowDraft 是外部入口可写入的分镜行字段集合（白名单），全部为指针：
 // nil 表示本次不写该字段。行 ID、镜号、生成状态、角色与资产引用不在其中——它们由界面
@@ -559,6 +568,129 @@ func requireStoryboardPatches(patches []StoryboardRowPatch) error {
 		}
 	}
 	return nil
+}
+
+// BuildStoryboardNode constructs a canonical storyboard node for server-side
+// derivation. Bindings are validated against nodes already present in doc.
+func BuildStoryboardNode(
+	doc map[string]any,
+	id, title string,
+	x, y float64,
+	drafts []StoryboardRowDraft,
+	rowBindings [][]StoryboardAssetBinding,
+) (map[string]any, []string, error) {
+	if err := requireStoryboardRows(drafts); err != nil {
+		return nil, nil, err
+	}
+	desc, ok := capability.BuiltinRegistry().Resolve(storyboardNodeType)
+	w, h := 920.0, 360.0
+	var meta map[string]any
+	if ok {
+		if desc.DefaultWidth > 0 {
+			w = float64(desc.DefaultWidth)
+		}
+		if desc.DefaultHeight > 0 {
+			h = float64(desc.DefaultHeight)
+		}
+		if desc.CreateMetadata != nil {
+			meta = desc.CreateMetadata(title)
+		}
+	}
+	if meta == nil {
+		meta = map[string]any{
+			"status":       "idle",
+			"workflowKind": storyboardNodeType,
+			"storyboard": map[string]any{
+				"rows":             []any{},
+				"visibleColumns":   []any{"shotNumber", "durationSeconds", "videoMotionPrompt", "dialogue", "assets"},
+				"referenceNodeIds": []any{},
+			},
+		}
+	}
+	storyboard, _ := meta["storyboard"].(map[string]any)
+	if storyboard == nil {
+		storyboard = map[string]any{
+			"rows":             []any{},
+			"visibleColumns":   []any{"shotNumber", "durationSeconds", "videoMotionPrompt", "dialogue", "assets"},
+			"referenceNodeIds": []any{},
+		}
+		meta["storyboard"] = storyboard
+	}
+	rows := make([]any, 0, len(drafts))
+	rowIDs := make([]string, 0, len(drafts))
+	for i, draft := range drafts {
+		row := buildStoryboardRow(i+1, draft)
+		if i < len(rowBindings) && len(rowBindings[i]) > 0 {
+			normalized, err := normalizeDerivedStoryboardBindings(doc, rowBindings[i])
+			if err != nil {
+				return nil, nil, err
+			}
+			row["assetBindings"] = normalized
+		}
+		rows = append(rows, row)
+		rowIDs = append(rowIDs, rowIDOf(row))
+	}
+	storyboard["rows"] = rows
+	now := time.Now().UTC().Format(time.RFC3339)
+	return map[string]any{
+		"id":        id,
+		"type":      storyboardNodeType,
+		"title":     title,
+		"position":  map[string]any{"x": x, "y": y},
+		"width":     w,
+		"height":    h,
+		"metadata":  meta,
+		"createdAt": now,
+		"updatedAt": now,
+	}, rowIDs, nil
+}
+
+func normalizeDerivedStoryboardBindings(doc map[string]any, bindings []StoryboardAssetBinding) ([]any, error) {
+	allowed := map[string]bool{"character": true, "environment": true, "wardrobe": true, "prop": true, "weapon": true, "style": true, "motion": true, "audio": true}
+	seen := map[string]bool{}
+	out := make([]any, 0, len(bindings))
+	for _, binding := range bindings {
+		nodeID := strings.TrimSpace(binding.NodeID)
+		role := strings.TrimSpace(binding.Role)
+		if nodeID == "" || seen[nodeID] || !allowed[role] || findCanvasNode(doc, nodeID) == nil {
+			continue
+		}
+		priority := binding.Priority
+		if priority == 0 {
+			priority = 70
+			if role != "motion" && role != "audio" {
+				priority = 80
+			}
+		}
+		if priority < 0 {
+			priority = 0
+		}
+		if priority > 100 {
+			priority = 100
+		}
+		seen[nodeID] = true
+		out = append(out, map[string]any{"nodeId": nodeID, "role": role, "priority": priority})
+	}
+	sortStoryboardBindings(out)
+	return out, nil
+}
+
+func sortStoryboardBindings(bindings []any) {
+	for i := 1; i < len(bindings); i++ {
+		current, _ := bindings[i].(map[string]any)
+		currentPriority, _ := current["priority"].(int)
+		j := i - 1
+		for j >= 0 {
+			previous, _ := bindings[j].(map[string]any)
+			previousPriority, _ := previous["priority"].(int)
+			if previousPriority >= currentPriority {
+				break
+			}
+			bindings[j+1] = bindings[j]
+			j--
+		}
+		bindings[j+1] = current
+	}
 }
 
 func requireStoryboardRowIDs(rowIDs []string) error {

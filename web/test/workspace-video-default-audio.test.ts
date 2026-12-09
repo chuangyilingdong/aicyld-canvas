@@ -19,12 +19,25 @@ function configWithVideoModels(): AiConfig {
 
 function clearPreferences() {
     useCreationPreferencesStore.setState({ preferences: {} });
-    useWorkspacePreferencesStore.setState({ videoDefaultAudio: "model", assistantModel: "", revision: 0, loaded: true });
+    useWorkspacePreferencesStore.setState({ videoDefaultAudio: "model", assistantModel: "", canvasAgentFollow: true, revision: 0, loaded: true });
 }
 
 afterEach(clearPreferences);
 
 describe("workspace video default audio", () => {
+    test("persists the agent follow preference used by the canvas camera", () => {
+        useWorkspacePreferencesStore.getState().applySnapshot({
+            revision: 3,
+            preferences: { videoDefaultAudio: "model", assistantModel: "", canvasAgentFollow: false },
+        });
+        expect(useWorkspacePreferencesStore.getState().canvasAgentFollow).toBe(false);
+        useWorkspacePreferencesStore.getState().applySnapshot({
+            revision: 4,
+            preferences: { videoDefaultAudio: "model", assistantModel: "", canvasAgentFollow: true },
+        });
+        expect(useWorkspacePreferencesStore.getState().canvasAgentFollow).toBe(true);
+    });
+
     test("on/off force the generated request while model preserves remembered values", () => {
         const config = configWithVideoModels();
         const node: CanvasNodeData = { id: "video", type: CanvasNodeType.Video, title: "video", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { model: "fixture::video-a", generateAudio: undefined } };

@@ -79,6 +79,14 @@ export function useCanvasProjectDialogs(pageUi: CanvasPageUiStoreHook) {
         setTextEditorNodeId(node.id);
     }, [setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId, setToolbarNodeId]);
 
+    const openNodeComposer = useCallback((nodeId: string) => {
+        setSelectedNodeIds(new Set([nodeId]));
+        setSelectedConnectionId(null);
+        setContextMenu(null);
+        setToolbarNodeId(null);
+        setDialogNodeId(nodeId);
+    }, [setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setToolbarNodeId, setDialogNodeId]);
+
     const openDrawingNode = useCallback((node: CanvasNodeData) => {
         if (node.type !== CanvasNodeType.Drawing) return;
         setSelectedNodeIds(new Set([node.id]));
@@ -123,7 +131,7 @@ export function useCanvasProjectDialogs(pageUi: CanvasPageUiStoreHook) {
     }, []);
 
     return {
-        openTextNodeEditor, openDrawingNode, openArtCritique,
+        openTextNodeEditor, openNodeComposer, openDrawingNode, openArtCritique,
         clearConfirmOpen,
         setClearConfirmOpen,
         generationHistoryOpen,

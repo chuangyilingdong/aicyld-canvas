@@ -171,9 +171,11 @@ test("audio and video toolbars expose the BeefTV media tool entries", () => {
     const audio = { id: "audio", type: CanvasNodeType.Audio, title: "audio", position: { x: 0, y: 0 }, width: 100, height: 100, metadata: { content: "audio.mp3" } } as CanvasNodeData;
     const videoIds = resolveToolbarTools("node-hover", makeCtx(video), null).map((tool) => tool.id);
     const audioIds = resolveToolbarTools("node-hover", makeCtx(audio), null).map((tool) => tool.id);
-    expect(videoIds).toContain("videoDubbing");
-    expect(videoIds).toContain("videoTranslation");
-    expect(audioIds).toContain("stemSeparation");
+    expect(videoIds).toContain("audioProcessing");
+    expect(audioIds).toContain("audioProcessing");
+    expect(videoIds).not.toContain("videoDubbing");
+    expect(videoIds).not.toContain("videoTranslation");
+    expect(audioIds).not.toContain("stemSeparation");
 });
 test("Doubao provider endpoint key survives backend task config projection", () => {
     const projected = backendProviderConfig(config, "video");

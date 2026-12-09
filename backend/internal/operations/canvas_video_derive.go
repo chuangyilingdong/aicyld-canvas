@@ -66,6 +66,7 @@ type MediaDeriver interface {
 	ExtractVideoFrames(ctx context.Context, userID, resourceID string, req localasset.ExtractVideoFramesRequest, idempotencyKey string) (*localasset.ExtractVideoFramesResult, error)
 	SeparateVideoAudio(ctx context.Context, userID, resourceID string, idempotencyKey string) (*localasset.SeparateVideoAudioResult, error)
 	AddVideoLabel(ctx context.Context, userID, resourceID string, opts mediatools.VideoLabelOptions, idempotencyKey string) (*localasset.DerivedVideoResult, error)
+	SplitVideoShots(ctx context.Context, userID, resourceID string, opts mediatools.VideoShotSplitOptions, idempotencyKey string) (*localasset.SplitVideoShotsResult, error)
 }
 
 func registerCanvasVideoDeriveOps(r *Registry) {

@@ -21,6 +21,39 @@ export type VideoReferenceModeState = {
     promptFirstFrameNodeId?: string;
 };
 
+export function resolveConnectedExplicitVideoFrames(
+    metadata: Pick<CanvasNodeMetadata, "videoStartFrameNodeId" | "videoEndFrameNodeId" | "videoMiddleFrameNodeId"> | undefined,
+    connectedImageNodeIds?: ReadonlySet<string> | readonly string[],
+): {
+    videoStartFrameNodeId?: string;
+    videoEndFrameNodeId?: string;
+    videoMiddleFrameNodeId?: string;
+} {
+    const connected = connectedImageNodeIds
+        ? connectedImageNodeIds instanceof Set
+            ? connectedImageNodeIds
+            : new Set(connectedImageNodeIds)
+        : undefined;
+    const active = (id?: string) => {
+        const trimmed = id?.trim();
+        if (!trimmed) return undefined;
+        return !connected || connected.has(trimmed) ? trimmed : undefined;
+    };
+    return {
+        videoStartFrameNodeId: active(metadata?.videoStartFrameNodeId),
+        videoEndFrameNodeId: active(metadata?.videoEndFrameNodeId),
+        videoMiddleFrameNodeId: active(metadata?.videoMiddleFrameNodeId),
+    };
+}
+
+export function hasConnectedExplicitVideoFrame(
+    metadata: Pick<CanvasNodeMetadata, "videoStartFrameNodeId" | "videoEndFrameNodeId" | "videoMiddleFrameNodeId"> | undefined,
+    connectedImageNodeIds?: ReadonlySet<string> | readonly string[],
+): boolean {
+    const frames = resolveConnectedExplicitVideoFrames(metadata, connectedImageNodeIds);
+    return Boolean(frames.videoStartFrameNodeId || frames.videoEndFrameNodeId || frames.videoMiddleFrameNodeId);
+}
+
 const PROMPT_FIRST_FRAME_CLAUSE =
     /(?:^|[，,。；;\n\s])(?:以\s*)?(?:@\[node:([^\]]+)\]|@(图片\d+))\s*(?:[:：]?\s*)?作为(?:本镜头(?:的)?|起始)?首帧(?:画面)?/u;
 

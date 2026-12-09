@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
-import { videoSettingsConstraints } from "../src/lib/video-settings-constraints";
+import { resolveConnectedExplicitVideoFrames } from "../src/lib/canvas/video-reference-mode";
+import { resolveCanvasVideoSettingsConstraints, videoSettingsConstraints } from "../src/lib/video-settings-constraints";
+import { createModelChannel, defaultConfig, normalizeConfigSnapshot } from "../src/stores/use-config-store";
+import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 import { h3AspectConfig, h3Models, h3StyleModels } from "./fixtures/h3-aspect-config";
+
+// Canvas settings must use the same effective operation as the mode switcher.
 
 for (const model of h3Models) {
 }
@@ -51,6 +56,57 @@ test("a character card cover alone does not determine keyframe mode", () => {
         expect(videoSettingsConstraints(config, { imageCount: 1, characterCount: 1 }, { videoEndFrameNodeId: "frame" }).ratioLabel).toBeUndefined();
     }
     expect(videoSettingsConstraints(h3AspectConfig(), { characterCount: 1 }).ratioHelp).toContain("多素材参考生成使用所选比例");
+});
+
+test("connected explicit frame ids ignore stale and blank bindings", () => {
+    const metadata = {
+        videoStartFrameNodeId: " connected-frame ",
+        videoEndFrameNodeId: "disconnected-frame",
+        videoMiddleFrameNodeId: "   ",
+    };
+    expect(resolveConnectedExplicitVideoFrames(metadata, ["connected-frame"])).toEqual({
+        videoStartFrameNodeId: "connected-frame",
+        videoEndFrameNodeId: undefined,
+        videoMiddleFrameNodeId: undefined,
+    });
+    expect(resolveConnectedExplicitVideoFrames(metadata)).toEqual({
+        videoStartFrameNodeId: "connected-frame",
+        videoEndFrameNodeId: "disconnected-frame",
+        videoMiddleFrameNodeId: undefined,
+    });
+});
+
+test("canvas settings constraints use visible mode and connected frames", () => {
+    const config = h3AspectConfig("minimax-h3-max", "https://custom.example.com");
+    config.channels[0]!.modelProfiles!.find((profile) => profile.model === "minimax-h3-max")!.capabilityConfig!.video!.taskTypeConstraints = true;
+    const node: CanvasNodeData = {
+        id: "video-1",
+        type: CanvasNodeType.Video,
+        position: { x: 0, y: 0 },
+        width: 320,
+        height: 180,
+        metadata: { generationMode: "video", videoEditOperation: "image_to_video", videoStartFrameNodeId: "frame" },
+    };
+    expect(resolveCanvasVideoSettingsConstraints({
+        config,
+        node,
+        input: { imageCount: 1 },
+        preferredOperation: "reference_to_video",
+        connectedImageNodeIds: [],
+    }).ratioLabel).toBeUndefined();
+    expect(resolveCanvasVideoSettingsConstraints({
+        config,
+        node,
+        input: { imageCount: 1 },
+        preferredOperation: "image_to_video",
+        connectedImageNodeIds: ["frame"],
+    }).ratioLabel).toBe("随首帧");
+});
+
+test("settings constraints upgrade an overfull first-frame operation to reference", () => {
+    const config = h3AspectConfig("minimax-h3-max", "https://custom.example.com");
+    config.channels[0]!.modelProfiles!.find((profile) => profile.model === "minimax-h3-max")!.capabilityConfig!.video!.taskTypeConstraints = true;
+    expect(videoSettingsConstraints(config, { imageCount: 3 }, { videoEditOperation: "image_to_video" }).ratioLabel).toBeUndefined();
 });
 
 for (const model of h3Models) {

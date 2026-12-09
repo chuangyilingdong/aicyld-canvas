@@ -225,7 +225,9 @@ export function useCanvasStoryboard({
                 initialTask: task,
                 signal,
                 useTextEvents: true,
-                onTaskUpdate: (next) => { if (!signal.aborted && scope === getActiveUserScope()) setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, ...generationTaskMetadata(next), status: NODE_STATUS_LOADING } } : node)); },
+                // Live progress is published to the non-persisted telemetry
+                // store. The canvas document changes once at bind and once when
+                // the completed storyboard is applied.
             });
             const result = storyboardRowsFromTask(completed);
             assertCurrent();

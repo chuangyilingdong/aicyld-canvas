@@ -58,9 +58,11 @@ type CanvasProjectContextMenuProps = {
     onBindStoryboardRows?: (scriptNodeId: string, updater: (rows: StoryboardRow[]) => StoryboardRow[]) => void;
     extractingAudio?: boolean;
     extractingAudioNode?: boolean;
+    splittingVideoShots?: boolean;
     trimmingVideo?: boolean;
     onExtractAudioFromVideo?: (node: CanvasNodeData) => void;
     onExtractAudioNode?: (node: CanvasNodeData) => void;
+    onSplitVideoShots?: (node: CanvasNodeData) => void;
 };
 
 export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props }: CanvasProjectContextMenuProps) {
@@ -185,6 +187,7 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             }
             extractingAudio={props.extractingAudio}
             extractingAudioNode={props.extractingAudioNode}
+            splittingVideoShots={props.splittingVideoShots}
             trimmingVideo={props.trimmingVideo}
             onExtractAudio={
                 props.onExtractAudioFromVideo
@@ -196,6 +199,11 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             onExtractAudioNode={() => {
                 if (node) props.onExtractAudioNode?.(node);
             }}
+            onSplitVideoShots={
+                props.onSplitVideoShots && node?.type === CanvasNodeType.Video
+                    ? () => props.onSplitVideoShots?.(node)
+                    : undefined
+            }
         />
     );
 }

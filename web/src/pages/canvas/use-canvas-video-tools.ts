@@ -14,17 +14,24 @@ import { extractVideoAudioToCanvasNode } from "@/lib/canvas/extract-video-audio"
 import { captureVideoFrames, resolveVideoFramePresetTimeMs } from "@/lib/canvas/canvas-video-frame";
 import { resolveCanvasVideoDurationMs } from "@/lib/canvas/canvas-video-duration";
 import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
-import { mergeVideos, warmFFmpeg, type MergeVideoProgress } from "@/lib/canvas/canvas-video-merge";
-import { cropVideo, extractVideoAudio, removeAudioFromVideo, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
-import { applyInlineVideoTrimMetadata, normalizeInlineVideoTrimRange, type InlineVideoTrimRange } from "@/lib/canvas/canvas-video-inline-trim";
-import { storeGeneratedVideo } from "@/services/api/video";
+import { applyInlineVideoTrimMetadata, buildInlineVideoSegmentPlacement, normalizeInlineVideoTrimRange, type InlineVideoTrimRange } from "@/lib/canvas/canvas-video-inline-trim";
 import { getMediaBlob, resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { getResourcePlaybackBlob, ownedResourceIdFromMediaRef, resourceStorageKey } from "@/services/api/resources";
+import {
+    canUseNativeVideoEditTools,
+    deriveMergedVideosViaBackend,
+    deriveNodeCroppedVideoViaBackend,
+    deriveNodeSeparatedAudioViaBackend,
+    deriveNodeTrimmedVideosViaBackend,
+    NATIVE_FFMPEG_REQUIRED_MESSAGE,
+    type MergeVideoProgress,
+} from "@/services/video-resource-derive";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 import type { StartCanvasUploadStatus } from "./use-canvas-upload";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 import type { createCanvasMediaOperation } from "./canvas-media-operation";
+import { runCanvasVideoSplitShots } from "./canvas-video-split-shots";
 
 const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
@@ -56,7 +63,7 @@ export function useCanvasVideoTools({
     const [frameDialogNodeId, setFrameDialogNodeId] = useState<string | null>(null);
     const [extractingVideoFramesNodeId, setExtractingVideoFramesNodeId] = useState<string | null>(null);
     const [mergeVideoProgress, setMergeVideoProgress] = useState<MergeVideoProgress | null>(null);
-    const [segmentRunningMode, setSegmentRunningMode] = useState<"audio" | null>(null);
+    const [segmentRunningMode, setSegmentRunningMode] = useState<"audio" | "split_shots" | null>(null);
     const [extractingAudioNodeId, setExtractingAudioNodeId] = useState<string | null>(null);
     const segmentRunningRef = useRef(false);
     const [inlineTrimNodeId, setInlineTrimNodeId] = useState<string | null>(null);
@@ -110,9 +117,16 @@ export function useCanvasVideoTools({
         pageUi.getState().setSelectedNodeIds(new Set([childId]));
         pageUi.getState().setSelectedConnectionId(null);
         setVideoCropNodeId(null);
+        if (!canUseNativeVideoEditTools()) {
+            message.warning(NATIVE_FFMPEG_REQUIRED_MESSAGE);
+            return;
+        }
         try {
-            const output = await operation.wait(cropVideo(source, normalizedCrop));
-            const uploaded = await operation.wait(uploadMediaFile(output, "video"));
+            const uploaded = await operation.wait(deriveNodeCroppedVideoViaBackend(node, normalizedCrop, {
+                idempotencyKey: `video-crop:${projectId}:${node.id}:${childId}`,
+                signal: operation.signal,
+                canvasId: projectId,
+            }));
             const fitted = fitNodeSize(uploaded.width || normalizedCrop.width, uploaded.height || normalizedCrop.height, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
             const completedChild: CanvasNodeData = {
                 ...pendingChild, width: fitted.width, height: fitted.height,
@@ -284,7 +298,6 @@ export function useCanvasVideoTools({
         pageUi.getState().setDialogNodeId(null);
         // Preload the same shared worker while the user sets the trim range.
         // A failure remains non-blocking here and is reported by submission.
-        void warmFFmpeg().catch(() => undefined);
         setInlineTrimNodeId(node.id);
     }, [pageUi, projectId, message]);
 
@@ -297,7 +310,6 @@ export function useCanvasVideoTools({
         pageUi.getState().setToolbarNodeId(null);
         // The editor remains responsive while FFmpeg initializes in the
         // background; confirmation then reuses this exact worker instance.
-        void warmFFmpeg().catch(() => undefined);
         setVideoCropNodeId(node.id);
     }, [pageUi, projectId, message]);
 
@@ -305,54 +317,83 @@ export function useCanvasVideoTools({
         if (!inlineTrimRunningRef.current) setInlineTrimNodeId(null);
     }, []);
 
-    const confirmInlineVideoTrim = useCallback(async (node: CanvasNodeData, requestedRange: InlineVideoTrimRange) => {
+    const runInlineVideoRanges = useCallback(async (
+        node: CanvasNodeData,
+        requestedRanges: readonly InlineVideoTrimRange[],
+        mode: "trim" | "split",
+        probedDurationMs?: number,
+    ) => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
-        if (inlineTrimRunningRef.current || !node.metadata?.content) return;
-        const sourceDurationMs = Math.max(100, node.metadata.durationMs || requestedRange.endMs);
-        const range = normalizeInlineVideoTrimRange(requestedRange, sourceDurationMs);
+        if (inlineTrimRunningRef.current || !node.metadata?.content || !requestedRanges.length) return;
+        const maxRequestedEnd = Math.max(...requestedRanges.map((item) => item.endMs));
+        const sourceDurationMs = Math.max(100, probedDurationMs || node.metadata.durationMs || maxRequestedEnd);
+        const ranges = requestedRanges.map((item) => normalizeInlineVideoTrimRange(item, sourceDurationMs));
+        const isSplit = mode === "split" && ranges.length > 1;
+        if (!canUseNativeVideoEditTools()) {
+            message.warning(NATIVE_FFMPEG_REQUIRED_MESSAGE);
+            return;
+        }
         inlineTrimRunningRef.current = true;
         setInlineTrimRunning(true);
-        const progress = startUploadStatus("剪辑视频", "加载 FFmpeg", 4);
+        const progress = startUploadStatus(isSplit ? "手动分段视频" : "剪辑视频", "正在使用本地 FFmpeg 切分片段", 3);
         try {
-            const output = await operation.wait(trimVideoSegment(
-                { url: node.metadata.content, storageKey: node.metadata.storageKey },
-                range,
-                sourceDurationMs,
-                (status) => operation.run(() => progress.update(status.phase === "loading" ? "加载 FFmpeg" : status.phase === "reading" ? "读取视频资源" : "正在裁切片段 · " + Math.round(status.progress) + "%", status.phase === "encoding" ? 3 : 2)),
-            ));
-            operation.run(() => progress.update("保存剪辑结果", 4));
-            const uploaded = await operation.wait(uploadMediaFile(output, "video"));
             const existingTrimCount = nodesRef.current.filter((item) => item.metadata?.videoTrimSourceNodeId === node.id).length;
-            const child: CanvasNodeData = {
-                id: nanoid(), type: CanvasNodeType.Video, title: `${node.title || "视频"} · 剪辑片段`,
-                position: { x: node.position.x + node.width + 96, y: node.position.y + existingTrimCount * 48 },
-                width: node.width, height: node.height,
-                metadata: mediaResultMetadata("derived", {
-                    ...applyInlineVideoTrimMetadata(node.metadata || {}, videoMetadata(uploaded), range),
-                    status: NODE_STATUS_SUCCESS, prompt: `从「${node.title || "视频"}」剪辑 ${((range.endMs - range.startMs) / 1000).toFixed(2)} 秒片段`,
-                    videoTrimSourceNodeId: node.id,
-                    workflowOperation: { id: "video.trim", version: 1, config: { startSeconds: range.startMs / 1000, endSeconds: range.endMs / 1000 }, inputs: [{ nodeId: node.id, port: "video" }] },
-                }),
-            };
-            const connection: CanvasConnection = { id: nanoid(), fromNodeId: node.id, toNodeId: child.id };
-            const nextNodes = [...nodesRef.current, child];
-            const nextConnections = [...connectionsRef.current, connection];
+            const rangeKey = ranges.map((range) => `${range.startMs}-${range.endMs}`).join(",");
+            operation.run(() => progress.update(isSplit ? `正在切分 ${ranges.length} 个视频片段` : "正在裁剪视频片段", 2));
+            const trimmed = await operation.wait(deriveNodeTrimmedVideosViaBackend(node, ranges, {
+                idempotencyKey: `video-trim:${projectId}:${node.id}:${existingTrimCount}:${rangeKey}`,
+                signal: operation.signal,
+                canvasId: projectId,
+            }));
+            const uploadedItems = trimmed.videos;
+            if (uploadedItems.length !== ranges.length) throw new Error("后端返回的视频片段数量与请求不一致");
+            operation.run(() => progress.update(isSplit ? `保存 ${uploadedItems.length} 个视频片段` : "保存剪辑视频", 3));
+            const children: CanvasNodeData[] = uploadedItems.map((uploaded, index) => {
+                const range = ranges[index]!;
+                const placement = buildInlineVideoSegmentPlacement(node, index, ranges.length, existingTrimCount, isSplit, range);
+                return {
+                    id: nanoid(),
+                    type: CanvasNodeType.Video,
+                    title: placement.title,
+                    position: placement.position,
+                    width: node.width,
+                    height: node.height,
+                    metadata: mediaResultMetadata("derived", {
+                        ...applyInlineVideoTrimMetadata(node.metadata || {}, videoMetadata(uploaded), range),
+                        status: NODE_STATUS_SUCCESS,
+                        prompt: placement.prompt,
+                        videoTrimSourceNodeId: node.id,
+                        workflowOperation: { id: "video.trim", version: 1, config: { startSeconds: range.startMs / 1000, endSeconds: range.endMs / 1000 }, inputs: [{ nodeId: node.id, port: "video" }] },
+                    }),
+                };
+            });
+            const newConnections: CanvasConnection[] = children.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }));
+            const nextNodes = [...nodesRef.current, ...children];
+            const nextConnections = [...connectionsRef.current, ...newConnections];
+            const selectedIds = new Set(children.map((child) => child.id));
             nodesRef.current = nextNodes;
             connectionsRef.current = nextConnections;
-            selectedNodeIdsRef.current = new Set([child.id]);
+            selectedNodeIdsRef.current = selectedIds;
             setNodes(nextNodes);
             setConnections(nextConnections);
-            pageUi.getState().setSelectedNodeIds(new Set([child.id]));
+            pageUi.getState().setSelectedNodeIds(selectedIds);
             pageUi.getState().setSelectedConnectionId(null);
             pageUi.getState().setDialogNodeId(null);
-            await operation.wait(persistMediaNodes([child], [], {}));
+            const savedAssets = await operation.wait(persistMediaNodes(children, newConnections, { signal: operation.signal }));
+            if (children.some((child) => !savedAssets.get(child.id))) throw new Error("剪辑结果尚未确认保存，请重试");
             setInlineTrimNodeId(null);
-            operation.run(() => progress.done(`已生成 ${((range.endMs - range.startMs) / 1000).toFixed(2)} 秒剪辑视频`));
-            message.success("已生成新的剪辑视频，原视频已保留");
+            if (isSplit) {
+                operation.run(() => progress.done(`已拆分为 ${children.length} 个视频片段`));
+                message.success(`已拆分为 ${children.length} 个视频片段，原视频已保留`);
+            } else {
+                const onlyRange = ranges[0]!;
+                operation.run(() => progress.done(`已生成 ${((onlyRange.endMs - onlyRange.startMs) / 1000).toFixed(2)} 秒剪辑视频`));
+                message.success("已生成新的剪辑视频，原视频已保留");
+            }
         } catch (error) {
             if (!operation.isCurrent()) return;
-            const details = error instanceof Error ? error.message : "视频剪辑失败";
+            const details = error instanceof Error ? error.message : (isSplit ? "视频分段失败" : "视频剪辑失败");
             operation.run(() => progress.fail(details));
             message.error(details);
         } finally {
@@ -363,23 +404,35 @@ export function useCanvasVideoTools({
         }
     }, [beginMediaOperation, pageUi, projectId, connectionsRef, message, nodesRef, persistMediaNodes, selectedNodeIdsRef, setConnections, setNodes, startUploadStatus]);
 
-    // 音视频分离同时产出独立音轨和无声视频，原视频始终保留。
-    const runExtractVideoAudio = useCallback(async (node: CanvasNodeData, params: { startMs: number; endMs: number }) => {
+    const confirmInlineVideoTrim = useCallback(
+        (node: CanvasNodeData, requestedRange: InlineVideoTrimRange, probedDurationMs?: number) => runInlineVideoRanges(node, [requestedRange], "trim", probedDurationMs),
+        [runInlineVideoRanges],
+    );
+
+    const confirmInlineVideoSplit = useCallback(
+        (node: CanvasNodeData, requestedRanges: InlineVideoTrimRange[], probedDurationMs?: number) => runInlineVideoRanges(node, requestedRanges, "split", probedDurationMs),
+        [runInlineVideoRanges],
+    );
+
+    // 音视频分离始终处理整段视频，同时产出独立音轨和无声视频，原视频始终保留。
+    const runExtractVideoAudio = useCallback(async (node: CanvasNodeData) => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
-        const progress = startUploadStatus("音视频分离", "生成无声视频与音轨", 6);
+        const progress = startUploadStatus("音视频分离", "正在使用本地 FFmpeg 分离无声视频与音轨", 3);
         try {
-            const source = { url: node.metadata?.content, storageKey: node.metadata?.storageKey };
-            const range = { startMs: params.startMs, endMs: params.endMs };
-            const audio = await operation.wait(extractVideoAudio(source, range, node.metadata?.durationMs, (status) => {
-                operation.run(() => progress.update(status.phase === "loading" ? "加载 FFmpeg" : status.phase === "reading" ? "检查视频音轨" : "正在提取音轨 · " + Math.round(status.progress) + "%", status.phase === "encoding" ? 2 : 1));
+            const resourceId = ownedResourceIdFromMediaRef(node.metadata?.storageKey, node.metadata?.content);
+            const existingSplitSlot = nodesRef.current.filter(
+                (item) => item.metadata?.videoAudioSourceNodeId === node.id || item.metadata?.audioExtractSourceNodeId === node.id,
+            ).length;
+            const backendDerived = await operation.wait(deriveNodeSeparatedAudioViaBackend(node, {
+                idempotencyKey: `video-separate:${projectId}:${node.id}:${resourceId || node.metadata?.storageKey || ""}:${existingSplitSlot}`,
+                signal: operation.signal,
+                canvasId: projectId,
             }));
-            operation.run(() => progress.update("正在生成无声视频", 3));
-            const mutedVideo = await operation.wait(removeAudioFromVideo(source, range, node.metadata?.durationMs, (status) => {
-                operation.run(() => progress.update(status.phase === "reading" ? "读取视频资源" : "正在生成无声视频 · " + Math.round(status.progress) + "%", status.phase === "encoding" ? 4 : 3));
-            }));
-            operation.run(() => progress.update("保存两个独立结果", 5));
-            const [uploadedVideo, uploadedAudio] = await operation.wait(Promise.all([uploadMediaFile(mutedVideo, "video"), uploadMediaFile(audio, "audio")]));
+            const uploadedVideo = backendDerived.mutedVideo;
+            const uploadedAudio = backendDerived.audio;
+            const resolvedDurationMs = backendDerived.durationMs || node.metadata?.durationMs || uploadedAudio.durationMs || 0;
+            operation.run(() => progress.update("保存无声视频与独立音轨", 2));
             const videoSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Video];
             const audioSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
             const outputX = node.position.x + node.width + 96;
@@ -390,19 +443,23 @@ export function useCanvasVideoTools({
             silentVideo.title = `${node.title || "视频"} · 无声视频`;
             const audioNode = createCanvasNode(CanvasNodeType.Audio, { x: outputX + audioSpec.width / 2, y: node.position.y + videoSpec.height + 96 + audioSpec.height / 2 }, mediaResultMetadata("derived", {
                 ...audioMetadata(uploadedAudio), prompt: `从「${node.title || "视频"}」提取的声音`, status: NODE_STATUS_SUCCESS,
-                audioExtractSourceNodeId: node.id, audioExtractStartMs: params.startMs, audioExtractEndMs: params.endMs,
+                audioExtractSourceNodeId: node.id, audioExtractStartMs: 0, audioExtractEndMs: resolvedDurationMs > 0 ? resolvedDurationMs : undefined,
             }));
             audioNode.title = `${node.title || "视频"} · 音轨`;
             const outputs = [silentVideo, audioNode];
             const outputIds = new Set(outputs.map((item) => item.id));
             const links = outputs.map((item) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: item.id }));
-            nodesRef.current = [...nodesRef.current, ...outputs];
+            const updatedCurrent = resolvedDurationMs > 0 && !node.metadata?.durationMs
+                ? nodesRef.current.map((item) => item.id === node.id ? { ...item, metadata: { ...item.metadata, durationMs: resolvedDurationMs } } : item)
+                : nodesRef.current;
+            nodesRef.current = [...updatedCurrent, ...outputs];
             connectionsRef.current = [...connectionsRef.current, ...links];
             setNodes(nodesRef.current);
             setConnections(connectionsRef.current);
+            selectedNodeIdsRef.current = outputIds;
             pageUi.getState().setSelectedNodeIds(outputIds);
             pageUi.getState().setSelectedConnectionId(null);
-            const savedAssets = await operation.wait(persistMediaNodes(outputs, links, {}));
+            const savedAssets = await operation.wait(persistMediaNodes(outputs, links, { signal: operation.signal }));
             if (outputs.some((output) => !savedAssets.get(output.id))) throw new Error("分离结果尚未确认保存，请重试；不要将当前节点视为已保存的成品");
             operation.run(() => progress.done("已生成并保存无声视频和独立音轨"));
             message.success("已生成并保存无声视频和独立音轨，原视频已保留");
@@ -413,14 +470,18 @@ export function useCanvasVideoTools({
             operation.run(() => progress.fail(details));
             modal.error({ title: "音视频分离未完成", content: details, okText: "知道了" });
         }
-    }, [beginMediaOperation, pageUi, projectId, connectionsRef, message, modal, nodesRef, persistMediaNodes, setConnections, setNodes, startUploadStatus]);
+    }, [beginMediaOperation, pageUi, projectId, connectionsRef, message, modal, nodesRef, persistMediaNodes, selectedNodeIdsRef, setConnections, setNodes, startUploadStatus]);
 
     // 音视频分离始终处理整段视频，直接生成独立音轨节点，不再打开范围选择弹窗。
     const extractAudioFromVideo = useCallback((node: CanvasNodeData) => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
-        if (!node.metadata?.content) {
+        if (!node.metadata?.content && !node.metadata?.storageKey) {
             message.warning("视频节点为空，无法进行音视频分离");
+            return;
+        }
+        if (!canUseNativeVideoEditTools()) {
+            message.warning(NATIVE_FFMPEG_REQUIRED_MESSAGE);
             return;
         }
         if (segmentRunningRef.current) return;
@@ -428,21 +489,13 @@ export function useCanvasVideoTools({
         setSegmentRunningMode("audio");
         pageUi.getState().setHoveredNodeId(null);
         pageUi.getState().setToolbarNodeId(null);
-        const video = document.querySelector<HTMLVideoElement>(`[data-node-id="${CSS.escape(node.id)}"] video`);
-        const durationMs = resolveCanvasVideoDurationMs(node.metadata.durationMs, video?.duration);
-        if (!durationMs || durationMs <= 0) {
-            segmentRunningRef.current = false;
-            setSegmentRunningMode(null);
-            message.warning("视频时长尚未就绪，无法分离整段音频，请稍后重试");
-            return;
-        }
-        return runExtractVideoAudio(node, { startMs: 0, endMs: durationMs }).finally(() => {
+        return runExtractVideoAudio(node).finally(() => {
             if (operation.isCurrent()) {
                 segmentRunningRef.current = false;
                 setSegmentRunningMode(null);
             }
         });
-    }, [beginMediaOperation, pageUi, projectId, message, runExtractVideoAudio, setSegmentRunningMode]);
+    }, [beginMediaOperation, pageUi, message, runExtractVideoAudio, setSegmentRunningMode]);
 
     const extractPureAudioNodeFromVideo = useCallback(async (node: CanvasNodeData) => {
         const operation = beginMediaOperation();
@@ -504,6 +557,40 @@ export function useCanvasVideoTools({
         }
     }, [beginMediaOperation, connectionsRef, message, modal, nodesRef, pageUi, persistMediaNodes, selectedNodeIdsRef, setConnections, setNodes, startUploadStatus]);
 
+    // 本地 FFmpeg 程序化自动拆镜：直接复用后端 canvas.video.split_shots 生成子视频、关键帧与分镜表。
+    const splitVideoShotsFromNode = useCallback((node: CanvasNodeData) => {
+        const operation = beginMediaOperation();
+        if (!operation.isCurrent()) return;
+        if (!node.metadata?.content && !node.metadata?.storageKey) {
+            message.warning("视频节点为空，无法自动拆镜");
+            return;
+        }
+        if (!canUseNativeVideoEditTools()) {
+            message.warning(NATIVE_FFMPEG_REQUIRED_MESSAGE);
+            return;
+        }
+        if (segmentRunningRef.current) return;
+        segmentRunningRef.current = true;
+        setSegmentRunningMode("split_shots");
+        pageUi.getState().setHoveredNodeId(null);
+        pageUi.getState().setToolbarNodeId(null);
+        return runCanvasVideoSplitShots({
+            projectId,
+            node,
+            operation,
+            pageUi,
+            startUploadStatus,
+            message,
+            modal,
+        }).finally(() => {
+            operation.dispose();
+            if (operation.isCurrent()) {
+                segmentRunningRef.current = false;
+                setSegmentRunningMode(null);
+            }
+        });
+    }, [beginMediaOperation, message, modal, pageUi, projectId, startUploadStatus]);
+
     const mergeVideosByIds = useCallback(async (videoNodeIds: string[]) => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
@@ -520,12 +607,25 @@ export function useCanvasVideoTools({
             message.warning("请至少选择两个已有视频");
             return;
         }
+        if (!canUseNativeVideoEditTools()) {
+            message.warning(NATIVE_FFMPEG_REQUIRED_MESSAGE);
+            return;
+        }
+        const orderedSourceIds = videos.map((node) => node.id);
+        const existingMergeSlot = nodesRef.current.filter((item) => {
+            if (item.metadata?.videoEditOperation !== "concat") return false;
+            const prevIds = item.metadata?.videoMergeSourceNodeIds || [];
+            return prevIds.length === orderedSourceIds.length && prevIds.every((id, index) => id === orderedSourceIds[index]);
+        }).length;
         mergeVideoRunningRef.current = true;
-        setMergeVideoProgress({ phase: "reading", progress: 0 });
+        setMergeVideoProgress({ phase: "encoding", progress: 35 });
         try {
-            const blob = await operation.wait(mergeVideos(videos.map((node) => ({ id: node.id, url: node.metadata?.content, storageKey: node.metadata?.storageKey })), (value) => operation.run(() => setMergeVideoProgress(value))));
-            setMergeVideoProgress({ phase: "saving", progress: 98 });
-            const uploaded = await operation.wait(storeGeneratedVideo({ blob }));
+            const uploaded = await operation.wait(deriveMergedVideosViaBackend(videos, {
+                idempotencyKey: `video-merge:${projectId}:${orderedSourceIds.join(",")}:${existingMergeSlot}`,
+                signal: operation.signal,
+                canvasId: projectId,
+            }));
+            setMergeVideoProgress({ phase: "saving", progress: 92 });
             const size = fitNodeSize(uploaded.width || 1280, uploaded.height || 720, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
             const left = Math.max(...videos.map((node) => node.position.x + node.width)) + 120;
             const top = Math.min(...videos.map((node) => node.position.y));
@@ -568,9 +668,9 @@ export function useCanvasVideoTools({
     const mergeSelectedVideos = useCallback(() => mergeVideosByIds(Array.from(selectedNodeIdsRef.current)), [mergeVideosByIds, selectedNodeIdsRef]);
 
     return {
-        clearDeletedVideoNodes, videoCropNodeId, setVideoCropNodeId, cropVideoNode, closeFrameDialog, extractAudioFromVideo, extractPureAudioNodeFromVideo, extractingAudioNodeId, extractVideoFrameAt, extractVideoFrames,
+        clearDeletedVideoNodes, videoCropNodeId, setVideoCropNodeId, cropVideoNode, closeFrameDialog, extractAudioFromVideo, extractPureAudioNodeFromVideo, splitVideoShotsFromNode, extractingAudioNodeId, extractVideoFrameAt, extractVideoFrames,
         extractingVideoFramesNodeId, frameDialogNodeId, setFrameDialogNodeId, mergeSelectedVideos, mergeVideosByIds,
         mergeVideoProgress, segmentRunningMode, inlineTrimNodeId, inlineTrimRunning, setInlineTrimNodeId,
-        openInlineVideoTrim, openVideoCrop, closeInlineVideoTrim, confirmInlineVideoTrim,
+        openInlineVideoTrim, openVideoCrop, closeInlineVideoTrim, confirmInlineVideoTrim, confirmInlineVideoSplit,
     };
 }
