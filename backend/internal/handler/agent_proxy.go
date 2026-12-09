@@ -647,7 +647,7 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 			failService(c, pinErr)
 			return
 		}
-		if len(refs) > 0 || len(pins) > 0 {
+		if len(refs) > 0 || len(pins) > 0 || len(payload.Attachments) > 0 {
 			if missingAssistantHost(c, host) {
 				return
 			}
@@ -673,7 +673,7 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 				fail(c, http.StatusConflict, app.BadAuthRequest("这一轮已经结束，请发送新消息"))
 				return
 			}
-			input := assistantTurnInput(nil, refs)
+			input := assistantTurnInputWithAttachments(nil, refs, payload.Attachments)
 			input.SkillPins = pins
 			if err := svc.AssistantTurns().Extend(c.GetString("agentUserId"), payload.CanvasID, active.TurnID, input); err != nil {
 				failService(c, err)

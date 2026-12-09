@@ -140,20 +140,21 @@ func (s *Service) Begin(userID, canvasID, turnID string, input Input) (int64, er
 		}
 		associatedAssets, associatedTasks := AssociatedReferences(raw)
 		rec = Record{
-			PermissionMode:      Mode(input.PermissionMode),
-			TurnID:              id,
-			UserID:              userID,
-			CanvasID:            canvasID,
-			RevisionBefore:      DocumentRevision(doc),
-			CreatedAt:           s.now(),
-			State:               StateOpen,
-			Document:            raw,
-			SelectedNodeIDs:     uniqueSorted(input.SelectedNodeIDs),
-			ReferencedAssetIDs:  uniqueSorted(input.AssetIDs),
-			ReferencedCanvasIDs: uniqueSorted(input.CanvasIDs),
-			AssociatedAssetIDs:  associatedAssets,
-			AssociatedTaskIDs:   associatedTasks,
-			SkillPins:           SortedSkillPins(input.SkillPins),
+			PermissionMode:        Mode(input.PermissionMode),
+			TurnID:                id,
+			UserID:                userID,
+			CanvasID:              canvasID,
+			RevisionBefore:        DocumentRevision(doc),
+			CreatedAt:             s.now(),
+			State:                 StateOpen,
+			Document:              raw,
+			SelectedNodeIDs:       uniqueSorted(input.SelectedNodeIDs),
+			ReferencedAssetIDs:    uniqueSorted(input.AssetIDs),
+			ReferencedCanvasIDs:   uniqueSorted(input.CanvasIDs),
+			ReferencedResourceIDs: uniqueSorted(input.ResourceIDs),
+			AssociatedAssetIDs:    associatedAssets,
+			AssociatedTaskIDs:     associatedTasks,
+			SkillPins:             SortedSkillPins(input.SkillPins),
 		}
 		inserted, insErr := s.store.Insert(tx, recordToModel(rec, s.now()))
 		if insErr != nil {
@@ -287,6 +288,10 @@ func (s *Service) ScopeForHost(userID, turnID string) (Scope, bool, error) {
 	if err != nil {
 		return Scope{}, false, err
 	}
+	sessionResources, err := s.sessionResourceIDs(rec)
+	if err != nil {
+		return Scope{}, false, err
+	}
 	// Active pins authorize exact resources on a continued round without
 	// confusing the historical transcript union with the current selection.
 	activePins := []skills.Pin{}
@@ -311,11 +316,36 @@ func (s *Service) ScopeForHost(userID, turnID string) (Scope, bool, error) {
 		CanvasID:         rec.CanvasID,
 		AssetIDs:         uniqueSorted(append(append([]string{}, rec.ReferencedAssetIDs...), rec.AssociatedAssetIDs...)),
 		CanvasIDs:        uniqueSorted(rec.ReferencedCanvasIDs),
+		ResourceIDs:      uniqueSorted(append(append([]string{}, rec.ReferencedResourceIDs...), sessionResources...)),
 		TaskIDs:          uniqueSorted(taskIDs),
 		SkillPins:        SortedSkillPins(rec.SkillPins),
 		ActiveSkillPins:  activePins,
 		SessionSkillPins: sessionPins,
 	}, true, nil
+}
+
+// sessionResourceIDs returns resource IDs attached in earlier rounds of the
+// same Durable conversation, owner, and canvas so follow-up turns can read them
+// without crossing project boundaries.
+func (s *Service) sessionResourceIDs(rec Record) ([]string, error) {
+	if strings.TrimSpace(rec.DurableSessionID) == "" || s.store.DB() == nil {
+		return nil, nil
+	}
+	var rows []model.AssistantTurn
+	if err := s.store.DB().Select("turn_id", "referenced_resource_ids").
+		Where("user_id = ? AND canvas_id = ? AND durable_session_id = ? AND turn_id <> ? AND referenced_resource_ids <> ''", rec.UserID, rec.CanvasID, rec.DurableSessionID, rec.TurnID).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, row := range rows {
+		values, err := decodeStringList(row.ReferencedResourceIDs)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, values...)
+	}
+	return uniqueSorted(ids), nil
 }
 
 // sessionSkillPins returns the exact pins of other rounds bound to the same

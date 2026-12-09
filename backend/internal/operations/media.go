@@ -140,23 +140,30 @@ func registerMediaOps(r *Registry) {
 }
 
 func resolveMediaResource(ctx *Context, args mediaArgs) (string, error) {
-	if strings.TrimSpace(args.CanvasID) == "" || (args.NodeID == "") == (args.AssetID == "") {
-		return "", InvalidArg("invalid_media_target", "指定 canvasId 和一个 nodeId 或 assetId")
+	canvasID := strings.TrimSpace(args.CanvasID)
+	nodeID := strings.TrimSpace(args.NodeID)
+	assetID := strings.TrimSpace(args.AssetID)
+	resourceID := strings.TrimSpace(args.ResourceID)
+	if canvasID == "" || (nodeID != "" && assetID != "") || (nodeID == "" && assetID == "" && resourceID == "") {
+		return "", InvalidArg("invalid_media_target", "指定 canvasId 和一个 nodeId、assetId 或已附带 resourceId")
 	}
-	// Read the owned canvas even for asset targets; scope authorization is enforced
+	// Read the owned canvas even for asset/resource targets; scope authorization is enforced
 	// by the registry before this function, not by model-provided claims.
-	raw, err := ctx.Domain.UserCanvasProject(ctx.UserID, args.CanvasID)
+	raw, err := ctx.Domain.UserCanvasProject(ctx.UserID, canvasID)
 	if err != nil {
 		return "", mapDomainError(err)
+	}
+	if nodeID == "" && assetID == "" {
+		return resourceID, nil
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return "", AsError(err)
 	}
 	var target any
-	if args.NodeID != "" {
+	if nodeID != "" {
 		for _, candidate := range canvasNodes(doc) {
-			if node, ok := candidate.(map[string]any); ok && node["id"] == args.NodeID {
+			if node, ok := candidate.(map[string]any); ok && node["id"] == nodeID {
 				target = node
 				break
 			}
@@ -165,7 +172,7 @@ func resolveMediaResource(ctx *Context, args mediaArgs) (string, error) {
 			return "", PermissionDenied("node_not_in_canvas", "节点不属于指定画布")
 		}
 	} else {
-		asset, err := ctx.Domain.OwnedAsset(ctx.UserID, args.AssetID)
+		asset, err := ctx.Domain.OwnedAsset(ctx.UserID, assetID)
 		if err != nil {
 			return "", mapDomainError(err)
 		}
@@ -178,11 +185,11 @@ func resolveMediaResource(ctx *Context, args mediaArgs) (string, error) {
 	}
 	ids := map[string]bool{}
 	collectMediaResourceIDs(target, ids)
-	if args.ResourceID != "" {
-		if !ids[args.ResourceID] {
+	if resourceID != "" {
+		if !ids[resourceID] {
 			return "", PermissionDenied("media_not_referenced", "这个资源未关联到指定素材或节点")
 		}
-		return args.ResourceID, nil
+		return resourceID, nil
 	}
 	if len(ids) != 1 {
 		return "", InvalidArg("media_resource_required", "目标必须有一个媒体资源，或指定其关联的 resourceId")

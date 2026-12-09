@@ -20,12 +20,14 @@ const preferencesFileName = "workspace-preferences.json"
 type Preferences struct {
 	VideoDefaultAudio string `json:"videoDefaultAudio"`
 	AssistantModel    string `json:"assistantModel"`
+	CanvasAgentFollow bool   `json:"canvasAgentFollow"`
 }
 
 // Patch is a partial update; nil fields remain unchanged.
 type Patch struct {
 	VideoDefaultAudio *string `json:"videoDefaultAudio,omitempty"`
 	AssistantModel    *string `json:"assistantModel,omitempty"`
+	CanvasAgentFollow *bool   `json:"canvasAgentFollow,omitempty"`
 }
 
 type storedEnvelope struct {
@@ -47,7 +49,7 @@ func (e validationError) Unwrap() error { return ErrValidation }
 func validationErr(msg string) error    { return validationError{msg: msg} }
 
 func DefaultPreferences() Preferences {
-	return Preferences{VideoDefaultAudio: "model"}
+	return Preferences{VideoDefaultAudio: "model", CanvasAgentFollow: true}
 }
 
 func normalizeAssistantModel(value string) string {
@@ -61,6 +63,7 @@ func normalizePreferences(in Preferences) Preferences {
 		out.VideoDefaultAudio = strings.ToLower(strings.TrimSpace(in.VideoDefaultAudio))
 	}
 	out.AssistantModel = normalizeAssistantModel(in.AssistantModel)
+	out.CanvasAgentFollow = in.CanvasAgentFollow
 	return out
 }
 
@@ -93,6 +96,9 @@ func applyPatch(current Preferences, patch Patch) (Preferences, error) {
 			return current, validationErr("助手模型格式无效")
 		}
 		next.AssistantModel = value
+	}
+	if patch.CanvasAgentFollow != nil {
+		next.CanvasAgentFollow = *patch.CanvasAgentFollow
 	}
 	return next, nil
 }
@@ -162,6 +168,14 @@ func (s *Store) ensureLoaded(userID string, state *userState) error {
 			return fmt.Errorf("工作区偏好配置文件已损坏: %w", err)
 		}
 		prefs = normalizePreferences(envelope.Preferences)
+		var raw struct {
+			Preferences map[string]json.RawMessage `json:"preferences"`
+		}
+		if json.Unmarshal(body, &raw) == nil {
+			if _, exists := raw.Preferences["canvasAgentFollow"]; !exists {
+				prefs.CanvasAgentFollow = true
+			}
+		}
 		revision = envelope.Revision
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return fmt.Errorf("无法读取工作区偏好配置: %w", readErr)

@@ -2,12 +2,14 @@ import { useCallback, useRef, useState } from "react";
 
 import { confirmAssistantProduction, confirmAssistantProposalRunnable, type AssistantGenerationProposal } from "@/services/api/agent-assistant";
 import { armAssistantContinuation, registerAssistantSubmission } from "@/services/api/assistant-continuation";
-import { refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
+import { hasUnconfirmedCanvasEdits, refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
+import { hydrateLocalModelConfig } from "@/services/local-model-config-hydrator";
+import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import type { Skill } from "@/services/api/skills";
 import type { CanvasConnection, CanvasNodeData } from "@/types/canvas";
 
 import { executeAssistantProposal } from "./canvas-assistant-proposal-execution";
-import { AssistantProposalBlockedError, prepareAssistantProposalSnapshot } from "./canvas-assistant-proposal-snapshot";
+import { AssistantProposalBlockedError, prepareAssistantProposalSnapshot, type ConfirmedGenerationInputs, type ProposalSourceState } from "./canvas-assistant-proposal-snapshot";
 import { recordAssistantProposalCanvasRejection, readAssistantProposalSourceState, readPersistedAssistantProposalSource } from "./canvas-assistant-proposal-source";
 import { useCanvasOwnerLifetime } from "./canvas-owner-epoch";
 import type { CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
@@ -26,6 +28,81 @@ type UseCanvasAssistantProposalOptions = {
     continuePlan?: boolean;
     onContinuationArmed?: () => void;
 };
+
+type PrepareProposalCatchupDeps = {
+    hasUnconfirmedEdits?: (canvasId: string) => boolean;
+    refreshCanvas?: (canvasId: string) => Promise<unknown>;
+    refreshModelConfig?: () => Promise<unknown>;
+    readStoreProject?: (canvasId: string) => { revision?: number; summaryOnly?: boolean; nodes: CanvasNodeData[]; connections: CanvasConnection[] } | undefined;
+};
+
+/**
+ * Refresh only when the local store is merely behind the backend and has no
+ * unconfirmed edits. This keeps a silent catalog/model revision bump from
+ * turning a valid proposal into a false settings_changed rejection.
+ */
+export async function prepareProposalSnapshotWithCanvasCatchup(
+    proposal: AssistantGenerationProposal,
+    canvasId: string,
+    readCurrent: () => ProposalSourceState,
+    readPersisted: Parameters<typeof prepareAssistantProposalSnapshot>[2],
+    deps: PrepareProposalCatchupDeps = {},
+    options: Parameters<typeof prepareAssistantProposalSnapshot>[3] = {},
+): Promise<ConfirmedGenerationInputs> {
+    const hasUnconfirmed = deps.hasUnconfirmedEdits ?? hasUnconfirmedCanvasEdits;
+    const refreshCanvas = deps.refreshCanvas ?? refreshLocalCanvasProjectIfChanged;
+    const refreshModelConfig = deps.refreshModelConfig ?? hydrateLocalModelConfig;
+    const readStoreProject = deps.readStoreProject ?? ((id: string) => useCanvasStore.getState().projects.find((item) => item.id === id));
+    const initial = readCurrent();
+    const expectedRevision = proposal.source?.canvasRevision;
+    const expectedModelConfigRevision = proposal.source?.modelConfigRevision;
+    let caughtUp: { revision: number; nodes: CanvasNodeData[]; connections: CanvasConnection[] } | null = null;
+    if (
+        typeof expectedRevision === "number"
+        && Number.isSafeInteger(expectedRevision)
+        && !initial.canvasHasUnconfirmedEdits
+        && !hasUnconfirmed(canvasId)
+        && initial.canvasRevision < expectedRevision
+    ) {
+        await refreshCanvas(canvasId);
+        const refreshed = readStoreProject(canvasId);
+        if (
+            refreshed
+            && !(refreshed as { summaryOnly?: boolean }).summaryOnly
+            && typeof refreshed.revision === "number"
+            && refreshed.revision > initial.canvasRevision
+        ) {
+            caughtUp = { revision: refreshed.revision, nodes: refreshed.nodes, connections: refreshed.connections };
+        }
+    }
+    const currentModelState = readCurrent();
+    if (
+        typeof expectedModelConfigRevision === "number"
+        && Number.isSafeInteger(expectedModelConfigRevision)
+        && !currentModelState.modelConfigHasUnconfirmedEdits
+        && currentModelState.modelConfigRevision < expectedModelConfigRevision
+    ) {
+        await refreshModelConfig();
+    }
+    return prepareAssistantProposalSnapshot(
+        proposal,
+        () => {
+            const current = readCurrent();
+            if (
+                caughtUp
+                && !current.canvasHasUnconfirmedEdits
+                && current.canvasRevision === caughtUp.revision
+                && current.nodes === initial.nodes
+                && current.connections === initial.connections
+            ) {
+                return { ...current, nodes: caughtUp.nodes, connections: caughtUp.connections };
+            }
+            return current;
+        },
+        readPersisted,
+        options,
+    );
+}
 
 export function useCanvasAssistantProposal({
     projectId,
@@ -73,10 +150,12 @@ export function useCanvasAssistantProposal({
                 const confirmationKey = `${owner.canvasId}:${turnId}:${proposalId}`;
                 void (async () => {
                     if (!attemptedProductionsRef.current.has(confirmationKey)) {
-                        await prepareAssistantProposalSnapshot(
+                        await prepareProposalSnapshotWithCanvasCatchup(
                             proposal,
+                            owner.canvasId,
                             () => readAssistantProposalSourceState(owner.canvasId, nodesRef.current, connectionsRef.current, addedSkillsRef.current),
                             () => readPersistedAssistantProposalSource(owner.canvasId),
+                            {},
                             { checkSettings: false },
                         );
                     }
@@ -107,8 +186,9 @@ export function useCanvasAssistantProposal({
                 isHandled: handledRef.current.has(proposal.proposalId),
                 confirmRunnable: () => confirmAssistantProposalRunnable(turnId, proposal.proposalId, owner.canvasId),
                 prepare: async () => {
-                    const snapshot = await prepareAssistantProposalSnapshot(
+                    const snapshot = await prepareProposalSnapshotWithCanvasCatchup(
                         proposal,
+                        owner.canvasId,
                         () => readAssistantProposalSourceState(owner.canvasId, nodesRef.current, connectionsRef.current, addedSkillsRef.current),
                         () => readPersistedAssistantProposalSource(owner.canvasId),
                     ).catch(error => {

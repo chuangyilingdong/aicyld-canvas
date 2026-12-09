@@ -46,7 +46,10 @@ describe("助手前端接线", () => {
     test("界面文案使用用户语，不出现实现者术语", () => {
         // 只看会渲染给用户的字符串字面量，避免把 DOM 变量名当成文案。
         const files = [copy, sidebar, composer, turn];
-        const userFacing = files.flatMap(source_string_literals).filter((text) => /[一-鿿]/.test(text));
+        const userFacing = files.flatMap(source_string_literals)
+            .filter((text) => /[一-鿿]/.test(text))
+            // 这个轻量提取器不解析语法；超长或跨行结果通常是模板字符串里的代码片段。
+            .filter((text) => text.length < 400 && !text.includes("\n"));
         expect(userFacing.length).toBeGreaterThan(10);
         for (const text of userFacing) {
             // BeefAPI 是用户自己的账户名称，属于产品名，不是实现细节；
@@ -60,7 +63,8 @@ describe("助手前端接线", () => {
 
     test("回合落地后画布立刻拉取最新内容，并点亮改动过的节点", () => {
         expect(hook).toContain("onCanvasChanged");
-        expect(project).toContain("refreshLocalCanvasProjectIfChanged(canvasId).then(() => highlightAssistantNodes(");
+        expect(project).toContain("if (liveFollowActiveRef.current) return;");
+        expect(project).toContain("highlightAssistantNodes(containerRef.current, changedNodeIds, { preserveLive: true });");
     });
 
     test("发送时冻结选中对象快照，不随后续选择变化", () => {

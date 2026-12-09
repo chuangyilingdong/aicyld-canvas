@@ -85,7 +85,7 @@ export type AssistantCanvasChange = Omit<AssistantTurnChange, "canvasChanges"> &
 export type GenerationOrderTargetView = {
     nodeId: string;
     title: string;
-    kind: "image" | "video" | "audio";
+    kind: "image" | "video" | "audio" | "mixed";
     model?: string;
     modelKey: string;
     pricing?: unknown;
@@ -137,6 +137,7 @@ export type AssistantGenerationProposal = {
     targets?: GenerationOrderTargetView[];
     order?: GenerationOrder;
     production?: { targets: { nodeId: string; title: string; kind: "image" | "video" | "audio"; modelKey: string; prompt: string; parameters: Record<string,string>; metadata?: Record<string, unknown>; referenceNodeIds: string[] }[] };
+    regenerate?: boolean;
     source?: { canvasId: string; canvasRevision: number; modelConfigRevision: number };
 };
 
@@ -267,9 +268,17 @@ export type AssistantActiveSessionSummary = {
     pendingApprovalCount?: number;
 };
 
+export type CanvasActiveTaskSummary = {
+    canvasId: string;
+    runningCount: number;
+    queuedCount: number;
+    totalCount: number;
+};
+
 export type AssistantActiveSummaryResponse = {
     sessions: AssistantActiveSessionSummary[];
     pendingApprovals: AssistantPendingApproval[];
+    activeTasks?: CanvasActiveTaskSummary[];
     hostReachable?: boolean;
 };
 
@@ -280,6 +289,7 @@ export type AssistantPendingApproval = {
     turnId?: string;
     durableTaskId?: number;
     toolCallId?: string;
+    callId?: string;
     toolName: string;
     opName?: string;
     kind?: string;
@@ -292,6 +302,10 @@ export type AssistantPendingApproval = {
     estimatedCny?: number;
     unquotedCount?: number;
     suggestedCapCny?: number;
+    targetDigest?: string;
+    details?: Record<string, unknown>;
+    batchApproveEligible?: boolean;
+    batchApproveBlocker?: string;
     status?: string;
     createdAt?: string;
 };
@@ -422,6 +436,7 @@ export async function getAssistantActiveSummary(options?: { signal?: AbortSignal
     return {
         sessions: Array.isArray(data?.sessions) ? data.sessions : [],
         pendingApprovals: Array.isArray(data?.pendingApprovals) ? data.pendingApprovals : [],
+        activeTasks: Array.isArray(data?.activeTasks) ? data.activeTasks : [],
         hostReachable: data?.hostReachable !== false,
     };
 }
@@ -431,6 +446,14 @@ export async function decideAssistantApproval(proposalId: string, payload: { dec
         `/assistant/approvals/${encodeURIComponent(proposalId)}/decide`,
         payload,
         { ...(await uiSessionConfig()), timeout: 30_000 },
+    );
+}
+
+export async function decideAssistantApprovalsBatch(proposalIds: string[], payload: { decision: "approve" | "reject"; reason?: string }) {
+    return http.post<{ approvals: AssistantPendingApproval[]; signaledCount: number; unsignaledCount: number }>(
+        "/assistant/approvals/batch-decide",
+        { proposalIds, ...payload },
+        { ...(await uiSessionConfig()), timeout: 45_000 },
     );
 }
 export async function getAgentHostStatus(): Promise<AgentHostStatus> {

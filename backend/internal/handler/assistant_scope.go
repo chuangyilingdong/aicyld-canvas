@@ -99,6 +99,26 @@ func assistantTurnInput(selected []string, references []assistantReference) app.
 	return input
 }
 
+// assistantTurnInputWithAttachments merges media attachment resource IDs after
+// ValidateAssistantAttachments has verified ownership and media readiness.
+func assistantTurnInputWithAttachments(selected []string, references []assistantReference, attachments []app.AssistantAttachment) app.AssistantTurnInput {
+	input := assistantTurnInput(selected, references)
+	if len(attachments) == 0 {
+		return input
+	}
+	seen := make(map[string]bool, len(input.ResourceIDs)+len(attachments))
+	for _, id := range input.ResourceIDs {
+		seen[id] = true
+	}
+	for _, attachment := range attachments {
+		if id := strings.TrimSpace(attachment.ResourceID); id != "" && !seen[id] {
+			input.ResourceIDs = append(input.ResourceIDs, id)
+			seen[id] = true
+		}
+	}
+	return input
+}
+
 // assistantScopeForRequest 只在调用方是已鉴权内置宿主且出示了后端签发的 turnId 时
 // 返回受限范围。其他调用方（已登记客户端、owner 直连）返回 nil，保持原有工作区能力不变。
 func assistantScopeForRequest(c *gin.Context, svc assistantScopeService, userID string, hostCall bool) (*agentops.AssistantScope, string, error) {
@@ -128,6 +148,7 @@ func assistantScopeForRequest(c *gin.Context, svc assistantScopeService, userID 
 		CanvasID:       scope.CanvasID,
 		AssetIDs:       assistantIDSet(scope.AssetIDs),
 		CanvasIDs:      assistantIDSet(scope.CanvasIDs),
+		ResourceIDs:    assistantIDSet(scope.ResourceIDs),
 		TaskIDs:        assistantIDSet(scope.TaskIDs),
 		SkillPins:      assistantSkillPinSet(scope.SkillPins, scope.SessionSkillPins, scope.ActiveSkillPins),
 		SkillInstalled: func(pin skills.Pin) bool {

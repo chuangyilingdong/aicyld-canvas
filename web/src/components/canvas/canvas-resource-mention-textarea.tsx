@@ -66,20 +66,21 @@ const EMPTY_ISSUES: CanvasReferenceIssue[] = [];
 const EMPTY_REFERENCES: CanvasResourceReference[] = [];
 
 function assetPickerItem(asset: Asset): AssetLibraryPickerItem | null {
-    if (asset.kind === "model" || asset.kind === "entity") return null;
+    if (asset.kind === "model") return null;
     const imageUrl = asset.coverUrl || (asset.kind === "image" ? asset.data.dataUrl : undefined);
     const imageStorageKey = asset.kind === "image" ? asset.data.storageKey : undefined;
+    const mediaKind = asset.kind === "entity" ? "image" : asset.kind;
     return {
         id: asset.id,
         title: asset.title,
         category: normalizeAssetCategory(asset.category),
         archived: asset.status === "archived",
-        kindLabel: asset.kind === "image" ? "图片" : asset.kind === "video" ? "视频" : asset.kind === "audio" ? "音频" : "文本",
-        mediaKind: asset.kind,
+        kindLabel: asset.kind === "entity" ? "主体卡" : asset.kind === "image" ? "图片" : asset.kind === "video" ? "视频" : asset.kind === "audio" ? "音频" : "文本",
+        mediaKind,
         asset,
         imageUrl,
         imageStorageKey,
-        searchText: (asset.tags || []).join(" "),
+        searchText: [asset.title, ...(asset.tags || [])].join(" "),
     };
 }
 

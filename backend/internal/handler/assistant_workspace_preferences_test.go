@@ -20,6 +20,7 @@ func readWorkspaceVideoDefaultAudio(t *testing.T, env *assistantTestEnv) string 
 		Data struct {
 			Preferences struct {
 				VideoDefaultAudio string `json:"videoDefaultAudio"`
+				CanvasAgentFollow bool   `json:"canvasAgentFollow"`
 			} `json:"preferences"`
 		} `json:"data"`
 	}
@@ -33,6 +34,11 @@ func TestAssistantWorkspaceVideoDefaultAudioRoundTrip(t *testing.T) {
 	env := newAssistantTestEnv(t, nil)
 	if value := readWorkspaceVideoDefaultAudio(t, env); value != "model" {
 		t.Fatalf("expected model default, got %q", value)
+	}
+
+	followUpdate := env.call(t, http.MethodPatch, "/assistant/workspace-preferences", `{"canvasAgentFollow":false}`)
+	if followUpdate.Code != http.StatusOK || !strings.Contains(followUpdate.Body.String(), `"canvasAgentFollow":false`) {
+		t.Fatalf("PATCH canvas follow returned %d: %s", followUpdate.Code, followUpdate.Body.String())
 	}
 
 	update := env.call(t, http.MethodPatch, "/assistant/workspace-preferences", `{"videoDefaultAudio":"off"}`)

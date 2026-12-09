@@ -437,3 +437,109 @@ test("stale proposal replaces the inert generate action with a direct re-propose
     expect(html).toContain("按当前结果继续");
     expect(html).not.toMatch(/>生成</);
 });
+
+test("proposal cards show completed, failed and unverified states truthfully", () => {
+    const videoProposal: AssistantGenerationProposal = {
+        proposalId: "gp-status",
+        kind: "video",
+        regenerate: true,
+        nodeIds: ["vid-status"],
+        model: "video",
+        modelKey: "custom::video",
+    };
+    const turn: AssistantTurn = {
+        turnId: "turn-status",
+        userText: "重做一条视频",
+        selectedNodeIds: [],
+        reply: "请确认方案",
+        toolCalls: [],
+        change: null,
+        error: null,
+        cancelled: false,
+        createdAt: "2026-12-09",
+        proposals: [videoProposal],
+    };
+    const readyNode = {
+        id: "vid-status",
+        type: "video" as const,
+        title: "镜1 480p试样",
+        position: { x: 0, y: 0 },
+        width: 320,
+        height: 180,
+        metadata: {
+            status: "success" as const,
+            taskStatus: "succeeded" as const,
+            vquality: "480p",
+            durationMs: 5000,
+            content: "/api/resources/res-status/file",
+            storageKey: "resource:res-status",
+            taskClientOperationId: "proposal:gp-status:vid-status",
+            taskOutcome: { phase: "ready" as const, regenerate: "allowed" as const, reason: "result_ready" },
+        },
+    };
+    const doneHtml = renderToStaticMarkup(
+        <CanvasAssistantTurnView
+            turn={turn}
+            handledProposals={new Set([videoProposal.proposalId])}
+            nodes={[readyNode]}
+            onLocate={() => {}}
+            onUndo={() => {}}
+            onRunProposal={() => {}}
+            onDismissProposal={() => {}}
+        />,
+    );
+    expect(doneHtml).toContain("原地重做完成");
+    expect(doneHtml).toContain('data-tone="done"');
+    expect(doneHtml).toContain("播放预览 镜1 480p试样");
+
+    const failedHtml = renderToStaticMarkup(
+        <CanvasAssistantTurnView
+            turn={turn}
+            handledProposals={new Set([videoProposal.proposalId])}
+            nodes={[{ ...readyNode, metadata: { ...readyNode.metadata, status: "error", taskStatus: "failed", taskOutcome: { phase: "failed", regenerate: "confirm", reason: "no_result" } } }]}
+            onLocate={() => {}}
+            onUndo={() => {}}
+            onRunProposal={() => {}}
+            onDismissProposal={() => {}}
+        />,
+    );
+    expect(failedHtml).toContain("原地重做失败");
+    expect(failedHtml).toContain('data-tone="error"');
+
+    const unverifiedHtml = renderToStaticMarkup(
+        <CanvasAssistantTurnView
+            turn={turn}
+            handledProposals={new Set([videoProposal.proposalId])}
+            nodes={[{ ...readyNode, metadata: { status: "success", taskStatus: "succeeded", isBatchRoot: true, batchChildIds: ["child"], taskClientOperationId: "proposal:gp-status:vid-status" } }]}
+            onLocate={() => {}}
+            onUndo={() => {}}
+            onRunProposal={() => {}}
+            onDismissProposal={() => {}}
+        />,
+    );
+    expect(unverifiedHtml).toContain("原地重做待确认");
+    expect(unverifiedHtml).not.toContain("原地重做中");
+});
+
+test("stale feedback exposes the exact one-click re-propose action", () => {
+    const turn: AssistantTurn = {
+        turnId: "turn-repropose", userText: "继续", selectedNodeIds: [],
+        reply: "请确认", toolCalls: [], change: null, error: null, cancelled: false,
+        createdAt: "2026-12-09", proposals: [proposal],
+    };
+    const html = renderToStaticMarkup(
+        <CanvasAssistantTurnView
+            turn={turn}
+            handledProposals={new Set()}
+            proposalFeedback={{ [proposal.proposalId]: "生成设置在提出方案后改过。请让助手重新提出方案。" }}
+            nodes={[]}
+            onLocate={() => {}}
+            onUndo={() => {}}
+            onRunProposal={() => {}}
+            onReproposeProposal={() => {}}
+            onDismissProposal={() => {}}
+        />,
+    );
+    expect(html).toContain("重新提出方案");
+    expect(html).not.toMatch(/>生成</);
+});

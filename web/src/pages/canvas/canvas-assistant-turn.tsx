@@ -6,8 +6,11 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ASSISTANT_PROPOSAL_INVALIDATED_TEXT, ASSISTANT_PROPOSAL_UNDONE_TEXT, agentAssistantFailureText, type AgentToolCall, type AssistantGenerationProposal, type AssistantScriptProposal, type AssistantTurn } from "@/services/api/agent-assistant";
-import { ASSISTANT_UNDONE_INCOMPLETE_TEXT, assistantChangeSummary, assistantSkillLabel, assistantChangedNodeIds, assistantOrderTargetLines, assistantProductionProposalParts, assistantProposalText, assistantProposalProgress, assistantScriptProposalLines, assistantScriptResultStatusText, assistantTurnCanContinue, assistantUnresolvedFailures, assistantUndoFailureText, assistantVisibleReply } from "./canvas-assistant-copy";
+import { ASSISTANT_UNDONE_INCOMPLETE_TEXT, assistantChangeSummary, assistantSkillLabel, assistantChangedNodeIds, assistantOrderTargetLines, assistantProductionProposalParts, assistantProposalText, assistantProposalProgress, assistantScriptProposalLines, assistantScriptResultStatusText, assistantTurnCanContinue, assistantUnresolvedFailures, assistantUndoFailureText, assistantVisibleReply, formatAssistantMentionText } from "./canvas-assistant-copy";
 import type { CanvasNodeData } from "@/types/canvas";
+import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import type { Asset } from "@/stores/use-asset-store";
+import { useAssetStore } from "@/stores/use-asset-store";
 import { dismissedProposalKey, type AssistantTurnStatus } from "./use-canvas-assistant";
 import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
 import { portraitPriceLines, seedancePortraitModel } from "@/lib/seedance-portrait";
@@ -17,7 +20,7 @@ import { CanvasAssistantOutputs } from "./canvas-assistant-outputs";
 import { CanvasAssistantMediaFacts } from "./canvas-assistant-media-facts";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
 import { formatAssistantDiagnostics } from "@/services/diagnostics/assistant-diagnostics";
-import { resolveProposalLowResSampleAction, type ProposalLowResSampleAction } from "./canvas-assistant-director-actions";
+import { resolveProposalLowResSampleAction, resolveProposalReproposeAction, type ProposalLowResSampleAction, type ProposalReproposeAction } from "./canvas-assistant-director-actions";
 import { resolveTurnComparisonGroup, type AssistantCompareCandidate } from "./canvas-assistant-version-compare";
 import { CanvasAssistantVersionCompareCard } from "./canvas-assistant-version-compare-card";
 
@@ -34,6 +37,7 @@ type Props = {
     onLocate: (nodeIds: string[]) => void;
     onUndo: (turnId: string) => void;
     onRunProposal: (proposal: AssistantGenerationProposal, turnId: string) => void;
+    onReproposeProposal?: (action: ProposalReproposeAction) => void;
     onRequestLowResSample?: (action: ProposalLowResSampleAction) => void;
     onRunScriptProposal?: (proposal: AssistantScriptProposal, turnId: string, alwaysAllowSession: boolean) => void;
     runningScriptProposalIds?: ReadonlySet<string>;
@@ -42,6 +46,7 @@ type Props = {
     onContinue?: () => void;
     onRepropose?: () => void;
     nodes?: CanvasNodeData[];
+    references?: CanvasResourceReference[];
     onCheckResults?: (nodeIds: string[]) => void;
     onPickVersionCandidate?: (candidate: AssistantCompareCandidate, action: "upscale" | "proceed") => void;
     /** 思考区域是否展开；展开状态由调用方按回合持有，这里只负责显示。 */
@@ -66,19 +71,22 @@ export function CanvasAssistantReply({ text }: { text: string }) {
     );
 }
 
-export function CanvasAssistantUserMessage({ text, selectedCount, continuationId }: { text: string; selectedCount: number; continuationId?: string | null }) {
+export function CanvasAssistantUserMessage({ text, selectedCount, continuationId, nodes, references, assets }: { text: string; selectedCount: number; continuationId?: string | null; nodes?: readonly CanvasNodeData[]; references?: readonly CanvasResourceReference[]; assets?: readonly Asset[] }) {
+    const storeAssets = useAssetStore((state) => state.assets);
+    const resolvedAssets = assets ?? (storeAssets.length ? storeAssets : useAssetStore.getState().assets);
     if (!text && !selectedCount) return null;
     const automatic = Boolean(continuationId);
+    const visibleText = automatic ? "生成已结束，继续检查结果和制作。" : formatAssistantMentionText(text, { nodes, references, assets: resolvedAssets });
     return (
         <div className="canvas-assistant-user">
             {automatic ? <span className="canvas-assistant-chip">自动继续</span> : null}
-            <span style={{ whiteSpace: "pre-wrap" }}>{automatic ? "生成已结束，继续检查结果和制作。" : text}</span>
+            <span style={{ whiteSpace: "pre-wrap" }}>{visibleText}</span>
             {selectedCount > 0 ? <span className="canvas-assistant-meta">{automatic ? `关联了本次生成的 ${selectedCount} 个节点` : `带上了已选的 ${selectedCount} 个节点`}</span> : null}
         </div>
     );
 }
 
-export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, handledProposals, proposalFeedback, runningProposalIds, generationDisabled, onLocate, onUndo, onRunProposal, onRequestLowResSample, onRunScriptProposal, runningScriptProposalIds, scriptProposalFeedback, onDismissProposal, onContinue, onRepropose, nodes, onCheckResults, onPickVersionCandidate, reasoningOpen, onReasoningOpenChange }: Props) {
+export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, handledProposals, proposalFeedback, runningProposalIds, generationDisabled, onLocate, onUndo, onRunProposal, onReproposeProposal, onRequestLowResSample, onRunScriptProposal, runningScriptProposalIds, scriptProposalFeedback, onDismissProposal, onContinue, onRepropose, nodes, references, onCheckResults, onPickVersionCandidate, reasoningOpen, onReasoningOpenChange }: Props) {
     const { message } = App.useApp();
     const [pickedCandidateId, setPickedCandidateId] = useState<string | null>(null);
     const config = useEffectiveConfig();
@@ -86,7 +94,7 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
     const comparisonGroup = nodes?.length ? resolveTurnComparisonGroup(turn, nodes) : null;
     const changedNodeIds = assistantChangedNodeIds(turn.change);
     const changedCanvasCount = new Set(turn.change?.canvasChanges?.map(item => item.canvasId) || []).size;
-    const failedActions = assistantUnresolvedFailures(turn.toolCalls);
+    const failedActions = assistantUnresolvedFailures(turn.toolCalls, { nodes, attachments: turn.attachments });
     const undone = Boolean(status?.undone);
     const canContinue = Boolean(turn.error && assistantTurnCanContinue(turn.errorReason));
     // 停下前已经改了画布：保留改动，可在输入框确认后接着做；不自动重发。
@@ -100,16 +108,16 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
 
     return (
         <div className="canvas-assistant-turn">
-            <CanvasAssistantUserMessage text={turn.userText} selectedCount={turn.selectedNodeIds?.length ?? 0} continuationId={turn.continuationId} />
+            <CanvasAssistantUserMessage text={turn.userText} selectedCount={turn.selectedNodeIds?.length ?? 0} continuationId={turn.continuationId} nodes={nodes} references={references} />
             <CanvasAssistantAttachments attachments={turn.attachments || []} />
             {(turn.skills || []).map(skill => <span className="canvas-assistant-chip" key={skill.skillId}>{assistantSkillLabel(skill)}</span>)}
             {/* 思考过程默认折叠，与下面的正文分开；工具活动和改动卡片仍在正文之后。 */}
             <AssistantReasoning segments={turn.reasoning || []} open={Boolean(reasoningOpen)} onOpenChange={(open) => onReasoningOpenChange?.(open)} />
             {turn.reply ? <CanvasAssistantReply text={turn.reply} /> : null}
             {turn.supplementInputs?.length ? turn.supplementInputs.map((input, index) => <div key={`supplement:${index}`} className="canvas-assistant-supplement">
-                <CanvasAssistantUserMessage text={input.message} selectedCount={0} /><CanvasAssistantAttachments attachments={input.attachments || []} />
+                <CanvasAssistantUserMessage text={input.message} selectedCount={0} nodes={nodes} references={references} /><CanvasAssistantAttachments attachments={input.attachments || []} />
                 {(input.skills || []).map(skill => <span className="canvas-assistant-chip" key={skill.skillId}>{assistantSkillLabel(skill)}</span>)}
-            </div>) : (turn.supplements || []).map((text, index) => <div key={`supplement:${index}`} className="canvas-assistant-supplement"><CanvasAssistantUserMessage text={text} selectedCount={0} /></div>)}
+            </div>) : (turn.supplements || []).map((text, index) => <div key={`supplement:${index}`} className="canvas-assistant-supplement"><CanvasAssistantUserMessage text={text} selectedCount={0} nodes={nodes} references={references} /></div>)}
             <CanvasAssistantMediaFacts calls={turn.toolCalls || []} nodes={nodes} />
             {turn.outputs?.length ? <CanvasAssistantOutputs outputs={turn.outputs} /> : null}
             {comparisonGroup && !undone ? (
@@ -199,11 +207,50 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
                 const legacyProposalNote = !assistantVisibleReply(turn.reply || "") && proposal.note?.trim() ? proposal.note.trim() : "";
                 const proposalFeedbackText = proposalFeedback?.[proposal.proposalId] || "";
                 const needsReproposal = /(?:请让助手重新提出(?:生成)?方案|按当前结果继续)/.test(proposalFeedbackText);
+                const progressPhase = started ? (progress?.phase ?? "pending") : null;
+                const statusTone = progressPhase === "failed"
+                    ? "error"
+                    : progressPhase === "partial_failed" || progressPhase === "unverified"
+                        ? "pending"
+                        : progressPhase === "done"
+                            ? "done"
+                            : started
+                                ? "active"
+                                : awaitingConfirmation
+                                    ? "pending"
+                                    : "inactive";
+                const statusHeading = progressPhase === "failed"
+                    ? (proposal.regenerate ? "原地重做失败" : "生成失败")
+                    : progressPhase === "partial_failed"
+                        ? "部分失败"
+                        : progressPhase === "unverified"
+                            ? (proposal.regenerate ? "原地重做待确认" : "待确认")
+                            : progressPhase === "done"
+                                ? (proposal.regenerate ? "原地重做完成" : "已完成")
+                                : started
+                                    ? (proposal.regenerate ? "原地重做中" : "生成进行中")
+                                    : awaitingConfirmation
+                                        ? (proposal.regenerate ? "待确认 · 原地重做" : String(proposal.kind) === "mixed" ? "待确认 · 多模型方案" : "待确认 · 生成方案")
+                                        : undone
+                                            ? "已撤销"
+                                            : skipped
+                                                ? "已跳过"
+                                                : "已失效";
                 const lowResSampleAction = awaitingConfirmation && onRequestLowResSample
                     ? resolveProposalLowResSampleAction(proposal, config, nodes)
                     : null;
+                const reproposeAction = awaitingConfirmation && !running && onReproposeProposal
+                    ? resolveProposalReproposeAction(proposal, proposalFeedbackText, nodes)
+                    : null;
+                const demoteConfirmButton = Boolean(reproposeAction);
                 return (
                     <div key={proposal.proposalId} className="canvas-assistant-card">
+                        <div className="canvas-assistant-proposal-head">
+                            <span className="canvas-assistant-proposal-status-row">
+                                <span className="canvas-assistant-status-dot" data-tone={statusTone} aria-hidden="true" />
+                                <span>{statusHeading}</span>
+                            </span>
+                        </div>
                         {legacyProposalNote ? <span className="canvas-assistant-proposal-note" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{legacyProposalNote}</span> : null}
                         {productionParts ? (
                             <>
@@ -257,12 +304,16 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
                             <span className="canvas-assistant-meta" role="status">{ASSISTANT_PROPOSAL_INVALIDATED_TEXT}</span>
                         ) : (
                             <div className="canvas-assistant-card-actions">
-                                {needsReproposal ? (
+                                {reproposeAction ? (
+                                    <Button size="small" type="primary" autoInsertSpace={false} disabled={generationDisabled || running} onClick={() => onReproposeProposal?.(reproposeAction)}>
+                                        {reproposeAction.label}
+                                    </Button>
+                                ) : needsReproposal ? (
                                     <Button size="small" type="primary" autoInsertSpace={false} disabled={!onRepropose || generationDisabled || running} onClick={onRepropose}>
                                         按当前结果继续
                                     </Button>
                                 ) : (
-                                    <Button size="small" type="primary" autoInsertSpace={false} loading={running} disabled={generationDisabled || Boolean(priceError)} onClick={() => onRunProposal(proposal, turn.turnId)}>
+                                    <Button size="small" type={demoteConfirmButton ? "default" : "primary"} autoInsertSpace={false} loading={running} disabled={generationDisabled || Boolean(priceError)} onClick={() => onRunProposal(proposal, turn.turnId)}>
                                         {proposal.production ? "确认并制作整片" : "生成"}
                                     </Button>
                                 )}

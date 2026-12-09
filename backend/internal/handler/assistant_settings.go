@@ -71,7 +71,7 @@ func RegisterAssistantSettingsRoutes(r gin.IRouter, svc assistantSettingsService
 		var req workspacesettings.Patch
 		decoder := jsonDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil || (req.VideoDefaultAudio == nil && req.AssistantModel == nil) {
+		if err := decoder.Decode(&req); err != nil || (req.VideoDefaultAudio == nil && req.AssistantModel == nil && req.CanvasAgentFollow == nil) {
 			fail(c, http.StatusBadRequest, kernel.BadAuthRequest("请填写有效的工作区偏好设置"))
 			return
 		}

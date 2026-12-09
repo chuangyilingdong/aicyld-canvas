@@ -146,7 +146,7 @@ func (p *assistantTurnProxy) admit(c *gin.Context) (*assistantTurnAdmission, boo
 		failService(c, pinErr)
 		return nil, false
 	}
-	input := assistantTurnInput(payload.SelectedNodeIDs, references)
+	input := assistantTurnInputWithAttachments(payload.SelectedNodeIDs, references, payload.Attachments)
 	input.PermissionMode = assistantturns.Mode(payload.PermissionMode)
 	input.SkillPins = pins
 	userID := c.GetString("agentUserId")
