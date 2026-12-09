@@ -12,6 +12,7 @@ import { findGenerationTaskByOperation, listGenerationTasks, recoverTask, subscr
 import { useTaskDetails } from "@/hooks/use-task-details";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { getGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import { canvasNodeNeedsGenerationRecovery, consumeGenerationRecoveryRestore, isGenerationRecoveryRestored, MISSING_GENERATION_TASK_IDENTITY_DETAILS, rejectMissingGenerationSubmission } from "@/lib/canvas/canvas-project-generation";
 import { generationFailureMetadata } from "@/lib/generation-error";
@@ -241,16 +242,17 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
             if (!taskId) return;
+            const telemetry = getGenerationTaskTelemetry(taskId);
             setTaskDetail({
                 id: taskId,
-                type: "",
-                status: (node.metadata?.taskStatus as GenerationTask["status"]) || "running",
-                stage: node.metadata?.taskStage,
-                progress: node.metadata?.taskProgress,
-                prompt: node.metadata?.prompt || "",
-                attempts: 1,
-                createdAt: node.metadata?.taskCreatedAt || new Date().toISOString(),
-                updatedAt: node.metadata?.taskUpdatedAt || new Date().toISOString(),
+                type: telemetry?.type || "",
+                status: telemetry?.status || (node.metadata?.taskStatus as GenerationTask["status"]) || "running",
+                stage: telemetry?.stage ?? node.metadata?.taskStage,
+                progress: telemetry?.progress ?? node.metadata?.taskProgress,
+                prompt: telemetry?.prompt || node.metadata?.prompt || "",
+                attempts: telemetry?.attempts || 1,
+                createdAt: telemetry?.createdAt || node.metadata?.taskCreatedAt || new Date().toISOString(),
+                updatedAt: telemetry?.updatedAt || new Date().toISOString(),
             });
         },
         [],

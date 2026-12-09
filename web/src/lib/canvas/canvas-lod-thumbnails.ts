@@ -7,28 +7,31 @@ import { cacheResourceImagePreviewObjectUrl, cacheResourceObjectUrl } from "@/se
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 /**
- * Small display-only bitmaps for the overview canvas. They are derived from
- * the same cached previews the DOM cards use and never replace the original
- * resource or mutate the canvas document.
+ * Small display-only bitmaps for the overview canvas. Backed by a byte-budgeted
+ * LRU (`MAX_MEMORY_BYTES`) that explicitly closes `ImageBitmap` / zeroes canvas
+ * backing stores on eviction and canvas unmount so GPU VRAM stays bounded.
  */
-export type CanvasLodThumbnail = { source: CanvasImageSource; width: number; height: number };
+export type CanvasLodThumbnail = { source: CanvasImageSource; width: number; height: number; bytes?: number };
 
 type Entry = {
     state: "pending" | "ready" | "failed";
     thumbnail?: CanvasLodThumbnail;
+    bytes: number;
     failedAt?: number;
     listeners: Set<() => void>;
 };
 
 const THUMBNAIL_MAX_SIDE = 256;
-const MAX_ENTRIES = 600;
-const MAX_PREWARM_QUEUE = 64;
+const MAX_ENTRIES = 256;
+const MAX_MEMORY_BYTES = 32 * 1024 * 1024;
+const MAX_PREWARM_QUEUE = 48;
 const MAX_CONCURRENT_LOADS = 4;
 const FAILED_RETRY_DELAY_MS = 1000;
 // Persisted preview tier shared with the DOM image cards.
-const IMAGE_PREVIEW_TIER = 512;
+const IMAGE_PREVIEW_TIER = 256;
 
 const entries = new Map<string, Entry>();
+let totalMemoryBytes = 0;
 const queue: Array<{ key: string; node: CanvasNodeData }> = [];
 const prewarmQueue: Array<{ key: string; node: CanvasNodeData }> = [];
 const prewarmQueuedKeys = new Set<string>();
@@ -36,8 +39,60 @@ let activeLoads = 0;
 let prewarmTimer: ReturnType<typeof setTimeout> | null = null;
 let redrawListener: (() => void) | null = null;
 
+function disposeThumbnail(thumbnail?: CanvasLodThumbnail) {
+    if (!thumbnail) return;
+    const source = thumbnail.source as { close?: () => void; width?: number; height?: number } | undefined;
+    if (!source) return;
+    if (typeof source.close === "function") {
+        try {
+            source.close();
+        } catch {
+            // Ignore double-close errors.
+        }
+        return;
+    }
+    if (typeof HTMLCanvasElement !== "undefined" && source instanceof HTMLCanvasElement) {
+        source.width = 0;
+        source.height = 0;
+    }
+}
+
+function deleteEntry(key: string) {
+    const entry = entries.get(key);
+    if (!entry) return;
+    entries.delete(key);
+    totalMemoryBytes = Math.max(0, totalMemoryBytes - entry.bytes);
+    disposeThumbnail(entry.thumbnail);
+    entry.thumbnail = undefined;
+    entry.bytes = 0;
+}
+
+export function clearCanvasLodThumbnails() {
+    if (prewarmTimer !== null) {
+        clearTimeout(prewarmTimer);
+        prewarmTimer = null;
+    }
+    queue.length = 0;
+    prewarmQueue.length = 0;
+    prewarmQueuedKeys.clear();
+    for (const key of [...entries.keys()]) {
+        deleteEntry(key);
+    }
+    totalMemoryBytes = 0;
+}
+
+export function getCanvasLodThumbnailMemoryStats() {
+    return { entries: entries.size, totalMemoryBytes, maxEntries: MAX_ENTRIES, maxMemoryBytes: MAX_MEMORY_BYTES };
+}
+
 export function setCanvasLodRedrawListener(listener: (() => void) | null) {
     redrawListener = listener;
+}
+
+export function isEntityCardLodThumbnailNode(node: CanvasNodeData) {
+    return node.type === CanvasNodeType.Text
+        && node.metadata?.workflowKind === "character"
+        && Boolean(node.metadata?.characterAssetId && (node.metadata?.characterCoverUrl || node.metadata?.storageKey));
 }
 
 export function canvasLodThumbnailKey(node: CanvasNodeData) {
@@ -49,6 +104,10 @@ export function canvasLodThumbnailKey(node: CanvasNodeData) {
     if (node.type === CanvasNodeType.Video) {
         const identity = metadata?.videoPreview?.storageKey || canvasNodeVideoPreviewUrl(node) || metadata?.storageKey || metadata?.content || "";
         return identity ? `video:${identity}` : "";
+    }
+    if (isEntityCardLodThumbnailNode(node)) {
+        const identity = metadata?.storageKey || metadata?.characterCoverUrl || "";
+        return identity ? `entity:${identity}` : "";
     }
     return "";
 }
@@ -86,7 +145,7 @@ export function getCanvasLodThumbnail(node: CanvasNodeData, onReady: () => void,
             if (Date.now() - (existing.failedAt || 0) < FAILED_RETRY_DELAY_MS) return "failed";
             // A transient download/decode failure must not poison the overview
             // for the rest of the session. Retry on a later visible redraw.
-            entries.delete(key);
+            deleteEntry(key);
         } else {
             existing.listeners.add(onReady);
             return null;
@@ -95,7 +154,7 @@ export function getCanvasLodThumbnail(node: CanvasNodeData, onReady: () => void,
     const canQueue = allowQueue ?? !isCanvasInteracting();
     if (!canQueue) return null;
     if (node.type === CanvasNodeType.Video && !canLoadVideoThumbnail(node)) return null;
-    const entry: Entry = { state: "pending", listeners: new Set([onReady]) };
+    const entry: Entry = { state: "pending", bytes: 0, listeners: new Set([onReady]) };
     entries.set(key, entry);
     queue.push({ key, node });
     pumpQueue();
@@ -104,11 +163,11 @@ export function getCanvasLodThumbnail(node: CanvasNodeData, onReady: () => void,
 }
 
 function evictOverflow() {
-    if (entries.size <= MAX_ENTRIES) return;
+    if (entries.size <= MAX_ENTRIES && totalMemoryBytes <= MAX_MEMORY_BYTES) return;
     for (const [key, entry] of entries) {
-        if (entries.size <= MAX_ENTRIES) break;
+        if (entries.size <= MAX_ENTRIES && totalMemoryBytes <= MAX_MEMORY_BYTES) break;
         if (entry.state === "pending") continue;
-        entries.delete(key);
+        deleteEntry(key);
     }
 }
 
@@ -125,11 +184,18 @@ function pumpQueue() {
         activeLoads += 1;
         void loadThumbnail(job.node)
             .then((thumbnail) => {
+                if (entries.get(job.key) !== entry) {
+                    disposeThumbnail(thumbnail || undefined);
+                    return;
+                }
                 entry.state = thumbnail ? "ready" : "failed";
                 entry.thumbnail = thumbnail || undefined;
+                entry.bytes = thumbnail?.bytes || 0;
+                totalMemoryBytes += entry.bytes;
                 if (!thumbnail) entry.failedAt = Date.now();
             })
             .catch(() => {
+                if (entries.get(job.key) !== entry) return;
                 entry.state = "failed";
                 entry.failedAt = Date.now();
             })
@@ -153,7 +219,8 @@ function pumpQueue() {
 export function prewarmCanvasLodThumbnails(nodes: readonly CanvasNodeData[]) {
     if (typeof window === "undefined") return;
     for (const node of nodes) {
-        if ((node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video) || (!node.metadata?.content && !node.metadata?.previewContent)) continue;
+        const isEntityCover = isEntityCardLodThumbnailNode(node);
+        if (!isEntityCover && ((node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video) || (!node.metadata?.content && !node.metadata?.previewContent))) continue;
         if (node.type === CanvasNodeType.Video && !canLoadVideoThumbnail(node)) continue;
         const key = canvasLodThumbnailKey(node);
         if (!key || entries.has(key) || prewarmQueuedKeys.has(key)) continue;
@@ -185,7 +252,7 @@ function schedulePrewarmStep() {
             const job = prewarmQueue.shift()!;
             prewarmQueuedKeys.delete(job.key);
             if (entries.has(job.key)) continue;
-            const entry: Entry = { state: "pending", listeners: new Set() };
+            const entry: Entry = { state: "pending", bytes: 0, listeners: new Set() };
             entries.set(job.key, entry);
             queue.push(job);
             pumpQueue();
@@ -203,12 +270,15 @@ async function loadThumbnail(node: CanvasNodeData): Promise<CanvasLodThumbnail |
 
 async function resolveImageThumbnailUrl(node: CanvasNodeData) {
     const metadata = node.metadata;
+    const isEntityCover = isEntityCardLodThumbnailNode(node);
     const storageKey = metadata?.storageKey || "";
-    const content = metadata?.content || "";
-    const fallback = metadata?.previewContent || (metadata?.importSource?.provider === "libtv" ? buildLibTVImagePreviewUrl(content) : content);
+    const content = isEntityCover ? (metadata?.characterCoverUrl || "") : (metadata?.content || "");
+    const fallback = isEntityCover
+        ? content
+        : (metadata?.previewContent || (metadata?.importSource?.provider === "libtv" ? buildLibTVImagePreviewUrl(content) : content));
     if (resourceIdFromStorageKey(storageKey)) {
         const large = Math.max(metadata?.naturalWidth || 0, metadata?.naturalHeight || 0) > IMAGE_PREVIEW_TIER;
-        if (large && /^image\/(jpeg|png)$/i.test(metadata?.mimeType || "")) {
+        if (large && /^image\/(jpeg|png|webp)$/i.test(metadata?.mimeType || "")) {
             return cacheResourceImagePreviewObjectUrl(storageKey, IMAGE_PREVIEW_TIER);
         }
         return cacheResourceObjectUrl(storageKey);
@@ -249,20 +319,33 @@ async function loadVideoThumbnail(node: CanvasNodeData) {
     }
 }
 
-function rasterizeSource(source: CanvasImageSource, naturalWidth: number, naturalHeight: number): CanvasLodThumbnail | null {
+async function rasterizeSource(source: CanvasImageSource, naturalWidth: number, naturalHeight: number): Promise<CanvasLodThumbnail | null> {
     if (!naturalWidth || !naturalHeight) return null;
     const ratio = Math.min(1, THUMBNAIL_MAX_SIDE / Math.max(naturalWidth, naturalHeight));
     const width = Math.max(1, Math.round(naturalWidth * ratio));
     const height = Math.max(1, Math.round(naturalHeight * ratio));
+    const estimatedBytes = width * height * 4;
+    if (typeof createImageBitmap === "function") {
+        try {
+            const bitmap = await createImageBitmap(source as ImageBitmapSource, {
+                resizeWidth: width,
+                resizeHeight: height,
+                resizeQuality: "medium",
+            });
+            return { source: bitmap, width: naturalWidth, height: naturalHeight, bytes: estimatedBytes };
+        } catch {
+            // Fall back to small canvas if createImageBitmap resize options are unsupported.
+        }
+    }
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) return null;
     context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
+    context.imageSmoothingQuality = "medium";
     context.drawImage(source, 0, 0, width, height);
-    return { source: canvas, width: naturalWidth, height: naturalHeight };
+    return { source: canvas, width: naturalWidth, height: naturalHeight, bytes: estimatedBytes };
 }
 
 async function rasterize(url: string): Promise<CanvasLodThumbnail | null> {
@@ -271,7 +354,7 @@ async function rasterize(url: string): Promise<CanvasLodThumbnail | null> {
     try {
         image.src = url;
         await image.decode();
-        return rasterizeSource(image, image.naturalWidth, image.naturalHeight);
+        return await rasterizeSource(image, image.naturalWidth, image.naturalHeight);
     } finally {
         image.src = "";
     }

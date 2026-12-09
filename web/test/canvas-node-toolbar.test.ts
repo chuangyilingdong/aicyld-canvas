@@ -147,6 +147,25 @@ describe("canvas node toolbar model", () => {
         expect(received).toEqual([node]);
     });
 
+    test("offers automatic shot splitting and blocks concurrent video processing", () => {
+        const node: CanvasNodeData = { id: "video", type: CanvasNodeType.Video, title: "原片", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { content: "video.mp4" } };
+        const received: CanvasNodeData[] = [];
+        const ctx = createNodeContext(node);
+        ctx.handlers = { onNodeSplitVideoShots: (target) => received.push(target) } as ToolbarHandlers;
+
+        const tool = resolveToolbarTools("node-hover", ctx, null).find((item) => item.id === "splitVideoShots");
+        expect(tool).toBeDefined();
+        expect(resolveNodeToolbarPlacement(tool!, ctx)).toMatchObject({ group: "more", order: 25 });
+        expect(tool?.nodeToolbar?.section).toBe("提取素材");
+        tool?.run(ctx);
+        expect(received).toEqual([node]);
+
+        ctx.splittingVideoShots = true;
+        expect(tool?.disabled?.(ctx)).toBe(true);
+        ctx.workspaceMode = "simple";
+        expect(resolveToolbarTools("node-hover", ctx, null).some((item) => item.id === "splitVideoShots")).toBe(false);
+    });
+
     test("subtitle erase task predicate and unknown-submission recovery stay operation-scoped and query-only", async () => {
         const {
             canRecoverManagedToolNode,

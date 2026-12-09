@@ -6,6 +6,7 @@ import { formatGenerationElapsed, generationProgressDisplay, generationTaskShows
 import { operationProgressView, type OperationProgress } from "@/lib/operation-progress";
 import type { GenerationTask } from "@/services/api/task-center";
 import { useGenerationDeliveryProgress } from "@/stores/use-generation-delivery-progress";
+import { useGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 type Props = {
@@ -18,14 +19,22 @@ type Props = {
 
 export function CanvasNodeGenerationProgress({ node, theme, operation, onOpenTaskDetails, onCancelTask }: Props) {
     const taskId = node.metadata?.taskId;
+    const telemetry = useGenerationTaskTelemetry(taskId);
     // Before task creation, old task controls must not act on a previous result.
     const hasTaskIdentity = operation ? Boolean(operation.target?.taskId) : Boolean(taskId) || node.metadata?.fixture === "libtv-generating";
     const canCancelLocalLoading = !operation && !taskId && Boolean(onCancelTask) && node.metadata?.status === "loading";
-    const displayTask = { status: ((hasTaskIdentity ? node.metadata?.taskStatus : undefined) || "running") as GenerationTask["status"], stage: node.metadata?.taskStage };
+    const displayTask = {
+        status: ((hasTaskIdentity ? telemetry?.status || node.metadata?.taskStatus : undefined) || "running") as GenerationTask["status"],
+        stage: telemetry?.stage ?? node.metadata?.taskStage,
+        outcome: telemetry?.outcome ?? node.metadata?.taskOutcome,
+        providerCancelStatus: telemetry?.providerCancelStatus ?? node.metadata?.taskProviderCancelStatus,
+    };
     const now = useSecondTick(hasTaskIdentity || Boolean(operation) || canCancelLocalLoading);
-    const createdAt = operation?.startedAt ?? new Date(node.metadata?.taskCreatedAt || "").getTime();
+    const taskCreatedAt = telemetry?.startedAt || telemetry?.createdAt || node.metadata?.taskCreatedAt;
+    const createdAt = operation?.startedAt ?? new Date(taskCreatedAt || "").getTime();
     const elapsed = Number.isFinite(createdAt) ? `已用 ${formatGenerationElapsed(now - createdAt)}` : "刚刚开始";
-    const progress = generationTaskShowsProgress(displayTask) && taskId && typeof node.metadata?.taskProgress === "number" ? Math.max(0, Math.min(100, Math.round(node.metadata.taskProgress))) : null;
+    const liveProgress = telemetry?.progress ?? node.metadata?.taskProgress;
+    const progress = generationTaskShowsProgress(displayTask) && taskId && typeof liveProgress === "number" ? Math.max(0, Math.min(100, Math.round(liveProgress))) : null;
     const record = progress !== null ? rememberProgressChange(taskId || node.id, progress, now) : undefined;
     const generation = generationProgressDisplay({ status: displayTask.status, progress, progressChangedAt: record?.changedAt, now, isVideo: node.type === CanvasNodeType.Video });
     const deliveryProgress = useGenerationDeliveryProgress(state => taskId ? state.byTask[taskId] : undefined);

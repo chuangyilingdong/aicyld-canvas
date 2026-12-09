@@ -7,6 +7,7 @@ import { CanvasHistoryStackBadge } from "./canvas-node-history-stack";
 import { canvasNodeFailureView } from "@/lib/canvas/canvas-node-failure-view";
 import { resolveCanvasNodeImageHistory, stepCanvasNodeImageHistory } from "@/lib/canvas/canvas-image-history";
 import { useAssetStore } from "@/stores/use-asset-store";
+import { useGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { canvasConnectionTilt } from "@/lib/canvas/canvas-connection-tilt";
@@ -149,6 +150,10 @@ export const CanvasNode = React.memo(function CanvasNode({
     onContextMenu,
 }: CanvasNodeProps) {
     const theme = canvasThemes[useActiveTheme()];
+    const taskTelemetry = useGenerationTaskTelemetry(data.metadata?.status === "loading" ? data.metadata?.taskId : undefined);
+    const liveTaskStatus = taskTelemetry?.status || data.metadata?.taskStatus;
+    const liveTaskStage = taskTelemetry?.stage ?? data.metadata?.taskStage;
+    const liveTaskProgress = taskTelemetry?.progress ?? data.metadata?.taskProgress;
     const [hovered, setHovered] = useState(false);
     const [isEditingContent, setIsEditingContent] = useState(false);
     const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -316,11 +321,11 @@ export const CanvasNode = React.memo(function CanvasNode({
             data-node-status={data.metadata?.status || "idle"}
             data-media-role={canvasMediaNodeRole(data) || undefined}
             data-result-origin={canvasMediaNodeOrigin(data) || undefined}
-            data-task-status={data.metadata?.taskStatus || undefined}
+            data-task-status={liveTaskStatus || undefined}
             data-task-id={data.metadata?.taskId || undefined}
-            data-task-cancellable={data.metadata?.status === "loading" && (data.metadata?.taskStatus === "queued" || data.metadata?.taskStatus === "running") ? "true" : "false"}
-            data-task-stage={data.metadata?.taskStage || undefined}
-            data-task-progress={typeof data.metadata?.taskProgress === "number" ? String(data.metadata.taskProgress) : undefined}
+            data-task-cancellable={data.metadata?.status === "loading" && (liveTaskStatus === "queued" || liveTaskStatus === "running") ? "true" : "false"}
+            data-task-stage={liveTaskStage || undefined}
+            data-task-progress={typeof liveTaskProgress === "number" ? String(liveTaskProgress) : undefined}
             data-subtitle-count={data.metadata?.subtitleEntries?.length ? String(data.metadata.subtitleEntries.length) : undefined}
             data-subtitle-updated-at={data.metadata?.subtitleUpdatedAt || undefined}
             data-subtitle-first-text={data.metadata?.subtitleEntries?.[0]?.text || undefined}
@@ -444,6 +449,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     <CanvasNodeContent
                         node={data}
                         theme={theme}
+                        readOnly={readOnly}
                         isEditingContent={isEditingContent}
                         textareaRef={textareaRef}
                         isBatchRoot={isBatchRoot}

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import type { GenerationTaskDeliveryProgress } from "@/services/api/task-center";
+import type { GenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import type { OperationProgress } from "@/lib/operation-progress";
 
@@ -14,6 +15,12 @@ mock.module("@/stores/use-generation-delivery-progress", () => ({
     useGenerationDeliveryProgress: <T,>(selector: (state: { byTask: typeof byTask }) => T) => selector({ byTask }),
     publishGenerationDeliveryProgress: () => {},
 }));
+const taskTelemetryByTask: Record<string, GenerationTaskTelemetry> = {};
+const taskTelemetryStore = await import("@/stores/use-generation-task-telemetry");
+mock.module("@/stores/use-generation-task-telemetry", () => ({
+    ...taskTelemetryStore,
+    useGenerationTaskTelemetry: (taskId: string | undefined) => taskId ? taskTelemetryByTask[taskId] : undefined,
+}));
 const { CanvasNodeContent } = await import("@/components/canvas/canvas-node-content");
 const { CanvasNodeGenerationProgress } = await import("@/components/canvas/canvas-node-generation-progress");
 
@@ -22,6 +29,21 @@ function render(node: CanvasNodeData) {
 }
 
 const loadingVideo: CanvasNodeData = { id: "video-1", type: CanvasNodeType.Video, title: "镜头", position: { x: 0, y: 0 }, width: 320, height: 220, metadata: { status: "loading", taskId: "task-1", taskStatus: "succeeded" } };
+
+test("生成进度从独立 telemetry store 读取，不依赖节点文档字段", () => {
+    taskTelemetryByTask["task-1"] = {
+        taskId: "task-1",
+        type: "canvas_video",
+        status: "running",
+        stage: "rendering",
+        progress: 67,
+        updatedAt: new Date().toISOString(),
+    };
+    const markup = render({ ...loadingVideo, metadata: { status: "loading", taskId: "task-1", taskStatus: undefined, taskProgress: undefined, taskStage: undefined } });
+    delete taskTelemetryByTask["task-1"];
+    expect(markup).toContain("67%");
+    expect(markup).toContain("生成中");
+});
 
 test("取回结果时节点显示进度、大小和速度，而不是「生成中」", () => {
     byTask["task-1"] = { outputIndex: 0, downloadedBytes: 12_900_000, totalBytes: 41_943_040, bytesPerSecond: 1_258_291, state: "downloading", updatedAt: Date.now() };

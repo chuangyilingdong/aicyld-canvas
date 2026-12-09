@@ -31,6 +31,7 @@ type CanvasNodeToolbarProps = {
     onIncreaseFont: (node: CanvasNodeData) => void;
     onToggleDialog: (node: CanvasNodeData) => void;
     onAnnotate: (node: CanvasNodeData) => void;
+    onColorGrade?: (node: CanvasNodeData) => void;
     onGenerateImage: (node: CanvasNodeData) => void;
     onUpload: (node: CanvasNodeData) => void;
     onDownload: (node: CanvasNodeData) => void;
@@ -50,8 +51,10 @@ type CanvasNodeToolbarProps = {
     onViewImage: (node: CanvasNodeData) => void;
     onExtractVideoFrames: (node: CanvasNodeData, preset?: "current" | "first" | "last") => void;
     onExtractAudioFromVideo: (node: CanvasNodeData) => void;
+    onSplitVideoShots?: (node: CanvasNodeData) => void;
     onTrimVideoSegments: (node: CanvasNodeData) => void;
     onSubtitleErase: (node: CanvasNodeData) => void;
+    onAudioProcessing?: (node: CanvasNodeData) => void;
     onStemSeparation?: (node: CanvasNodeData) => void;
     onVideoDubbing?: (node: CanvasNodeData) => void;
     onVideoTranslation?: (node: CanvasNodeData) => void;
@@ -59,6 +62,7 @@ type CanvasNodeToolbarProps = {
     onTimeline: (node: CanvasNodeData) => void;
     extractingVideoFrames: boolean;
     extractingAudio: boolean;
+    splittingVideoShots?: boolean;
     trimmingVideo: boolean;
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
@@ -80,6 +84,7 @@ export function CanvasNodeToolbar({
     onIncreaseFont,
     onToggleDialog,
     onAnnotate,
+    onColorGrade,
     onGenerateImage,
     onUpload,
     onDownload,
@@ -99,8 +104,10 @@ export function CanvasNodeToolbar({
     onViewImage,
     onExtractVideoFrames,
     onExtractAudioFromVideo,
+    onSplitVideoShots,
     onTrimVideoSegments,
     onSubtitleErase,
+    onAudioProcessing,
     onStemSeparation,
     onVideoDubbing,
     onVideoTranslation,
@@ -108,6 +115,7 @@ export function CanvasNodeToolbar({
     onTimeline,
     extractingVideoFrames,
     extractingAudio,
+    splittingVideoShots = false,
     trimmingVideo,
     onReversePrompt,
     onRetry,
@@ -234,6 +242,7 @@ export function CanvasNodeToolbar({
         onUpload,
         onToggleFreeResize,
         onAnnotate,
+        onColorGrade,
         onMaskEdit,
         onEmotion,
         onPortraitTexture,
@@ -273,9 +282,11 @@ export function CanvasNodeToolbar({
         onNodeViewImage: onViewImage,
         onNodeExtractVideoFrames: onExtractVideoFrames,
         onNodeExtractAudioFromVideo: onExtractAudioFromVideo,
+        onNodeSplitVideoShots: onSplitVideoShots,
         onNodeTrimVideoSegments: onTrimVideoSegments,
         onNodeCropVideo: onCrop,
         onNodeSubtitleErase: onSubtitleErase,
+        onNodeAudioProcessing: onAudioProcessing ?? (() => {}),
         onNodeStemSeparation: onStemSeparation ?? (() => {}),
         onNodeVideoDubbing: onVideoDubbing ?? (() => {}),
         onNodeVideoTranslation: onVideoTranslation ?? (() => {}),
@@ -300,6 +311,7 @@ export function CanvasNodeToolbar({
         nodeMetadata: node.metadata,
         extractingVideoFrames,
         extractingAudio,
+        splittingVideoShots,
         trimmingVideo,
         mergingVideos: false,
         addPanelOpen: false,
@@ -342,7 +354,7 @@ export function CanvasNodeToolbar({
     const processTools = compact
         ? [...inGroup("portrait"), ...inGroup("viewpoint"), ...inGroup("lighting"), ...inGroup("panorama"), ...inGroup("process"), ...(isImage ? allTools.filter((tool) => tool.id === "reversePrompt") : [])]
         : isImage
-          ? [...inGroup("process").filter((tool) => tool.id === "crop" || tool.id === "split" || tool.id === "annotation"), ...allTools.filter((tool) => tool.id === "reversePrompt")]
+          ? [...inGroup("process").filter((tool) => tool.id === "crop" || tool.id === "split" || tool.id === "annotation" || tool.id === "colorGrade"), ...allTools.filter((tool) => tool.id === "reversePrompt")]
           : inGroup("process");
     const workspaceTools = narrow ? [] : inGroup("workspace");
     const utilityTools = inGroup("utility");
