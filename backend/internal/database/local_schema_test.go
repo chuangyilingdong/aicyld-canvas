@@ -479,6 +479,19 @@ func TestTaskDiagnosticsRepairWithOccupiedMigrationVersions(t *testing.T) {
 	}
 }
 
+func TestProjectProductionPolicyMigrationAddsColumn(t *testing.T) {
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:project-production-policy?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateLocalSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if !db.Migrator().HasColumn(&model.Project{}, "ProductionPolicy") {
+		t.Fatal("project production_policy column missing after schema migration")
+	}
+}
+
 func TestAssistantTurnsMigrationFromPreviewV9(t *testing.T) {
 	db := openHistorical(t, "preview-v9")
 	var before []localSchemaMigration
@@ -502,7 +515,7 @@ func TestAssistantTurnsMigrationFromPreviewV9(t *testing.T) {
 	if err := db.Order("version").Find(&ledger).Error; err != nil {
 		t.Fatal(err)
 	}
-	if ledger[len(ledger)-1].Version != CurrentSchemaVersion || ledger[len(ledger)-1].Name != "assistant-tool-approvals" {
+	if ledger[len(ledger)-1].Version != CurrentSchemaVersion || ledger[len(ledger)-1].Name != "assistant-resource-scope" {
 		t.Fatalf("current identity: %+v", ledger[len(ledger)-1])
 	}
 	foundV10 := false

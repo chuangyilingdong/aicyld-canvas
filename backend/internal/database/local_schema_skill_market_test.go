@@ -65,8 +65,33 @@ func TestV20MarketReleaseMigrationPreservesVersionsAndLedger(t *testing.T) {
 	if err := db.Order("version").Find(&after).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(after) != len(before)+33 || !reflect.DeepEqual(before, after[:len(before)]) || after[len(before)].Version != 21 || after[len(before)].Name != "skill-market-release-metadata" || after[len(before)+4].Name != "reconcile-preview-assistant-schema" || after[len(before)+5].Name != "task-recovery-outcome" || after[len(before)+6].Name != "task-beefapi-settlement" || after[len(before)+7].Name != "managed-media-query-identity" || after[len(before)+8].Name != "skill-market-review-submissions" || after[len(before)+9].Name != "canvas-onboarding-events" || after[len(before)+10].Name != "agent-operation-query-index" || after[len(before)+11].Name != "agent-operation-result-compression" || after[len(before)+12].Name != "canvas-media-asset-identity" || after[len(before)+13].Name != "smart-film-batches" || after[len(before)+14].Name != "asset-candidate-previews" || after[len(before)+15].Name != "smart-film-production-runs" || after[len(before)+16].Name != "smart-film-production-stages" || after[len(before)+17].Name != "smart-film-orchestration-controls" || after[len(before)+18].Name != "smart-film-project-source" || after[len(before)+19].Name != "smart-film-batch-budget" || after[len(before)+20].Name != "asset-candidate-preview-history" || after[len(before)+21].Name != "project-unit-artifacts" || after[len(before)+22].Name != "smart-film-production-run-archive" || after[len(before)+23].Name != "shot-review" || after[len(before)+24].Name != "repair-video-only-stale-storyboards" || after[len(before)+25].Name != "repair-gpt-image-26-reference-capability" || after[len(before)+26].Name != "project-video-resolution" || after[len(before)+27].Name != "smart-film-atomic-budget-ledger" || after[len(before)+28].Name != "external-agent-daily-usage" || after[len(before)+29].Name != "unify-image-provider-request-id" || after[len(before)+31].Name != "assistant-production-mandates" || after[len(before)+32].Name != "assistant-tool-approvals" {
+	if len(after) != len(before)+37 || !reflect.DeepEqual(before, after[:len(before)]) {
 		t.Fatalf("migration ledger changed: %+v", after)
+	}
+	for version, name := range map[int64]string{
+		21: "skill-market-release-metadata", 25: "reconcile-preview-assistant-schema", 26: "task-recovery-outcome",
+		27: "task-beefapi-settlement", 28: "managed-media-query-identity", 29: "skill-market-review-submissions",
+		30: "canvas-onboarding-events", 31: "agent-operation-query-index", 32: "agent-operation-result-compression",
+		33: "canvas-media-asset-identity", 34: "smart-film-batches", 35: "asset-candidate-previews",
+		36: "smart-film-production-runs", 37: "smart-film-production-stages", 38: "smart-film-orchestration-controls",
+		39: "smart-film-project-source", 40: "smart-film-batch-budget", 41: "asset-candidate-preview-history",
+		42: "project-unit-artifacts", 43: "smart-film-production-run-archive", 44: "shot-review",
+		45: "repair-video-only-stale-storyboards", 46: "repair-gpt-image-26-reference-capability", 47: "project-video-resolution",
+		48: "smart-film-atomic-budget-ledger", 49: "external-agent-daily-usage", 50: "unify-image-provider-request-id",
+		51: "recovery-scan-indexes", 52: "assistant-production-mandates", 53: "assistant-tool-approvals",
+		54: "assistant-model-routes", 55: "project-production-policy", 56: "asset-folder-hierarchy",
+		57: "assistant-resource-scope",
+	} {
+		matched := false
+		for _, row := range after {
+			if row.Version == version && row.Name == name {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Fatalf("migration v%d %s missing: %+v", version, name, after)
+		}
 	}
 	if err := db.Exec("ALTER TABLE skill_versions DROP COLUMN market_release_json").Error; err != nil {
 		t.Fatal(err)

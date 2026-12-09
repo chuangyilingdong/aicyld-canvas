@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 54
+const CurrentSchemaVersion int64 = 57
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -209,6 +209,11 @@ func canonicalLocalMigrations() []localMigration {
 		{version: 54, name: "assistant-model-routes", apply: func(tx *gorm.DB) error {
 			return tx.AutoMigrate(&model.AssistantModelRoute{})
 		}},
+		{version: 55, name: "project-production-policy", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.Project{})
+		}},
+		{version: 56, name: "asset-folder-hierarchy", apply: migrateAssetFolderHierarchy},
+		{version: 57, name: "assistant-resource-scope", apply: migrateAssistantResourceScope},
 	}
 }
 
@@ -904,6 +909,11 @@ func requireReconciledSchema(db *gorm.DB) error {
 		}
 		if !exists {
 			return fmt.Errorf("本地任务工作流来源快照列缺失，请启用自动迁移")
+		}
+	}
+	if version >= 56 {
+		if err := requireAssetFolderHierarchy(db); err != nil {
+			return err
 		}
 	}
 	if version >= 24 {

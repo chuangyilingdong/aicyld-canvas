@@ -30,8 +30,8 @@ func TestAssistantToolApprovalMigrationCreatesDurableTable(t *testing.T) {
 		}
 	}
 	version, err := currentSchemaVersion(db)
-	if err != nil || version != CurrentSchemaVersion || CurrentSchemaVersion != 54 {
-		t.Fatalf("schema version = %d err=%v want=54", version, err)
+	if err != nil || version != CurrentSchemaVersion || CurrentSchemaVersion != 57 {
+		t.Fatalf("schema version = %d err=%v want=57", version, err)
 	}
 	if err := db.Migrator().DropTable(&model.AssistantToolApproval{}); err != nil {
 		t.Fatal(err)
