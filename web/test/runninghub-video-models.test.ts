@@ -11,7 +11,7 @@ const channels = JSON.parse(readFileSync(new URL("../../backend/internal/platfor
         protocol: string;
         providerModelKey?: string;
         capabilityConfig?: {
-            video?: { operations?: string[]; taskTypeConstraints?: boolean; optionalPromptOperations?: string[]; durationSupported?: boolean; references?: { maxVideos?: number; maxAudios?: number; minVideoDurationSeconds?: number; maxVideoDurationSeconds?: number } };
+            video?: { operations?: string[]; taskTypeConstraints?: boolean; optionalPromptOperations?: string[]; durationSupported?: boolean; duration?: { selection?: string; values?: number[]; default?: number }; ratios?: string[]; resolutions?: string[]; returnLastFrame?: { supported?: boolean; default?: boolean }; references?: { minImages?: number; maxImages?: number; maxVideos?: number; maxAudios?: number; minVideoDurationSeconds?: number; maxVideoDurationSeconds?: number; maxVideoTotalDurationSeconds?: number; maxAudioTotalDurationSeconds?: number } };
             audio?: { promptRequired?: boolean; references?: { minAudios?: number; maxAudios?: number; maxImages?: number; maxAudioDurationSeconds?: number } };
             text?: { references?: { maxVideos?: number; maxVideoBytes?: number } };
         };
@@ -86,6 +86,38 @@ test("Doubao Seed Audio 1.5 exposes all four documented media endpoints", () => 
         "rh-doubao-seed-audio-1.5-voice-over",
         "rh-doubao-seed-audio-1.5-dubbing",
     ]));
+});
+
+test("HappyWan Standard and Prime expose all documented video routes and limits", () => {
+    const expected = [
+        ["rh-happywan-standard-t2v", "alibaba/happywan-standard/text-to-video"],
+        ["rh-happywan-standard-i2v", "alibaba/happywan-standard/image-to-video"],
+        ["rh-happywan-standard-ref", "alibaba/happywan-standard/reference-to-video"],
+        ["rh-happywan-prime-t2v", "alibaba/happywan-prime/text-to-video"],
+        ["rh-happywan-prime-i2v", "alibaba/happywan-prime/image-to-video"],
+        ["rh-happywan-prime-ref", "alibaba/happywan-prime/reference-to-video"],
+    ];
+    for (const [model, endpoint] of expected) {
+        const item = profile("aicyld-runninghub", model);
+        expect(item?.providerModelKey).toBe(endpoint);
+        expect(item?.capabilityConfig?.video?.duration?.values).toEqual([-1, ...Array.from({ length: 44 }, (_, index) => index + 2)]);
+        expect(item?.capabilityConfig?.video?.resolutions).toEqual(["480p", "720p", "1080p"]);
+        expect(item?.capabilityConfig?.video?.returnLastFrame).toEqual({ supported: true, default: false });
+    }
+    const t2v = profile("aicyld-runninghub", "rh-happywan-prime-t2v")?.capabilityConfig?.video;
+    expect(t2v?.operations).toEqual(["text_to_video"]);
+    expect(t2v?.ratios).toEqual(expect.arrayContaining(["adaptive", "21:9"]));
+
+    const i2v = profile("aicyld-runninghub", "rh-happywan-standard-i2v")?.capabilityConfig?.video;
+    expect(i2v?.operations).toEqual(["image_to_video", "first_last_frame"]);
+    expect(i2v?.optionalPromptOperations).toEqual(["image_to_video", "first_last_frame"]);
+    expect(i2v?.references?.maxImages).toBe(2);
+
+    const reference = profile("aicyld-runninghub", "rh-happywan-prime-ref")?.capabilityConfig?.video;
+    expect(reference?.operations).toEqual(["reference_to_video", "inpaint", "extend"]);
+    expect(reference?.taskTypeConstraints).toBe(true);
+    expect(reference?.references).toMatchObject({ maxImages: 50, maxVideos: 10, maxAudios: 10, maxVideoDurationSeconds: 45, maxAudioTotalDurationSeconds: 45 });
+    expect(cn?.models).toEqual(expect.arrayContaining(expected.map(([model]) => model)));
 });
 
 test("web removes desktop-only depth capture and local whisper entry points", () => {

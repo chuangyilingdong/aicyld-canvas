@@ -499,13 +499,17 @@ func Facts(task *TaskSnapshot) map[string]any {
 			duration = audioDuration
 		}
 	}
-	if raw := firstString(config["duration"], input["duration"], metadata["duration"]); raw == "-1" {
+	autoDuration := isAutoVideoDuration(firstString(
+		config["videoSeconds"], videoParameters["videoSeconds"], input["videoSeconds"],
+		config["duration"], videoParameters["duration"], input["duration"], metadata["duration"],
+	))
+	if autoDuration {
 		duration = 1
 	}
 	if duration <= 0 {
 		duration = defaultDuration(task, modelKey)
 	}
-	if duration == 1 && firstString(config["duration"], input["duration"], metadata["duration"]) == "-1" {
+	if autoDuration && duration == 1 {
 		duration = maxDurationFor(modelKey)
 	}
 	resolution := normalizeResolution(firstString(config["vquality"], config["resolution"], videoParameters["vquality"], videoParameters["resolution"], metadata["resolution"], metadata["upscaleResolution"]))
@@ -549,6 +553,12 @@ func Facts(task *TaskSnapshot) map[string]any {
 		if milliseconds := firstFloat(raw); milliseconds > 0 {
 			sourceDuration = milliseconds / 1000
 		}
+	}
+	if sourceDuration <= 0 {
+		sourceDuration = mediaDurationSecondsFromCollections(
+			input["referenceVideos"], config["referenceVideos"],
+			input["videos"], config["videos"],
+		)
 	}
 	advancedParameters := map[string]any{}
 	if providerOptions, ok := metadata["providerOptions"].(map[string]any); ok {
@@ -736,8 +746,13 @@ func normalizeResolution(value string) string {
 	return resolution
 }
 
+func isAutoVideoDuration(value string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	return normalized == "-1" || normalized == "auto"
+}
+
 func defaultDuration(task *TaskSnapshot, modelKey string) int {
-	if strings.Contains(strings.ToLower(modelKey), "minimax-h3") {
+	if strings.Contains(strings.ToLower(modelKey), "minimax-h3") || strings.Contains(strings.ToLower(modelKey), "happywan-") {
 		return 5
 	}
 	if strings.Contains(strings.ToLower(modelKey), "seedance") {
@@ -750,10 +765,41 @@ func defaultDuration(task *TaskSnapshot, modelKey string) int {
 }
 
 func maxDurationFor(modelKey string) int {
-	if strings.Contains(strings.ToLower(modelKey), "minimax-h3") {
+	normalized := strings.ToLower(modelKey)
+	if strings.Contains(normalized, "minimax-h3") {
 		return 15
 	}
+	if strings.Contains(normalized, "happywan-") {
+		return 45
+	}
 	return 30
+}
+
+func mediaDurationSecondsFromCollections(values ...any) float64 {
+	for _, value := range values {
+		items, ok := value.([]any)
+		if !ok || len(items) == 0 {
+			continue
+		}
+		total := 0.0
+		for _, item := range items {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if milliseconds := firstFloat(entry["durationMs"]); milliseconds > 0 {
+				total += milliseconds / 1000
+				continue
+			}
+			if seconds := firstFloat(entry["durationSeconds"], entry["duration"]); seconds > 0 {
+				total += seconds
+			}
+		}
+		if total > 0 {
+			return total
+		}
+	}
+	return 0
 }
 
 func firstString(values ...any) string {
