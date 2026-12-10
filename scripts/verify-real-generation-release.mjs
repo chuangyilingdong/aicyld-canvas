@@ -90,7 +90,8 @@ export function validateReleaseReceipt(
 }
 
 export function normalizeVersion(rawVersion) {
-  return `v${String(rawVersion || '').trim().replace(/^v/, '')}`;
+  const stable = String(rawVersion || '').trim().replace(/^v/, '').split('-', 1)[0];
+  return `v${stable}`;
 }
 
 export function verifyReleaseEvidenceDirectory(cwd = process.cwd(), expectedVersion, ref) {

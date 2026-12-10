@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   computeSourceDigest,
+  normalizeVersion,
   runReleaseGate,
   validateReleaseReceipt,
   verifyReleaseEvidenceDirectory,
@@ -17,6 +18,11 @@ const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SAMPLE_DIGEST = '92acb696882e9fad8849dc2b7b71dd499ac2583fbd9bc5444dcdd4b6f6771e42';
 const SAMPLE_EVIDENCE_BYTES = Buffer.from(JSON.stringify({ version: 'v2.1.0', passed: true }));
 const SAMPLE_EVIDENCE_SHA256 = createHash('sha256').update(SAMPLE_EVIDENCE_BYTES).digest('hex');
+
+test('release receipts use the stable updater version for branded builds', () => {
+  assert.equal(normalizeVersion('v2.1.3-aicyld.232'), 'v2.1.3');
+  assert.equal(normalizeVersion(' 2.1.3 '), 'v2.1.3');
+});
 
 function validReceipt(overrides = {}) {
   return {
