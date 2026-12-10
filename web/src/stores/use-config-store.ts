@@ -1115,10 +1115,11 @@ export function normalizeModelOptionValue(value: unknown, channels: ModelChannel
 export function resolveModelChannel(config: AiConfig, value: string) {
     const decoded = decodeChannelModel(value);
     const model = decoded?.model || value;
-    const lookup = channelLookup(config.channels);
+    const channels = config.channels || [];
+    const lookup = channelLookup(channels);
     const matched = decoded ? lookup.byId.get(decoded.channelId) : lookup.byModel.get(model);
-    const identity = decoded && !matched ? null : resolveChannelModelIdentity(config.channels, model, matched);
-    return identity?.channel || matched || config.channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName) });
+    const identity = decoded && !matched ? null : resolveChannelModelIdentity(channels, model, matched);
+    return identity?.channel || matched || channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: (config.models || []).map(modelOptionName) });
 }
 
 export function logicalModelIDForConfig(config: AiConfig) {

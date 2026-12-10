@@ -55,6 +55,7 @@ test("local-mode startup restores the local model config after the session", asy
         createLocalWorkspace: () => { source: string };
         applySession: (payload: { source: string }) => Promise<void>;
         restoreModelConfig: () => Promise<void>;
+        restoreWorkspacePreferences: () => Promise<void>;
     }) => Promise<void>);
     expect(typeof initialize).toBe("function");
 
@@ -69,6 +70,7 @@ test("local-mode startup restores the local model config after the session", asy
             state.restoreCalls += 1;
             state.videoModels = ["beefapi::seedance-2.0-fast"];
         },
+        restoreWorkspacePreferences: async () => {},
     });
 
     expect(state).toEqual({ session: "local", videoModels: ["beefapi::seedance-2.0-fast"], restoreCalls: 1 });
@@ -80,6 +82,7 @@ test("local-mode startup still restores the canonical model config when browser 
         createLocalWorkspace: () => { source: string };
         applySession: (payload: { source: string }) => Promise<void>;
         restoreModelConfig: () => Promise<void>;
+        restoreWorkspacePreferences: () => Promise<void>;
     }) => Promise<void>);
     expect(typeof initialize).toBe("function");
 
@@ -89,6 +92,7 @@ test("local-mode startup still restores the canonical model config when browser 
         createLocalWorkspace: () => ({ source: "local" }),
         applySession: async () => { throw new Error("corrupt browser snapshot"); },
         restoreModelConfig: async () => { restoreCalls += 1; },
+        restoreWorkspacePreferences: async () => {},
     })).rejects.toThrow("corrupt browser snapshot");
 
     expect(restoreCalls).toBe(1);

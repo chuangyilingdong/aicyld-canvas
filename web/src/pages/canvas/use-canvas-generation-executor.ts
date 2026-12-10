@@ -346,7 +346,6 @@ export function useCanvasGenerationExecutor({
                             selectedModel = generationConfig.model;
                             const referenceLimits = usesWorkflowProvider ? undefined : modelGroupReferenceLimits(inputConfig, generationConfig.model, mode, requirements);
                             rawGenerationContext = await waitForCanvasPreparation(() => hydrateNodeGenerationContext(baseContext, projectId, domainProjectId, mode, mode === "video" && Boolean(referenceLimits?.maxAudios), !promptOnly, referenceLimits), controller.signal);
-                            console.error("E2E_CONTEXT", JSON.stringify({ projectId, liveConnections: liveConnections.length, baseVideos: baseContext.referenceVideos.length, hydratedVideos: rawGenerationContext.referenceVideos.length, connections: liveConnections }));
                             const hydratedRequirements = generationModelRequirements(mode, rawGenerationContext, sourceNode, generationConfig);
                             if (hydratedRequirements?.input) {
                                 const { imageCount = 0, videoCount = 0, audioCount = 0, characterCount = 0 } = hydratedRequirements.input;
