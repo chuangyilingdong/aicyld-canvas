@@ -456,8 +456,22 @@ export async function decideAssistantApprovalsBatch(proposalIds: string[], paylo
         { ...(await uiSessionConfig()), timeout: 45_000 },
     );
 }
-export async function getAgentHostStatus(): Promise<AgentHostStatus> {
-    const data = await http.get<AgentHostStatus>("/assistant/status");
+
+/**
+ * 与后端代理超时预算匹配，避免全局 4s 默认值把宿主冷启动误报成失败。
+ * - 状态：探测 + 冷启动宽限 -> 25s
+ * - 会话/历史只读：冷启动 + 代理读取 -> 55s
+ * - 会话切换/创建/删除/重启：停止继续任务 + 宿主转发 -> 65s
+ */
+export const ASSISTANT_STATUS_TIMEOUT_MS = 25_000;
+export const ASSISTANT_READ_TIMEOUT_MS = 55_000;
+export const ASSISTANT_MUTATION_TIMEOUT_MS = 65_000;
+
+export async function getAgentHostStatus(options?: { signal?: AbortSignal }): Promise<AgentHostStatus> {
+    const data = await http.get<AgentHostStatus>("/assistant/status", {
+        timeout: ASSISTANT_STATUS_TIMEOUT_MS,
+        signal: options?.signal,
+    });
     return data;
 }
 
@@ -477,37 +491,37 @@ export async function withAgentUiSessionRetry<T>(run: (config: { headers: { "X-B
 
 /** 重新拉起助手运行环境。失败必须抛出，界面才不会把「没启动」显示成「已就绪」。 */
 export async function restartAgentHost(): Promise<void> {
-    await withAgentUiSessionRetry((sessionConfig) => http.post<{ restarted: boolean }>("/assistant/host/restart", {}, sessionConfig));
+    await withAgentUiSessionRetry((sessionConfig) => http.post<{ restarted: boolean }>("/assistant/host/restart", {}, { ...sessionConfig, timeout: ASSISTANT_MUTATION_TIMEOUT_MS }));
 }
 
 /** 读取失败必须与空历史区分，由界面保留原内容并提供重新读取。 */
 export async function listAssistantSessions(canvasId: string): Promise<AssistantSessionList> {
-    return withAgentUiSessionRetry((sessionConfig) => http.get<AssistantSessionList>(`/assistant/sessions?canvasId=${encodeURIComponent(canvasId)}`, sessionConfig));
+    return withAgentUiSessionRetry((sessionConfig) => http.get<AssistantSessionList>(`/assistant/sessions?canvasId=${encodeURIComponent(canvasId)}`, { ...sessionConfig, timeout: ASSISTANT_READ_TIMEOUT_MS }));
 }
 
 export async function createAssistantSession(canvasId: string): Promise<string | null> {
-    const data = await withAgentUiSessionRetry((sessionConfig) => http.post<{ sessionId: string }>("/assistant/sessions", { canvasId }, sessionConfig));
+    const data = await withAgentUiSessionRetry((sessionConfig) => http.post<{ sessionId: string }>("/assistant/sessions", { canvasId }, { ...sessionConfig, timeout: ASSISTANT_MUTATION_TIMEOUT_MS }));
     if (!data?.sessionId) throw new Error("没能新建对话，请重试");
     return data.sessionId;
 }
 
 export async function activateAssistantSession(canvasId: string, sessionId: string): Promise<string | null> {
-    const data = await withAgentUiSessionRetry((sessionConfig) => http.post<{ sessionId: string }>("/assistant/sessions/activate", { canvasId, sessionId }, sessionConfig));
+    const data = await withAgentUiSessionRetry((sessionConfig) => http.post<{ sessionId: string }>("/assistant/sessions/activate", { canvasId, sessionId }, { ...sessionConfig, timeout: ASSISTANT_MUTATION_TIMEOUT_MS }));
     if (!data?.sessionId) throw new Error("没能切换对话，请重试");
     return data.sessionId;
 }
 
 export async function deleteAssistantSession(canvasId: string, sessionId: string): Promise<{ deleted: boolean; sessionId: string; currentSessionId: string | null }> {
-    return http.delete<{ deleted: boolean; sessionId: string; currentSessionId: string | null }>(
+    return withAgentUiSessionRetry((sessionConfig) => http.delete<{ deleted: boolean; sessionId: string; currentSessionId: string | null }>(
         `/assistant/sessions/${encodeURIComponent(sessionId)}?canvasId=${encodeURIComponent(canvasId)}`,
-        await uiSessionConfig(),
-    );
+        { ...sessionConfig, timeout: ASSISTANT_MUTATION_TIMEOUT_MS },
+    ));
 }
 
 export async function getAssistantHistory(canvasId: string, sessionId?: string): Promise<AssistantHistory> {
     const query = new URLSearchParams({ canvasId });
     if (sessionId) query.set("sessionId", sessionId);
-    const data = await withAgentUiSessionRetry((sessionConfig) => http.get<AssistantHistory>(`/assistant/history?${query.toString()}`, sessionConfig));
+    const data = await withAgentUiSessionRetry((sessionConfig) => http.get<AssistantHistory>(`/assistant/history?${query.toString()}`, { ...sessionConfig, timeout: ASSISTANT_READ_TIMEOUT_MS }));
     if (!data || !Array.isArray(data.turns)) throw new Error("没能读取对话，请重试");
     return { sessionId: data.sessionId || sessionId || "", active: data.active, plan: data.plan ?? null, turns: data.turns.map((turn) => ({
         ...turn,
@@ -584,7 +598,7 @@ export async function ensureAgentUiSession(): Promise<string> {
 async function issueAgentUiSession(generation: number): Promise<string> {
     let data: { token?: string; expiresAt?: string };
     try {
-        data = await http.post<{ token: string; expiresAt: string }>("/assistant/ui-session", {});
+        data = await http.post<{ token: string; expiresAt: string }>("/assistant/ui-session", {}, { timeout: ASSISTANT_READ_TIMEOUT_MS });
     } catch (error) {
         const status = error instanceof ApiError ? error.status : undefined;
         if (status === 403) {
