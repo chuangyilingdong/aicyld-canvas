@@ -138,7 +138,7 @@ describe("workspace asset folders", () => {
                 await renameWorkspaceAssetFolder(created.id, "分镜");
                 await deleteWorkspaceAssetFolder(created.id);
             });
-            expect(urls).toEqual(["post /asset-folders", "patch /asset-folders/folder-1", "delete /asset-folders/folder-1"]);
+            expect(urls).toEqual(["post /asset-folders", "patch /asset-folders/folder-1", "get /asset-folders", "delete /asset-folders/folder-1"]);
         } finally {
             restore();
         }

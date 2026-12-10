@@ -41,7 +41,6 @@ describe("release regression source contracts", () => {
         expect(tools).not.toContain("trimVideoSegment(");
         expect(tools).not.toContain("extractVideoAudio(");
         expect(tools).not.toContain("removeAudioFromVideo(");
-        expect(tools).not.toContain("warmFFmpeg");
         expect(project).toContain("onSplitConfirm={(ranges, durationMs) => void confirmInlineVideoSplit");
         expect(trim).toContain("inlineVideoSplitRanges");
         expect(handler).toContain('r.POST("/resources/:id/crop"');

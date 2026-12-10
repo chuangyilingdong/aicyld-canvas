@@ -25,7 +25,7 @@ describe("章节分镜写入分镜制作", () => {
                 cameraAngle: "平视，35mm",
                 cameraMovement: "缓慢推进",
                 imagePrompt: "雨夜旧屋中的林默",
-                videoPrompt: "林默 @[asset:character-1]推门，镜头缓慢推进\n\n【资产引用】\n- 旧信封：@[asset:prop-1]",
+                videoPrompt: "画面中的 @[asset:prop-1]（旧信封）作为关键道具参与指定动作，保持结构、颜色、材质和标志一致。\n林默 @[asset:character-1]推门，镜头缓慢推进",
                 negativePrompt: "画面文字",
                 durationMs: 5000,
                 continuityNotes: "林默停在门内，右手仍扶着门把",

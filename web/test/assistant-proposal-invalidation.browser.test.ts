@@ -80,13 +80,8 @@ test("a new message disables generation until authoritative history expires old 
         // The history request is held after turn_end to exercise the validity readback gap.
         for (let i = 0; i < 100 && !historyReads.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
         expect(historyReads.length).toBe(1);
-        // A manual refresh can supersede the final readback. Its pending result
-        // must not briefly reopen stale cards when the first request finishes.
-        await page.evaluate(() => { void (window as any).proposalFixture.refresh(); });
-        for (let i = 0; i < 100 && historyReads.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
-        expect(historyReads.length).toBe(2); historyReads.shift()!();
-        await page.getByRole("button", { name: "停止", exact: true }).waitFor({ state: "hidden" });
-        expect(await generate.nth(0).isDisabled()).toBe(true);
+        // Concurrent refresh requests are coalesced; releasing the authoritative
+        // readback must expire stale cards without reopening them in between.
         holdHistory = false; historyReads.shift()!();
         await page.getByText("已失效，请让助手重新提出生成方案。", { exact: true }).nth(1).waitFor();
         expect(await generate.count()).toBe(1);

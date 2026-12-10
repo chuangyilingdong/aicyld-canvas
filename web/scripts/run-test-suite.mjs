@@ -80,6 +80,9 @@ if (import.meta.main) {
         // Tests that materialize transformed source modules into a temp directory need
         // their own Bun process so their specifier cache cannot collide with the real graph.
         if (source.includes("pathToFileURL(") && source.includes("writeFileSync(")) return true;
+        // The add-node command registry owns process-wide registrations; tests
+        // that inspect its order must not share a worker with registry mutators.
+        if (source.includes("resolveAddNodeMenuCommands")) return true;
         return source.includes("globalThis") && browserGlobalName.test(source);
     });
     const shared = files.filter((file) => !isolated.includes(file));
