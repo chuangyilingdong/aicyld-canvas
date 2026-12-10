@@ -117,7 +117,11 @@ test('packaged server starts with local imports and makes zero model requests', 
     expect(health.operations).toBe(1);
     expect(health.requests).toEqual({ dispatched: 0, perTurnRequests: 0, perTurnToolSteps: 0, lifetimeBudget: 0, lifetimeUsed: 0 });
     expect(modelRequests).toBe(0);
-    expect(requests).toEqual([{ method: 'GET', path: '/api/ops', host: 'test-host' }]);
+    expect(requests).toEqual([
+      { method: 'GET', path: '/api/ops', host: 'test-host' },
+      { method: 'GET', path: '/api/plugins/packages/enabled', host: 'test-host' },
+      { method: 'GET', path: '/api/assistant/runtime/mcp-servers', host: 'test-host' },
+    ]);
   } finally {
     if (child) {
       if (child.exitCode === null && child.signalCode === null) child.kill();
