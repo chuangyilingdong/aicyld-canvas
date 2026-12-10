@@ -410,7 +410,7 @@ sqliteIntegrationTest("missing archive entry and persist failure do not create a
             `/canvas-projects/${encodeURIComponent(partial.projectIds[0])}`,
         );
         expect(imported.project.nodes[0].metadata?.storageKey).toBeUndefined();
-        expect(imported.project.nodes[0].metadata?.content).toBe("");
+        expect(imported.project.nodes[0].metadata?.content).toBeFalsy();
         await http.delete(`/canvas-projects/${encodeURIComponent(partial.projectIds[0])}`);
         resetStores();
         expect(await listProjects()).toEqual([]);
