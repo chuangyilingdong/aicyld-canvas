@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { buildNodeGenerationContext, inspectNodeGenerationMentions } from "@/components/canvas/canvas-node-generation";
+import { collectUpstreamVideoNodes } from "@/lib/canvas/canvas-resource-references";
 import { runCanvasUploadsWithConcurrency } from "@/pages/canvas/canvas-upload-concurrency";
 import type { Asset, TextAsset } from "@/stores/asset-types";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -111,4 +112,31 @@ test("canvas batch uploads use bounded concurrency and finish every item", async
 
     expect(maxActive).toBeLessThanOrEqual(3);
     expect(completed.sort((left, right) => left - right)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("upstream video collection stays linear across a 5,000-node chain", () => {
+    const nodeCount = 5_000;
+    const nodes: CanvasNodeData[] = Array.from({ length: nodeCount }, (_, index) => ({
+        id: `video-${index}`,
+        type: CanvasNodeType.Video,
+        title: `视频 ${index}`,
+        position: { x: index * 10, y: 0 },
+        width: 320,
+        height: 180,
+        metadata: { content: `https://cdn.example.com/${index}.mp4` },
+    }));
+    const connections = Array.from({ length: nodeCount - 1 }, (_, index) => ({
+        id: `edge-${index}`,
+        fromNodeId: `video-${index}`,
+        toNodeId: `video-${index + 1}`,
+    }));
+
+    const startedAt = performance.now();
+    const result = collectUpstreamVideoNodes(`video-${nodeCount - 1}`, nodes, connections);
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(result).toHaveLength(nodeCount);
+    expect(result[0]?.id).toBe(`video-${nodeCount - 1}`);
+    expect(result.at(-1)?.id).toBe("video-0");
+    expect(elapsedMs).toBeLessThan(100);
 });
