@@ -14,6 +14,7 @@ const files = [
     "test/canvas-creation-preferences.browser.test.tsx",
     "test/canvas-node-media-viewer.browser.test.ts",
     "test/asset-view-scope.browser.test.ts",
+    "test/canvas-large-auxiliary-views.browser.test.ts",
 ];
 
 for (const file of files) {
