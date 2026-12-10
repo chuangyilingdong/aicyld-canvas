@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { waitForAssistant } from "@/pages/canvas/assistant-readiness";
+import { agentHostStatusAfterRefreshFailure, waitForAssistant } from "@/pages/canvas/assistant-readiness";
+
+test("one transient status heartbeat failure keeps a known reachable host", () => {
+    const available = { available: true, model: { id: "fixture" } };
+    expect(agentHostStatusAfterRefreshFailure(available, 1)).toBe(available);
+    expect(agentHostStatusAfterRefreshFailure(available, 2)).toEqual({ available: false, reason: "host_unreachable" });
+});
+
+test("an unreachable host is reported on the first failed refresh", () => {
+    expect(agentHostStatusAfterRefreshFailure({ available: false }, 1)).toEqual({ available: false, reason: "host_unreachable" });
+});
 
 test("preparing can become ready before any chat is dispatched", async () => {
     let reads = 0;

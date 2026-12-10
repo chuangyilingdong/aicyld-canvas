@@ -38,7 +38,7 @@ import {
     type AssistantUndoFailure,
 } from "@/services/api/agent-assistant";
 import { assistantChangedNodeIds, assistantLifecycleText } from "./canvas-assistant-copy";
-import { waitForAssistant } from "./assistant-readiness";
+import { agentHostStatusAfterRefreshFailure, waitForAssistant } from "./assistant-readiness";
 import { findRecoveredAssistantTurn, type PendingAssistantRecovery } from "./canvas-assistant-recovery";
 import { recordAssistantInterruption } from "@/services/diagnostics/assistant-diagnostics";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
@@ -264,13 +264,29 @@ export function useCanvasAssistant({ canvasId, onCanvasChanged }: Options) {
 
     // 状态只在面板打开时复查：关着的面板不该一直问后端。正在启动时节奏更快。
     const starting = status?.reason === "host_starting";
+    const statusRef = useRef(status);
+    statusRef.current = status;
     useEffect(() => {
         if (!open) return;
         let cancelled = false;
+        let failures = 0;
         const refresh = () => {
             getAgentHostStatus()
-                .then((value) => { if (!cancelled) setStatus(value); })
-                .catch(() => { if (!cancelled) setStatus({ available: false }); });
+                .then((value) => {
+                    if (cancelled) return;
+                    failures = 0;
+                    statusRef.current = value;
+                    setStatus(value);
+                })
+                .catch(() => {
+                    if (cancelled) return;
+                    failures += 1;
+                    const next = agentHostStatusAfterRefreshFailure(statusRef.current, failures);
+                    if (next !== statusRef.current) {
+                        statusRef.current = next;
+                        setStatus(next);
+                    }
+                });
         };
         refresh();
         const timer = setInterval(refresh, starting ? 2000 : 15000);
