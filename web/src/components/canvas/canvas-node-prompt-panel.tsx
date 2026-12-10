@@ -1,10 +1,9 @@
 import { App, Button, InputNumber, Modal, Popover, Select } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, FileText, ImagePlus, Link2, LoaderCircle, Maximize2, Music2, SlidersHorizontal, Video, WandSparkles, X, Zap, Volume2, VolumeX } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, Link2, LoaderCircle, Maximize2, SlidersHorizontal, WandSparkles, X, Zap, Volume2, VolumeX } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
-import { isDoubaoAudioVoiceOver } from "@/lib/audio-generation";
 import { modelCapabilityConfigFor, videoReferencesForOperation } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { buildGenerationConfig as buildNodeConfig, buildCanvasGenerationRequirements } from "@/lib/canvas/canvas-generation-config";
@@ -31,7 +30,7 @@ import { buildCanvasGenerationQuoteInput, quoteReferencesFromCanvasReferences } 
 import { buildGenerationQuotePlan, totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote-plan";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
 import { CanvasImageFormatPicker, CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
-import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
+import { CanvasAudioSettingsPopover } from "./canvas-audio-settings-popover";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasPromptFontControl } from "./canvas-prompt-font-control";
 import { DEFAULT_PROMPT_FONT_SIZE, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
@@ -47,6 +46,7 @@ import { CanvasPortraitTexturePopover } from "./canvas-portrait-texture-popover"
 import { CanvasPromptOptimizerDrawer } from "./canvas-prompt-optimizer-drawer";
 import { CanvasNodeType, type CanvasConnection, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoEditOperation, type CanvasWorkspaceMode } from "@/types/canvas";
 import { imagePreferencePatch, videoConfigPatch, videoPreferencePatch } from "@/lib/canvas/canvas-generation-preference-patch";
+import { GenerationModeIcon, audioConfigPatch, defaultGenerationMode, modeDisplayName, promptPlaceholder } from "./canvas-node-prompt-helpers";
 import { canvasVideoGenerationOperations } from "@/lib/canvas/video-creative-tools";
 import { autoMentionCanvasResourceReferences, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getCanvasNodePromptSelection, insertCanvasResourceMentionAtSelection, setCanvasNodePromptSelection, useCanvasPickConnectStore } from "@/lib/canvas/canvas-text-mention";
@@ -118,7 +118,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const promptOptimizerInstallation = usePluginStore((state) => state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID));
     const promptOptimizerEnabled = usePluginStore((state) => state.pluginStates[PROMPT_OPTIMIZER_PLUGIN_ID]?.effectiveEnabled ?? Boolean(state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID)?.enabled));
     const simpleMode = workspaceMode === "simple";
-    const mode = defaultMode(node.type);
+    const mode = defaultGenerationMode(node.type);
     const autoLinkLabel = mode === "image" || mode === "video" || mode === "audio" ? "AutoLink" : "引用";
     const hasTextContent = node.type === CanvasNodeType.Text && Boolean(node.metadata?.content?.trim());
     const hasImageContent = node.type === CanvasNodeType.Image && Boolean(node.metadata?.content);
@@ -991,41 +991,4 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     );
 }
 
-function GenerationModeIcon({ mode }: { mode: CanvasNodeGenerationMode }) {
-    if (mode === "image") return <ImagePlus className="size-3" />;
-    if (mode === "video") return <Video className="size-3" />;
-    if (mode === "audio") return <Music2 className="size-3" />;
-    return <FileText className="size-3" />;
-}
-
-function modeDisplayName(mode: CanvasNodeGenerationMode) {
-    if (mode === "image") return "图片";
-    if (mode === "video") return "视频";
-    if (mode === "audio") return "音频";
-    return "文本";
-}
-
-function defaultMode(type: CanvasNodeData["type"]): CanvasNodeGenerationMode {
-    return type === CanvasNodeType.Text || type === CanvasNodeType.Skill ? "text" : type === CanvasNodeType.Video ? "video" : type === CanvasNodeType.Audio ? "audio" : "image";
-}
-
 export { buildNodeConfig };
-
-function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: boolean, hasTextContent: boolean, model = "") {
-    if (mode === "video") return "描述你想要生成的画面内容，可用 @ 引用图片、视频、音频或角色";
-    if (mode === "audio" && isDoubaoAudioVoiceOver(model)) return "填写完整朗读台词（例如：完整台词：“……”），并说明目标时长与氛围";
-    if (mode === "audio") return "描述你想要的音频效果，可用 @ 引用音频";
-    if (mode === "image") return hasImageContent ? "输入新提示词，重新生成当前图片" : "描述要生成的图片内容";
-    return hasTextContent ? "请输入你想要将本段文本修改成什么" : "请输入你想要生成的文本内容";
-}
-
-function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
-    if (key === "audioVoice") return { audioVoice: value };
-    if (key === "audioFormat") return { audioFormat: value };
-    if (key === "audioSpeed") return { audioSpeed: value };
-    if (key === "audioPitch") return { audioPitch: value };
-    if (key === "audioVolume") return { audioVolume: value };
-    if (key === "audioInstructions") return { audioInstructions: value };
-    if (key === "audioLyrics") return { audioLyrics: value };
-    return { audioDurationSeconds: value };
-}

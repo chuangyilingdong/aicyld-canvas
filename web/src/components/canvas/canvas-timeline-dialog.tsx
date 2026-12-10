@@ -16,6 +16,7 @@ import { CanvasTimelinePreview } from "./canvas-timeline-preview";
 import { CanvasTimelineAutoSubtitlePopover } from "./canvas-timeline-auto-subtitle-popover";
 import { useTimelineAutoSubtitle } from "./use-timeline-auto-subtitle";
 import { useCanvasTimelineClipDrag } from "./use-canvas-timeline-clip-drag";
+import { CanvasTimelineTrackRow } from "./canvas-timeline-track-row";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
@@ -754,57 +755,6 @@ export function CanvasTimelineDialog({
     };
 
     const trackLabel = (trackId: string) => draft.tracks.find((track) => track.id === trackId)?.label || trackId;
-    const renderTrackRow = (trackId: string, label: string) => {
-        const clips = clipsByTrackId.get(trackId) || [];
-        return (
-            <div key={trackId} className="relative border-b" style={{ height: TRACK_ROW_HEIGHT, borderColor: theme.timeline.trackBorder, background: theme.timeline.trackFill }}>
-                {clips.map((clip) => {
-                    const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
-                    const left = Math.round(clip.startMs * pxPerMs);
-                    const width = Math.max(8, Math.round(clip.durationMs * pxPerMs));
-                    const isSubtitle = clip.kind === "subtitle";
-                    const clipFill = isSubtitle ? theme.timeline.clipSubtitle : clip.kind === "audio" ? theme.timeline.clipAudio : theme.timeline.clipVideo;
-                    return (
-                        <div
-                            key={clip.id}
-                            data-timeline-clip-id={clip.id}
-                            data-timeline-clip-kind={clip.kind}
-                            data-selected={isSelected}
-                            data-timeline-clip-node-id={clip.nodeId}
-                            className={`absolute top-1 flex h-[calc(100%-8px)] cursor-grab touch-none select-none items-center overflow-hidden rounded-md border text-xs leading-none active:cursor-grabbing`}
-                            style={{
-                                left,
-                                width,
-                                background: isSelected ? theme.accent.primary : clipFill,
-                                borderColor: isSelected ? theme.timeline.clipSelectedBorder : theme.timeline.trackBorder,
-                                color: isSelected ? theme.accent.onPrimary : theme.node.text,
-                            }}
-                            onPointerDown={(event) => handleClipPointerDown(event, clip.id, "move")}
-                            onPointerMove={handleClipPointerMove}
-                            onPointerUp={handleClipPointerUp}
-                            onPointerCancel={handleClipPointerCancel}
-                            onClick={(event) => event.stopPropagation()}
-                            title={`${clip.title || label} · ${formatTimelineTime(clip.startMs)}~${formatTimelineTime(clip.startMs + clip.durationMs)}`}
-                        >
-                            {!isSubtitle ? (
-                                <div
-                                    className="absolute bottom-0 left-0 top-0 w-2 cursor-ew-resize opacity-0 hover:opacity-100"
-                                    style={{ background: theme.timeline.handle }}
-                                    onPointerDown={(event) => handleClipPointerDown(event, clip.id, "trim-start")}
-                                />
-                            ) : null}
-                            <span className="pointer-events-none min-w-0 flex-1 truncate px-2">{clip.title || trackLabel(clip.trackId)}</span>
-                            {!isSubtitle ? (
-                                <div className="absolute bottom-0 right-0 top-0 w-2 cursor-ew-resize opacity-0 hover:opacity-100" style={{ background: theme.timeline.handle }} onPointerDown={(event) => handleClipPointerDown(event, clip.id, "trim-end")} />
-                            ) : null}
-                        </div>
-                    );
-                })}
-                <div className="pointer-events-none absolute inset-y-0" style={{ left: Math.round(playheadMs * pxPerMs), width: 2, background: theme.timeline.playhead }} />
-            </div>
-        );
-    };
-
     const title = (
         <div className="flex min-w-0 items-center gap-2.5 pr-10">
             <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }}>
@@ -1039,7 +989,24 @@ export function CanvasTimelineDialog({
                                     setPlayheadMs(ms);
                                 }}
                             />
-                            {orderedTracks.map((track) => renderTrackRow(track.id, track.label))}
+                            {orderedTracks.map((track) => (
+                                <CanvasTimelineTrackRow
+                                    key={track.id}
+                                    trackId={track.id}
+                                    label={track.label}
+                                    height={TRACK_ROW_HEIGHT}
+                                    clips={clipsByTrackId.get(track.id) || []}
+                                    pxPerMs={pxPerMs}
+                                    playheadMs={playheadMs}
+                                    selectedClipId={selectedClipId}
+                                    selectedClipIds={selectedClipIds}
+                                    theme={theme}
+                                    onClipPointerDown={handleClipPointerDown}
+                                    onClipPointerMove={handleClipPointerMove}
+                                    onClipPointerUp={handleClipPointerUp}
+                                    onClipPointerCancel={handleClipPointerCancel}
+                                />
+                            ))}
                         </div>
                     </div>
                 </div>
