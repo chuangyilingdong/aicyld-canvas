@@ -24,7 +24,7 @@ beforeAll(async () => {
         const url = new URL(request.url);
         return url.pathname === "/harness.js"
             ? new Response(script, { headers: { "Content-Type": "text/javascript" } })
-            : new Response(`<!doctype html><meta charset="UTF-8">${url.searchParams.get("mode") === "canvas-drag" ? dragStyles : ""}<div id="root"></div><script type="module" src="/harness.js"></script>`, { headers: { "Content-Type": "text/html" } });
+            : new Response(`<!doctype html><meta charset="UTF-8">${["canvas-drag", "canvas-scale"].includes(url.searchParams.get("mode") || "") ? dragStyles : ""}<div id="root"></div><script type="module" src="/harness.js"></script>`, { headers: { "Content-Type": "text/html" } });
     } });
     const executablePath = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((path): path is string => Boolean(path && existsSync(path)));
     browser = await chromium.launch({ executablePath, headless: true });
@@ -135,6 +135,42 @@ test("CanvasTimelineDialog 首个片段右侧紧贴下一段时仍可拖动，�
         expect(await clipLefts(page)).toEqual({ "clip-first": 768, "clip-second": 384 });
     } finally { await page.close(); }
 }, 30_000);
+
+test("100 and 500 clip timelines keep drag and playback responsive", async () => {
+    const results: Array<Record<string, number>> = [];
+    for (const clipCount of [100, 500]) {
+        const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
+        try {
+            const startedAt = Date.now();
+            await page.goto(`${server.url}?mode=canvas-scale&clips=${clipCount}`);
+            await page.locator('[data-timeline-clip-id="scale-0"]').waitFor();
+            const openMs = Date.now() - startedAt;
+            expect(await page.locator("[data-timeline-clip-id]").count()).toBe(clipCount);
+            await page.waitForTimeout(600);
+
+            const dragStartedAt = Date.now();
+            await dragClip(page, "scale-0", 48);
+            const dragMs = Date.now() - dragStartedAt;
+            expect((await clipLefts(page))["scale-0"]).toBe(48);
+
+            const timeLabel = page.locator(".canvas-timeline-toolbar > span").first();
+            const beforePlay = await timeLabel.textContent();
+            const playStartedAt = Date.now();
+            await page.getByRole("button", { name: "播放预览", exact: true }).click();
+            await page.waitForFunction((previous) => document.querySelector(".canvas-timeline-toolbar > span")?.textContent !== previous, beforePlay);
+            const playbackMs = Date.now() - playStartedAt;
+            await page.getByRole("button", { name: "暂停预览", exact: true }).click();
+
+            expect(openMs).toBeLessThan(5_000);
+            expect(dragMs).toBeLessThan(1_500);
+            expect(playbackMs).toBeLessThan(1_500);
+            results.push({ clips: clipCount, openMs, dragMs, playbackMs });
+        } finally {
+            await page.close();
+        }
+    }
+    console.log(JSON.stringify({ scope: "timeline UI performance", results }));
+}, 60_000);
 
 test("EditorExport default server route preserves all media, submits once and displays rendering failure", async () => {
     const page = await browser.newPage();

@@ -28,6 +28,23 @@ const dragProject: TimelineProject = {
     ],
 };
 const dragNode = { id: "first", type: "video", title: "首个素材", metadata: {}, x: 0, y: 0, width: 320, height: 180 } as CanvasNodeData;
+function scaleProject(clipCount: number): TimelineProject {
+    return {
+        version: 2,
+        durationMs: clipCount * 1000,
+        tracks: [{ id: "video", kind: "video", label: "视频1", order: 0, visible: false }],
+        clips: Array.from({ length: clipCount }, (_, index) => ({
+            id: `scale-${index}`,
+            kind: "video" as const,
+            nodeId: `scale-${index}`,
+            trackId: "video",
+            startMs: index * 1000,
+            durationMs: 1000,
+            title: `片段 ${index}`,
+        })),
+    };
+}
+const scaleClipCount = Math.max(1, Math.min(500, Number(new URLSearchParams(location.search).get("clips")) || 100));
 const store = createEditorStore();
 store.getState().load(project);
 HTMLAnchorElement.prototype.click = function () { receipt.downloads++; };
@@ -40,6 +57,10 @@ root.render(<App>{mode === "canvas" ?
         onCreateAssembledNode={async () => { receipt.created++; return node; }} /> :
     mode === "canvas-drag" ?
         <CanvasTimelineDialog node={dragNode} nodes={[]} timeline={dragProject} open onClose={() => root.unmount()}
+            onSave={() => {}} onSaveSubtitles={() => {}} onUploadLocalFiles={async () => []}
+            onCreateAssembledNode={async () => { receipt.created++; return dragNode; }} /> :
+    mode === "canvas-scale" ?
+        <CanvasTimelineDialog node={dragNode} nodes={[]} timeline={scaleProject(scaleClipCount)} open onClose={() => root.unmount()}
             onSave={() => {}} onSaveSubtitles={() => {}} onUploadLocalFiles={async () => []}
             onCreateAssembledNode={async () => { receipt.created++; return dragNode; }} /> :
         <EditorStoreProvider store={store} host={{ projectId: "fixture", assets: [], refreshAssets: async () => [] }}><EditorExport /></EditorStoreProvider>

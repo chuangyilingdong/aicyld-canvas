@@ -2,8 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps } f
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { InfiniteCanvas } from "@/components/canvas/infinite-canvas";
+import { CanvasLodLayer } from "@/components/canvas/canvas-lod-layer";
 import { CanvasProjectWorldLayers } from "@/pages/canvas/canvas-project-world-layers";
 import { useCanvasRenderModel } from "@/pages/canvas/use-canvas-render-model";
+import { canvasThemes } from "@/lib/canvas-theme";
+import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasNodeType, type CanvasNodeData, type ViewportTransform } from "@/types/canvas";
 import "antd/dist/reset.css";
@@ -14,7 +17,7 @@ const noop = () => {};
 const selected = new Set<string>();
 const emptyMap = new Map();
 const emptyArray: never[] = [];
-const count = Math.max(50, Math.min(1000, Number(new URLSearchParams(location.search).get("nodes")) || 500));
+const count = Math.max(50, Math.min(5000, Number(new URLSearchParams(location.search).get("nodes")) || 500));
 const image = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#284b63"/><circle cx="160" cy="90" r="50" fill="#79b8b0"/></svg>');
 const fixtureNodes = (start: number, length: number): CanvasNodeData[] => Array.from({ length }, (_, offset) => {
     const index = start + offset;
@@ -26,6 +29,7 @@ const fixtureNodes = (start: number, length: number): CanvasNodeData[] => Array.
 const perf = (window as any).__canvasPerf = { ready: false, nodeRenders: {} as Record<string, number>, state: {}, run: async (_kind: string, _iterations: number) => ({}) };
 
 function Harness() {
+    const theme = canvasThemes[useActiveTheme()];
     const [nodes, setNodes] = useState(() => fixtureNodes(0, count));
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 90, y: 80, k: 0.25 });
     const containerRef = useRef<HTMLDivElement>(null);
@@ -35,7 +39,7 @@ function Harness() {
         infoNodeId: null, maskEditNodeId: null, annotationNodeId: null, splitNodeId: null, upscaleNodeId: null, angleNodeId: null, lightingNodeId: null, emotionNodeId: null, previewNodeId: null, contextMenu: null, versionCompareRootId: null, directorNodeId: null, scriptEditorNodeId: null, dialogNodeId: null });
     const modelMs = performance.now() - start;
     const latest = useRef({ nodes, model, modelMs });
-    useLayoutEffect(() => { latest.current = { nodes, model, modelMs }; perf.state = { nodes: nodes.length, visible: model.visibleNodes.length, connections: model.displayConnections.length }; perf.ready = true; });
+    useLayoutEffect(() => { latest.current = { nodes, model, modelMs }; perf.state = { nodes: nodes.length, visible: model.visibleNodes.length, lodNodes: model.lodNodes.length, lodActive: model.lodActive, connections: model.displayConnections.length }; perf.ready = true; });
     const rename = useCallback((id: string, title: string) => setNodes(current => current.map(node => node.id === id ? { ...node, title } : node)), []);
     (perf as any).replaceNodes = (next: CanvasNodeData[]) => flushSync(() => setNodes(next));
     (perf as any).inspect = () => ({ visible: latest.current.model.visibleNodes.map(node => node.id), connections: latest.current.model.displayConnections.map(({ connection, from, to }) => ({ id: connection.id, from: from.id, to: to.id, title: from.title, x: from.position.x, width: from.width })) });
@@ -66,7 +70,32 @@ function Harness() {
     };
     return <div style={{ width: "100vw", height: "100vh", display: "flex", flexDirection: "column" }}>
         <header style={{ height: 48, padding: 12, color: "#d0d7de", background: "#18212a" }}>BeefTV 画布性能回放 · 测试数据 · {nodes.length} 节点</header>
-        <main style={{ flex: 1, position: "relative" }}><InfiniteCanvas containerRef={containerRef} viewport={viewport} onViewportChange={setViewport}><CanvasProjectWorldLayers {...props} /></InfiniteCanvas></main>
+        <main style={{ flex: 1, position: "relative" }}>
+            <InfiniteCanvas
+                containerRef={containerRef}
+                viewport={viewport}
+                onViewportChange={setViewport}
+                lodDomHidden={model.lodActive}
+                graphicsLayer={(
+                    <CanvasLodLayer
+                        containerRef={containerRef}
+                        active={model.lodActive}
+                        interactive
+                        viewport={viewport}
+                        nodes={model.lodNodes}
+                        nodeStackOrder={emptyArray}
+                        selectedNodeIds={selected}
+                        theme={theme}
+                        onNodePointerDown={noop}
+                        onNodeContextMenu={noop}
+                        onNodeDoubleClick={noop}
+                        onHoverNodeChange={noop}
+                    />
+                )}
+            >
+                <CanvasProjectWorldLayers {...props} />
+            </InfiniteCanvas>
+        </main>
     </div>;
 }
 

@@ -140,3 +140,32 @@ test("upstream video collection stays linear across a 5,000-node chain", () => {
     expect(result.at(-1)?.id).toBe("video-0");
     expect(elapsedMs).toBeLessThan(100);
 });
+
+test("reference validation keeps 10,000 nodes and 20,000 assets within the release budget", () => {
+    const nodes: CanvasNodeData[] = Array.from({ length: 10_000 }, (_, index) => ({
+        id: `node-${index}`,
+        type: index === 0 ? CanvasNodeType.Video : CanvasNodeType.Text,
+        title: `节点 ${index}`,
+        position: { x: index * 20, y: 0 },
+        width: 320,
+        height: 180,
+        metadata: { content: index === 0 ? "" : `文本 ${index}` },
+    }));
+    const assets: Asset[] = Array.from({ length: 20_000 }, (_, index) => textAsset(`asset-${index}`, `素材 ${index}`));
+    const median = (samples: number[]) => {
+        samples.sort((left, right) => left - right);
+        return samples[Math.floor(samples.length / 2)];
+    };
+    const measure = (prompt: string) => median(Array.from({ length: 3 }, () => {
+        const startedAt = performance.now();
+        inspectNodeGenerationMentions("node-0", nodes, [], prompt, assets);
+        return performance.now() - startedAt;
+    }));
+
+    const withoutReferences = measure("根据分镜生成视频");
+    expect(inspectNodeGenerationMentions("node-0", nodes, [], "@[asset:asset-19999] 保持服装一致", assets).unresolved).toEqual([]);
+    const withOneAsset = measure("@[asset:asset-19999] 保持服装一致");
+
+    expect(withoutReferences).toBeLessThan(20);
+    expect(withOneAsset).toBeLessThan(50);
+});
