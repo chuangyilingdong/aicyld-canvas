@@ -16,6 +16,7 @@ import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { canOpenCanvasNodePromptPanel, isCanvasMediaResultNode } from "@/lib/canvas/canvas-node-semantics";
 import { openCanvasGenerationInputEditor, resolveCanvasPromptEditTarget, revealCanvasTargetNode } from "@/lib/canvas/canvas-generation-failure-ux";
 import { nanoid } from "nanoid";
+import { useShallow } from "zustand/react/shallow";
 import { summarizeCanvasContext } from "@/lib/canvas/canvas-context-summary";
 import { DEFAULT_DRAWING_ENGINE } from "@/lib/canvas/canvas-drawing-engine";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -44,7 +45,7 @@ import { CanvasPromptWarningCenter } from "@/components/canvas/canvas-prompt-war
 import { canApplyCanvasPromptWarningSuggestion } from "@/lib/canvas/canvas-prompt-warning-actions";
 import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
-import { buildCanvasAgentMentionReferences, getContextResourceNodes, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { buildCanvasAgentMentionReferences, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { CanvasConnectionCreateMenu, CanvasNodePanelOverlay } from "@/components/canvas/canvas-workspace-overlays";
 import { CanvasOverlayLayerContainer, CanvasOverlayLayerProvider } from "@/components/canvas/canvas-overlay-layer";
 import { CanvasLodLayer } from "@/components/canvas/canvas-lod-layer";
@@ -70,7 +71,7 @@ import { useCanvasWorkflowInstances } from "./use-canvas-workflow-instances";
 import { workflowDropSlot } from "@/lib/canvas/reusable-workflow-instance";
 import { CanvasProjectWorldLayers } from "./canvas-project-world-layers";
 import { CanvasNodeActionContext, type CanvasNodeActionContextValue } from "@/components/canvas/canvas-node-action-context";
-import { CanvasNodeGraphContext, type CanvasNodeGraphContextValue } from "@/components/canvas/canvas-node-graph-context";
+import { CanvasNodeGraphContext } from "@/components/canvas/canvas-node-graph-context";
 import { CanvasRefreshShell } from "./canvas-refresh-shell";
 import type { CanvasImageEmotionPayload } from "@/components/canvas/canvas-node-emotion-panel";
 import { removeCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
@@ -83,6 +84,7 @@ import { useCanvasHistory } from "./use-canvas-history";
 import { useCanvasKeyboard } from "./use-canvas-keyboard";
 import { useCanvasMediaTools } from "./use-canvas-media-tools";
 import { useCanvasNodeEditor } from "./use-canvas-node-editor";
+import { useCanvasNodeGraphContext } from "./use-canvas-node-graph-context";
 import { useCanvasNodeOperations } from "./use-canvas-node-operations";
 import { useCanvasProjectMenu } from "./use-canvas-project-menu";
 import { buildLinkedFolderPreviewNodes } from "@/lib/canvas/canvas-linked-folder-previews";
@@ -127,7 +129,6 @@ const CanvasNodeLightingPanel = lazy(() => import("@/components/canvas/canvas-no
 const CanvasNodeColorGradePanel = lazy(() => import("@/components/canvas/canvas-node-color-grade-panel").then((module) => ({ default: module.CanvasNodeColorGradePanel })));
 const CanvasVideoInlineTrimOverlay = lazy(() => import("@/components/canvas/canvas-video-inline-trim").then((module) => ({ default: module.CanvasVideoInlineTrimOverlay })));
 
-
 export default function CanvasPage() {
     useCanvasThemeScope();
     const [mounted, setMounted] = useState(false);
@@ -164,11 +165,7 @@ function InfiniteCanvasPage() {
     const storageMode = useUserStore((state) => state.storageMode);
     const user = useUserStore((state) => state.user);
     const localOnly = isLocalWorkspaceMode() || storageMode === "local" || user?.username === "local" || import.meta.env.VITE_CANVAS_LOCAL_MODE !== "false";
-    const storedCanvasProjects = useCanvasStore((state) => state.projects);
-    const workspaceCanvases = useMemo(
-        () => listCanvasWorkspaceProjectCanvases(storedCanvasProjects, projectId),
-        [projectId, storedCanvasProjects],
-    );
+    const workspaceCanvases = useCanvasStore(useShallow((state) => listCanvasWorkspaceProjectCanvases(state.projects, projectId)));
     const workspaceProject = workspaceCanvases[0] || null;
     const canvasProjects = useMemo(
         () => workspaceCanvases.map((project, index) => ({
@@ -459,11 +456,6 @@ function InfiniteCanvasPage() {
     }, [nodes, selectedNodeIds]);
     // 助手的 @ 菜单覆盖整张画布，而不是只覆盖能当生成输入的资源节点。
     const assistantMentionReferences = useMemo(() => buildCanvasAgentMentionReferences(nodes), [nodes]);
-    // 扩展节点（对比/图表/调色）要读自己的上游才能渲染，经 Context 下发；
-    // 取上游复用 canvas-resource-references 的实现，别在这里另写一份。必须 memo——
-    // 每帧新对象会让所有节点跟着重渲染，错题本里多条崩溃都出在画布高频更新。
-    const nodeGraphContext = useMemo<CanvasNodeGraphContextValue>(() => ({ getUpstreamNodes: (nodeId: string) => getContextResourceNodes(nodeId, nodes, connections), getNode: (nodeId: string) => nodes.find(node => node.id === nodeId) }), [connections, nodes]);
-
     // 旧内置 Agent 的深链参数（?agent=1 / ?conversation=）仍然存在于历史书签里。
     // 画布不再有 Agent 停靠面板，这里只把参数剥离，让旧链接落到正常可用的画布，
     // 画布会话数据本身保留在项目记录中。
@@ -1053,6 +1045,7 @@ function InfiniteCanvasPage() {
         lodNodes, maskEditNode, mentionReferencesByNodeId, nodeById, reduceMediaEffects, relatedHighlight,
         resourceReferenceByNodeId, selectedNodeBounds, selectedVideoNodes, toolbarNode, visibleNodes,
     } = renderModel;
+    const nodeGraphContext = useCanvasNodeGraphContext(connections, nodeById);
     lodActiveRef.current = lodActive;
     lodEnterScaleRef.current = lodEnterScale;
     useCanvasPerformanceTelemetry({ canvasId: projectId, nodeCount: nodes.length, connectionCount: connections.length, domNodeCount: visibleNodes.length, lodNodeCount: lodNodes.length, lodActive, interacting: Boolean(virtualizationViewport) });

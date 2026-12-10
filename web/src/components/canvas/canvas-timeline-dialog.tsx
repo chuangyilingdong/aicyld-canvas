@@ -15,6 +15,7 @@ import { CanvasTimelineRuler } from "./canvas-timeline-ruler";
 import { CanvasTimelinePreview } from "./canvas-timeline-preview";
 import { CanvasTimelineAutoSubtitlePopover } from "./canvas-timeline-auto-subtitle-popover";
 import { useTimelineAutoSubtitle } from "./use-timeline-auto-subtitle";
+import { useCanvasTimelineClipDrag } from "./use-canvas-timeline-clip-drag";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
@@ -77,15 +78,6 @@ export async function runTimelineDialogSaveAttempt(save: () => Promise<void>, cl
     }
 }
 
-type ClipDragMode = "move" | "trim-start" | "trim-end";
-
-type DragState =
-    // 移动基于拖动起点快照计算：同轨让位会同时改动相邻片段，用快照才能保证整次拖动结果确定、不随帧叠加漂移。
-    | { mode: "move"; clipId: string; startClientX: number; originalStartMs: number; clips: TimelineClip[] }
-    | { mode: "trim-start"; clipId: string; startClientX: number; originalStartMs: number; originalDurationMs: number; originalSourceStartMs: number }
-    | { mode: "trim-end"; clipId: string; startClientX: number; originalStartMs: number; originalDurationMs: number }
-    | null;
-
 export function CanvasTimelineDialog({
     projectId,
     node,
@@ -126,7 +118,6 @@ export function CanvasTimelineDialog({
     const [saving, setSaving] = useState(false);
     const [exportPercent, setExportPercent] = useState(0);
     const [exportDetail, setExportDetail] = useState("");
-    const dragRef = useRef<DragState>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const trackAreaRef = useRef<HTMLDivElement>(null);
     const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -167,6 +158,17 @@ export function CanvasTimelineDialog({
 
     const pxPerMs = (BASE_PX_PER_SECOND / 1_000) * zoomLevel;
     const durationMs = Math.max(1_000, draft.durationMs);
+    const clipsByTrackId = useMemo(() => {
+        const byTrack = new Map<string, TimelineClip[]>();
+        for (const clip of draft.clips) {
+            const clips = byTrack.get(clip.trackId);
+            if (clips) clips.push(clip);
+            else byTrack.set(clip.trackId, [clip]);
+        }
+        for (const clips of byTrack.values()) clips.sort((left, right) => left.startMs - right.startMs);
+        return byTrack;
+    }, [draft.clips]);
+    const orderedTracks = useMemo(() => draft.tracks.slice().sort((left, right) => left.order - right.order), [draft.tracks]);
     const [viewportWidth, setViewportWidth] = useState(900);
     const trackWidth = useMemo(() => getTimelineTrackWidth(durationMs, zoomLevel, viewportWidth), [durationMs, zoomLevel, viewportWidth]);
 
@@ -339,63 +341,20 @@ export function CanvasTimelineDialog({
         updateClip(clipId, { durationMs: Math.round(newDurationMs) });
     };
 
-    const handleClipPointerDown = (event: React.PointerEvent<HTMLDivElement>, clipId: string, mode: ClipDragMode) => {
-        const clip = draft.clips.find((item) => item.id === clipId);
-        if (!clip) return;
-        event.preventDefault();
-        event.stopPropagation();
-        (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-        if (event.shiftKey || event.metaKey || event.ctrlKey) {
-            setSelectedClipIds((current) => current.includes(clipId) ? current : [...current, clipId]);
-        } else {
-            setSelectedClipIds([clipId]);
-        }
-        setSelectedClipId(clipId);
-        if (mode === "move") {
-            dragRef.current = { mode, clipId, startClientX: event.clientX, originalStartMs: clip.startMs, clips: draft.clips };
-        } else if (mode === "trim-start") {
-            dragRef.current = {
-                mode,
-                clipId,
-                startClientX: event.clientX,
-                originalStartMs: clip.startMs,
-                originalDurationMs: clip.durationMs,
-                originalSourceStartMs: clip.sourceStartMs || 0,
-            };
-        } else {
-            dragRef.current = { mode, clipId, startClientX: event.clientX, originalStartMs: clip.startMs, originalDurationMs: clip.durationMs };
-        }
-    };
-
-    const handleClipPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-        const drag = dragRef.current;
-        if (!drag) return;
-        if (!event.isPrimary) return;
-        const deltaMs = Math.round((event.clientX - drag.startClientX) / Math.max(pxPerMs, 1e-6));
-        if (drag.mode === "move") {
-            moveClip(drag.clipId, drag.originalStartMs + deltaMs, drag.clips);
-        } else if (drag.mode === "trim-start") {
-            trimClipStart(drag.clipId, deltaMs, {
-                startMs: drag.originalStartMs,
-                durationMs: drag.originalDurationMs,
-                sourceStartMs: drag.originalSourceStartMs,
-            });
-        } else {
-            trimClipEnd(drag.clipId, deltaMs, {
-                startMs: drag.originalStartMs,
-                durationMs: drag.originalDurationMs,
-            });
-        }
-    };
-
-    const handleClipPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-        dragRef.current = null;
-        try {
-            (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
-        } catch {
-            // 指针已释放或未捕获时忽略
-        }
-    };
+    const {
+        handlePointerDown: handleClipPointerDown,
+        handlePointerMove: handleClipPointerMove,
+        handlePointerUp: handleClipPointerUp,
+        handlePointerCancel: handleClipPointerCancel,
+    } = useCanvasTimelineClipDrag({
+        clips: draft.clips,
+        pxPerMs,
+        moveClip,
+        trimClipStart,
+        trimClipEnd,
+        setSelectedClipIds,
+        setSelectedClipId,
+    });
 
     const deleteSelectedClip = () => {
         const targets = selectedClipIds.length ? selectedClipIds : selectedClipId ? [selectedClipId] : [];
@@ -796,7 +755,7 @@ export function CanvasTimelineDialog({
 
     const trackLabel = (trackId: string) => draft.tracks.find((track) => track.id === trackId)?.label || trackId;
     const renderTrackRow = (trackId: string, label: string) => {
-        const clips = draft.clips.filter((clip) => clip.trackId === trackId).sort((a, b) => a.startMs - b.startMs);
+        const clips = clipsByTrackId.get(trackId) || [];
         return (
             <div key={trackId} className="relative border-b" style={{ height: TRACK_ROW_HEIGHT, borderColor: theme.timeline.trackBorder, background: theme.timeline.trackFill }}>
                 {clips.map((clip) => {
@@ -823,7 +782,7 @@ export function CanvasTimelineDialog({
                             onPointerDown={(event) => handleClipPointerDown(event, clip.id, "move")}
                             onPointerMove={handleClipPointerMove}
                             onPointerUp={handleClipPointerUp}
-                            onPointerCancel={handleClipPointerUp}
+                            onPointerCancel={handleClipPointerCancel}
                             onClick={(event) => event.stopPropagation()}
                             title={`${clip.title || label} · ${formatTimelineTime(clip.startMs)}~${formatTimelineTime(clip.startMs + clip.durationMs)}`}
                         >
@@ -1056,18 +1015,15 @@ export function CanvasTimelineDialog({
                 <div className="timeline-editor-tracks flex min-h-0 flex-1">
                     <div className="flex w-44 shrink-0 flex-col border-r" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.panel }}>
                         <div className="shrink-0 border-b" style={{ height: 32, borderColor: theme.toolbar.border }} />
-                        {draft.tracks
-                            .slice()
-                            .sort((a, b) => a.order - b.order)
-                            .map((track) => (
-                                <div key={track.id} className="flex items-center gap-2 border-b px-3" style={{ height: TRACK_ROW_HEIGHT, borderColor: theme.toolbar.border }}>
-                                    <span className="grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }}>
-                                        {track.kind === "video" ? "V" : track.kind === "audio" ? "A" : "S"}
-                                    </span>
-                                    <span className="min-w-0 flex-1 truncate text-xs">{track.label}</span>
-                                    {track.locked ? <Lock className="size-3 opacity-40" /> : <LockOpen className="size-3 opacity-40" />}
-                                </div>
-                            ))}
+                        {orderedTracks.map((track) => (
+                            <div key={track.id} className="flex items-center gap-2 border-b px-3" style={{ height: TRACK_ROW_HEIGHT, borderColor: theme.toolbar.border }}>
+                                <span className="grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }}>
+                                    {track.kind === "video" ? "V" : track.kind === "audio" ? "A" : "S"}
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-xs">{track.label}</span>
+                                {track.locked ? <Lock className="size-3 opacity-40" /> : <LockOpen className="size-3 opacity-40" />}
+                            </div>
+                        ))}
                     </div>
 
                     <div ref={trackAreaRef} className="thin-scrollbar min-w-0 flex-1 overflow-auto" data-canvas-no-zoom>
@@ -1083,10 +1039,7 @@ export function CanvasTimelineDialog({
                                     setPlayheadMs(ms);
                                 }}
                             />
-                            {draft.tracks
-                                .slice()
-                                .sort((a, b) => a.order - b.order)
-                                .map((track) => renderTrackRow(track.id, track.label))}
+                            {orderedTracks.map((track) => renderTrackRow(track.id, track.label))}
                         </div>
                     </div>
                 </div>

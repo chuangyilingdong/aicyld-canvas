@@ -577,7 +577,7 @@ export function isCanvasTextResourceNode(node: CanvasNodeData) {
     return resourceKind(node) === "text";
 }
 
-function isResourceNode(node: CanvasNodeData) {
+export function isResourceNode(node: CanvasNodeData) {
     return Boolean(resourceKind(node));
 }
 

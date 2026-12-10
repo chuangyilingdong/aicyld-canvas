@@ -302,7 +302,7 @@ test("upload hook threads the canvas owner through persist, file, image, chapter
     const timeline = hook.slice(hook.indexOf("const uploadTimelineMedia"), hook.indexOf("const createVideoNodeFromBlob"));
     expect(timeline).toContain("uploadMediaFile(file, \"audio\")");
     expect(timeline).toContain("persistTimelineMedia(media, guard.signal)");
-    expect(timeline).toContain("if (guard.suppress(error)) return []");
+    expect(timeline).toContain("if (guard.suppress(error)) return;");
 });
 
 test("node editor threads the canvas owner through category change and save, and keeps confirmed=false draft copy", () => {

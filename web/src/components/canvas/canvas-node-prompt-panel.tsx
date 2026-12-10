@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, Fil
 import { ModelPicker } from "@/components/model-picker";
 import { isDoubaoAudioVoiceOver } from "@/lib/audio-generation";
 import { modelCapabilityConfigFor, videoReferencesForOperation } from "@/lib/model-capabilities";
-import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { buildGenerationConfig as buildNodeConfig, buildCanvasGenerationRequirements } from "@/lib/canvas/canvas-generation-config";
 import { PROMPT_EDITOR_VIEWPORT_MARGIN } from "@/lib/canvas/canvas-prompt-editor-size";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -46,6 +46,7 @@ import { CanvasPresetPicker, type CanvasPromptPreset } from "./canvas-preset-pic
 import { CanvasPortraitTexturePopover } from "./canvas-portrait-texture-popover";
 import { CanvasPromptOptimizerDrawer } from "./canvas-prompt-optimizer-drawer";
 import { CanvasNodeType, type CanvasConnection, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoEditOperation, type CanvasWorkspaceMode } from "@/types/canvas";
+import { imagePreferencePatch, videoConfigPatch, videoPreferencePatch } from "@/lib/canvas/canvas-generation-preference-patch";
 import { canvasVideoGenerationOperations } from "@/lib/canvas/video-creative-tools";
 import { autoMentionCanvasResourceReferences, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getCanvasNodePromptSelection, insertCanvasResourceMentionAtSelection, setCanvasNodePromptSelection, useCanvasPickConnectStore } from "@/lib/canvas/canvas-text-mention";
@@ -394,14 +395,11 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
             if (submitBlockedReason) message.warning(submitBlockedReason);
             return false;
         }
-        if (referenceCheck.issues.length) {
-            setReferenceAction({ type: "locate", token: referenceCheck.issues[0].token, key: Date.now() });
-            return false;
-        }
+        const currentIssue = referenceCheck.validateNow()[0];
+        if (currentIssue) return setReferenceAction({ type: "locate", token: currentIssue.token, key: Date.now() }), false;
         onGenerate(node.id, mode, text);
         return true;
     };
-
     const submitExpandedPrompt = () => {
         if (submit()) {
             setExpandedPresetOpen(false);
@@ -1019,34 +1017,6 @@ function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: bool
     if (mode === "audio") return "描述你想要的音频效果，可用 @ 引用音频";
     if (mode === "image") return hasImageContent ? "输入新提示词，重新生成当前图片" : "描述要生成的图片内容";
     return hasTextContent ? "请输入你想要将本段文本修改成什么" : "请输入你想要生成的文本内容";
-}
-
-function imagePreferencePatch(key: keyof AiConfig, value: string) {
-    if (key === "size") return { ratio: value };
-    if (key === "quality") return { quality: value };
-    if (key === "count") return { count: String(Number(value) || 1) };
-    if (key === "transparentBackground") return { transparentBackground: value };
-    return {};
-}
-
-function videoPreferencePatch(key: keyof AiConfig, value: string) {
-    if (key === "size") return { ratio: value };
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "vquality") return { videoQuality: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoDraft") return { draft: value };
-    return {};
-}
-
-function videoConfigPatch(key: keyof AiConfig, value: string) {
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoDraft") return { draft: value };
-    if (key === "videoReturnLastFrame") return { returnLastFrame: value };
-    if (key === "videoArkPrivateAssetUpload") return { arkPrivateAssetUpload: value };
-    return { [key]: value };
 }
 
 function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {

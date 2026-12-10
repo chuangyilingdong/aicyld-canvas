@@ -7,6 +7,8 @@ import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData } from "@
 import { persistCanvasNodeFailure } from "@/lib/canvas/canvas-node-failure-state";
 import { useCanvasNodeContent } from "./use-canvas-node-content";
 
+const CANVAS_DOCUMENT_FALLBACK_SYNC_MS = 15_000;
+
 function captureFailures(next: CanvasNodeData[], previous?: CanvasNodeData[]) {
     if (next === previous) return next;
     let changed = false;
@@ -96,14 +98,25 @@ export function useCanvasDocumentState(projectId: string) {
         // Both event and timer refresh the repository. The lifecycle's single
         // revision-aware subscription merges it into the editor document.
         const sync = () => {
-            if (!disposed) void refreshLocalCanvasProjectIfChanged(projectId);
+            if (!disposed && document.visibilityState === "visible") void refreshLocalCanvasProjectIfChanged(projectId);
         };
-        const timer = window.setInterval(sync, 4000);
+        // SSE carries normal external-write notifications. The timer is only a
+        // low-frequency fallback for gaps in the event stream.
+        const timer = window.setInterval(sync, CANVAS_DOCUMENT_FALLBACK_SYNC_MS);
         const unsubscribeStream = subscribeCanvasEventsStream(projectId, () => {
             sync();
             if (!disposed) notifyExternalCanvasEvent(projectId);
         });
-        return () => { disposed = true; window.clearInterval(timer); unsubscribeStream(); };
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === "visible") sync();
+        };
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+        return () => {
+            disposed = true;
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", handleVisibilityChange);
+            unsubscribeStream();
+        };
     }, [projectId]);
     return { nodes, nodesRef, setNodes, setNodesState, adoptNodes, connections, connectionsRef, setConnections, chatSessions, chatSessionsRef, setChatSessions, activeChatId, activeChatIdRef, setActiveChatId, nodeStackOrder, bringNodeToFront, ...content };
 }
