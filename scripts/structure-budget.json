@@ -21,7 +21,7 @@
     "web/src/pages/create/index.tsx": 1243,
     "web/src/pages/projects/detail/workflow-production-workbench.tsx": 1196,
     "web/src/services/local-workspace-repository.ts": 1258,
-    "web/src/stores/use-config-store.ts": 1264,
+    "web/src/stores/use-config-store.ts": 1265,
     "web/src/styles/globals.css": 21554,
     "web/src/styles/workspace-product.css": 1542
   },
