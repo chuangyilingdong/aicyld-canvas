@@ -14,6 +14,7 @@ import { extractVideoAudioToCanvasNode } from "@/lib/canvas/extract-video-audio"
 import { captureVideoFrames, resolveVideoFramePresetTimeMs } from "@/lib/canvas/canvas-video-frame";
 import { resolveCanvasVideoDurationMs } from "@/lib/canvas/canvas-video-duration";
 import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
+import { warmFFmpeg } from "@/lib/canvas/canvas-video-merge";
 import { applyInlineVideoTrimMetadata, buildInlineVideoSegmentPlacement, normalizeInlineVideoTrimRange, type InlineVideoTrimRange } from "@/lib/canvas/canvas-video-inline-trim";
 import { getMediaBlob, resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
@@ -298,6 +299,7 @@ export function useCanvasVideoTools({
         pageUi.getState().setDialogNodeId(null);
         // Preload the same shared worker while the user sets the trim range.
         // A failure remains non-blocking here and is reported by submission.
+        void warmFFmpeg().catch(() => undefined);
         setInlineTrimNodeId(node.id);
     }, [pageUi, projectId, message]);
 
@@ -310,6 +312,7 @@ export function useCanvasVideoTools({
         pageUi.getState().setToolbarNodeId(null);
         // The editor remains responsive while FFmpeg initializes in the
         // background; confirmation then reuses this exact worker instance.
+        void warmFFmpeg().catch(() => undefined);
         setVideoCropNodeId(node.id);
     }, [pageUi, projectId, message]);
 

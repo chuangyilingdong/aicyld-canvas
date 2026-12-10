@@ -68,7 +68,7 @@ describe("资源直传失败分类", () => {
         expect((quota as ResourceUploadError).message).toBe("存储配额不足");
 
         const oversize = await uploadFailure({ status: 400, body: { code: 400, data: null, msg: "http: request body too large" } });
-        expect((oversize as ResourceUploadError).message).toContain("文件过大");
+        expect((oversize as ResourceUploadError).message).toContain("文件超过当前单文件上限");
         expect((oversize as ResourceUploadError).permanent).toBe(true);
     });
 

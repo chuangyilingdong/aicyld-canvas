@@ -83,7 +83,7 @@ describe("canvas workspace project grouping", () => {
         const lifecycle = readFileSync(new URL("../src/pages/canvas/use-canvas-project-lifecycle.ts", import.meta.url), "utf8");
         const library = readFileSync(new URL("../src/pages/canvas/index.tsx", import.meta.url), "utf8");
 
-        expect(editor).toContain("listCanvasWorkspaceProjectCanvases(storedCanvasProjects, projectId)");
+        expect(editor).toContain("listCanvasWorkspaceProjectCanvases(state.projects, projectId)");
         expect(lifecycle).toContain("canvasWorkspaceProjectId(currentProject)");
         expect(library).toContain("listCanvasWorkspaceProjectRoots(localProjects)");
         expect(library).toContain("canvasIdsForWorkspaceProjects(localProjects, selectedIds)");

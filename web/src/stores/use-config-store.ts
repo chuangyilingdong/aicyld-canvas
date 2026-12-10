@@ -1078,10 +1078,10 @@ export function modelOptionLabel(config: AiConfig, value: string) {
     return `${displayName}（${channel.name}）`;
 }
 
-export function modelOptionsFromChannels(channels: ModelChannel[]) {
+export function modelOptionsFromChannels(channels: ModelChannel[] = []) {
     return uniqueModelOptions(
         channels.flatMap((channel) =>
-            channel.models
+            (channel.models || [])
                 .map(normalizeRawModelName)
                 .filter(Boolean)
                 .filter((model) => !model.replace(/^\/+/, "").startsWith("topaz/upscale/"))
