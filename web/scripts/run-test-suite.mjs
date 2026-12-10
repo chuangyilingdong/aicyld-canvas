@@ -83,6 +83,9 @@ if (import.meta.main) {
         // The add-node command registry owns process-wide registrations; tests
         // that inspect its order must not share a worker with registry mutators.
         if (source.includes("resolveAddNodeMenuCommands")) return true;
+        // Precise canvas reads exercise module-level operation registries that
+        // other agent-tool suites replace for their own fixtures.
+        if (source.includes("precise canvas reads")) return true;
         return source.includes("globalThis") && browserGlobalName.test(source);
     });
     const shared = files.filter((file) => !isolated.includes(file));
