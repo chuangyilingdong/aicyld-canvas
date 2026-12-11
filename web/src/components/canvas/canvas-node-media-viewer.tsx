@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { App } from "antd";
 import { Columns2, Copy, Download, GripVertical, History, Info, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -6,15 +7,27 @@ import { createPortal } from "react-dom";
 import { VideoPlayer } from "@/components/video-player";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { buildCanvasMediaDownloadFileName, mediaFileExtension } from "@/lib/canvas/canvas-media-download";
+import { isActiveImageHistoryItem, resolveCanvasNodeImageHistory, sameHistoryIdentity } from "@/lib/canvas/canvas-image-history";
+import { canBackfillNodeHistoryFromTasks, discoverNodeImageHistoryFromTasks, filterPersistableDiscoveredHistoryItems } from "@/lib/canvas/canvas-image-history-tasks";
+import { extractOwnedResourceId } from "@/lib/canvas/canvas-resource-id";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
+import { getResource } from "@/services/api/resources";
+import { listGenerationTasks } from "@/services/api/task-center";
 import { downloadOwnedOrBrowserMedia } from "@/services/desktop-media-save";
 import { resolveImageUrl } from "@/services/image-storage";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { modelDisplayName, useEffectiveConfig } from "@/stores/use-config-store";
-import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasImageHistoryItem, type CanvasNodeData } from "@/types/canvas";
 
 export type CanvasMediaViewerFact = { label: string; value: string };
+export type CanvasMediaSupplementedMetrics = {
+    width?: number;
+    height?: number;
+    bytes?: number;
+    mimeType?: string;
+    authoritative?: boolean;
+};
 type CanvasMediaVersion = {
     id: string;
     label: string;
@@ -42,7 +55,7 @@ export function canvasNodeMediaHistoryEntries(node: CanvasNodeData) {
     });
 }
 
-export function canvasNodeMediaViewerFacts(node: CanvasNodeData): CanvasMediaViewerFact[] {
+export function canvasNodeMediaViewerFacts(node: CanvasNodeData, supplemented?: CanvasMediaSupplementedMetrics): CanvasMediaViewerFact[] {
     const metadata = node.metadata;
     if (!metadata) return [];
     const facts: CanvasMediaViewerFact[] = [];
@@ -51,24 +64,28 @@ export function canvasNodeMediaViewerFacts(node: CanvasNodeData): CanvasMediaVie
         facts.push({ label, value: String(value) });
     };
     if (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video) add("类型", node.type === CanvasNodeType.Image ? "图片" : "视频");
-    if (metadata.naturalWidth && metadata.naturalHeight) add("像素尺寸", `${metadata.naturalWidth} × ${metadata.naturalHeight} px`);
+    const width = supplemented?.width || metadata.naturalWidth;
+    const height = supplemented?.height || metadata.naturalHeight;
+    if (width && height) add("像素尺寸", `${width} × ${height} px`);
     add("比例", metadata.size);
     add("质量 / 分辨率", metadata.vquality || metadata.quality);
     if (metadata.durationMs) add("视频时长", formatDuration(metadata.durationMs));
-    if (metadata.bytes) add("文件大小", formatBytes(metadata.bytes));
-    add("格式", metadata.mimeType);
+    if (supplemented?.bytes || metadata.bytes) add("文件大小", formatBytes(supplemented?.bytes || metadata.bytes || 0));
+    add("格式", supplemented?.mimeType || metadata.mimeType);
     return facts;
 }
 
 export function CanvasNodeMediaViewer({
     node,
     source,
+    projectId = "",
     onClose,
     onOpenNodeInfo,
     onCompareVersions,
 }: {
     node: CanvasNodeData;
     source: string;
+    projectId?: string;
     onClose: () => void;
     onOpenNodeInfo?: (nodeId: string) => void;
     onCompareVersions?: () => void;
@@ -83,10 +100,51 @@ export function CanvasNodeMediaViewer({
     const [compareVersions, setCompareVersions] = useState(false);
     const [comparePosition, setComparePosition] = useState(50);
     const [historySources, setHistorySources] = useState<Record<string, string>>({});
+    const [readyResourceIds, setReadyResourceIds] = useState<Set<string>>(() => new Set());
+    const [missingResourceIds, setMissingResourceIds] = useState<Set<string>>(() => new Set());
+    const [metricsById, setMetricsById] = useState<Record<string, CanvasMediaSupplementedMetrics>>({});
+    const probedDiscoveredResourceIdsRef = useRef<Set<string>>(new Set());
+    const probedMetricEntryIdsRef = useRef<Set<string>>(new Set());
     const dialogRef = useRef<HTMLDivElement>(null);
     const compareStageRef = useRef<HTMLDivElement>(null);
     const isVideo = node.type === CanvasNodeType.Video;
-    const historyEntries = useMemo(() => canvasNodeMediaHistoryEntries(node), [node]);
+    const canDiscoverHistory = !isVideo && canBackfillNodeHistoryFromTasks(node);
+    const tasksQuery = useQuery({
+        queryKey: ["canvas-generation-history", projectId],
+        queryFn: ({ signal }) => listGenerationTasks(100, { projectId, activeOnly: false }, undefined, signal),
+        enabled: Boolean(projectId.trim()) && canDiscoverHistory,
+        staleTime: 20_000,
+    });
+    const rawDiscoveredItems = useMemo<CanvasImageHistoryItem[]>(
+        () => (canDiscoverHistory ? discoverNodeImageHistoryFromTasks(node, tasksQuery.data) : []),
+        [canDiscoverHistory, node, tasksQuery.data],
+    );
+    const discoveredItems = useMemo(
+        () => filterPersistableDiscoveredHistoryItems(rawDiscoveredItems, readyResourceIds).filter((entry) => {
+            const resourceId = extractOwnedResourceId(entry.storageKey, entry.content);
+            return !resourceId || !missingResourceIds.has(resourceId);
+        }),
+        [missingResourceIds, rawDiscoveredItems, readyResourceIds],
+    );
+    const historyEntries = useMemo(() => {
+        if (!canDiscoverHistory) return canvasNodeMediaHistoryEntries(node);
+        const resolved = resolveCanvasNodeImageHistory(node, discoveredItems).filter((entry) => !isActiveImageHistoryItem(node, entry));
+        const merged = [...resolved];
+        for (const legacy of canvasNodeMediaHistoryEntries(node)) {
+            if (!merged.some((entry) => sameHistoryIdentity(entry, legacy))) merged.push(legacy);
+        }
+        if (merged.length <= 1) return merged;
+        return merged.sort((left, right) => {
+            const leftTime = left.createdAt ? Date.parse(left.createdAt) : Number.NaN;
+            const rightTime = right.createdAt ? Date.parse(right.createdAt) : Number.NaN;
+            return Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime ? leftTime - rightTime : 0;
+        });
+    }, [canDiscoverHistory, discoveredItems, node]);
+    const currentHistoryItem = useMemo(
+        () => (canDiscoverHistory ? resolveCanvasNodeImageHistory(node, discoveredItems).find((entry) => isActiveImageHistoryItem(node, entry)) : undefined),
+        [canDiscoverHistory, discoveredItems, node],
+    );
+    const currentMetrics = currentHistoryItem ? metricsById[currentHistoryItem.id] : undefined;
     const versions = useMemo<CanvasMediaVersion[]>(() => [
         {
             id: "current",
@@ -96,32 +154,35 @@ export function CanvasNodeMediaViewer({
             model: node.metadata?.model,
             size: node.metadata?.size,
             quality: node.metadata?.vquality || node.metadata?.quality,
-            naturalWidth: node.metadata?.naturalWidth,
-            naturalHeight: node.metadata?.naturalHeight,
-            bytes: node.metadata?.bytes,
-            mimeType: node.metadata?.mimeType,
+            naturalWidth: currentMetrics?.width || node.metadata?.naturalWidth,
+            naturalHeight: currentMetrics?.height || node.metadata?.naturalHeight,
+            bytes: currentMetrics?.bytes || node.metadata?.bytes,
+            mimeType: currentMetrics?.mimeType || node.metadata?.mimeType,
             createdAt: node.metadata?.taskCompletedAt || node.metadata?.taskCreatedAt,
         },
-        ...historyEntries.map((entry, index) => ({
-            id: entry.id,
-            label: `版本 ${historyEntries.length - index}`,
-            source: historySources[entry.id] || "",
-            prompt: entry.prompt,
-            model: entry.model,
-            size: entry.size,
-            quality: entry.quality,
-            naturalWidth: entry.naturalWidth,
-            naturalHeight: entry.naturalHeight,
-            bytes: entry.bytes,
-            mimeType: entry.mimeType || node.metadata?.mimeType,
-            createdAt: entry.createdAt,
-        })),
-    ], [historyEntries, historySources, node.metadata, source]);
+        ...historyEntries.map((entry, index) => {
+            const metrics = metricsById[entry.id];
+            return {
+                id: entry.id,
+                label: `版本 ${historyEntries.length - index}`,
+                source: historySources[entry.id] || "",
+                prompt: entry.prompt,
+                model: entry.model,
+                size: entry.size,
+                quality: entry.quality,
+                naturalWidth: metrics?.width || entry.naturalWidth,
+                naturalHeight: metrics?.height || entry.naturalHeight,
+                bytes: metrics?.bytes || entry.bytes,
+                mimeType: metrics?.mimeType || entry.mimeType || node.metadata?.mimeType,
+                createdAt: entry.createdAt,
+            };
+        }),
+    ], [currentMetrics, historyEntries, historySources, metricsById, node.metadata, source]);
     const activeVersion = versions.find((item) => item.id === activeVersionId) || versions[0];
     const compareVersion = versions.find((item) => item.id !== activeVersion.id && item.source);
     const prompt = activeVersion.prompt?.trim() || "";
     const facts = activeVersion.id === "current"
-        ? canvasNodeMediaViewerFacts(node)
+        ? canvasNodeMediaViewerFacts(node, currentMetrics)
         : [
               { label: "类型", value: "图片" },
               ...(activeVersion.naturalWidth && activeVersion.naturalHeight ? [{ label: "像素尺寸", value: `${activeVersion.naturalWidth} × ${activeVersion.naturalHeight} px` }] : []),
@@ -148,6 +209,104 @@ export function CanvasNodeMediaViewer({
     }, [onClose]);
 
     useEffect(() => {
+        setActiveVersionId("current");
+        setCompareVersions(false);
+        setReadyResourceIds(new Set());
+        setMissingResourceIds(new Set());
+        setMetricsById({});
+        probedDiscoveredResourceIdsRef.current.clear();
+        probedMetricEntryIdsRef.current.clear();
+    }, [node.id, projectId]);
+
+    useEffect(() => {
+        if (!canDiscoverHistory || !rawDiscoveredItems.length) return;
+        const controller = new AbortController();
+        let cancelled = false;
+        const inFlightIds = new Set<string>();
+        for (const entry of rawDiscoveredItems) {
+            const resourceId = extractOwnedResourceId(entry.storageKey, entry.content);
+            if (!resourceId || probedDiscoveredResourceIdsRef.current.has(resourceId)) continue;
+            probedDiscoveredResourceIdsRef.current.add(resourceId);
+            inFlightIds.add(resourceId);
+            void getResource(resourceId, { signal: controller.signal })
+                .then((resource) => {
+                    inFlightIds.delete(resourceId);
+                    if (cancelled) return;
+                    if (resource && (!resource.status || resource.status === "ready")) {
+                        setReadyResourceIds((previous) => (previous.has(resourceId) ? previous : new Set(previous).add(resourceId)));
+                        setMetricsById((previous) => ({
+                            ...previous,
+                            [entry.id]: {
+                                width: resource.width || previous[entry.id]?.width,
+                                height: resource.height || previous[entry.id]?.height,
+                                bytes: resource.size || previous[entry.id]?.bytes,
+                                mimeType: resource.mimeType || previous[entry.id]?.mimeType,
+                                authoritative: Boolean((resource.width && resource.height) || previous[entry.id]?.authoritative),
+                            },
+                        }));
+                    } else {
+                        setMissingResourceIds((previous) => (previous.has(resourceId) ? previous : new Set(previous).add(resourceId)));
+                    }
+                })
+                .catch((error) => {
+                    inFlightIds.delete(resourceId);
+                    if (cancelled || (error instanceof DOMException && error.name === "AbortError")) return;
+                    setMissingResourceIds((previous) => (previous.has(resourceId) ? previous : new Set(previous).add(resourceId)));
+                });
+        }
+        return () => {
+            cancelled = true;
+            controller.abort();
+            for (const resourceId of inFlightIds) probedDiscoveredResourceIdsRef.current.delete(resourceId);
+        };
+    }, [canDiscoverHistory, rawDiscoveredItems]);
+
+    useEffect(() => {
+        const metricEntries = [currentHistoryItem, ...historyEntries].filter((entry): entry is CanvasImageHistoryItem => Boolean(entry));
+        if (!metricEntries.length) return;
+        const controller = new AbortController();
+        for (const entry of metricEntries) {
+            const resourceId = extractOwnedResourceId(entry.storageKey, entry.content);
+            if (!resourceId || probedMetricEntryIdsRef.current.has(entry.id)) continue;
+            const mayBeStalePreviewDimension = !entry.naturalWidth
+                || !entry.naturalHeight
+                || Math.max(entry.naturalWidth, entry.naturalHeight) === 2048;
+            if (entry.bytes && !mayBeStalePreviewDimension) continue;
+            probedMetricEntryIdsRef.current.add(entry.id);
+            void getResource(resourceId, { signal: controller.signal })
+                .then((resource) => {
+                    if (!resource) return;
+                    setMetricsById((previous) => {
+                        const current = previous[entry.id];
+                        const next: CanvasMediaSupplementedMetrics = {
+                            width: resource.width || current?.width,
+                            height: resource.height || current?.height,
+                            bytes: resource.size || current?.bytes,
+                            mimeType: resource.mimeType || current?.mimeType,
+                            authoritative: Boolean((resource.width && resource.height) || current?.authoritative),
+                        };
+                        if (
+                            current
+                            && current.width === next.width
+                            && current.height === next.height
+                            && current.bytes === next.bytes
+                            && current.mimeType === next.mimeType
+                            && Boolean(current.authoritative) === Boolean(next.authoritative)
+                        ) {
+                            return previous;
+                        }
+                        return { ...previous, [entry.id]: next };
+                    });
+                })
+                .catch((error) => {
+                    if (error instanceof DOMException && error.name === "AbortError") return;
+                    probedMetricEntryIdsRef.current.delete(entry.id);
+                });
+        }
+        return () => controller.abort();
+    }, [currentHistoryItem, historyEntries]);
+
+    useEffect(() => {
         let cancelled = false;
         void Promise.all(historyEntries.map(async (entry) => {
             if (!entry.storageKey) return [entry.id, entry.content || ""] as const;
@@ -164,6 +323,22 @@ export function CanvasNodeMediaViewer({
             cancelled = true;
         };
     }, [historyEntries]);
+
+    const recordImageDimensions = (id: string, image: HTMLImageElement) => {
+        if (!image.naturalWidth || !image.naturalHeight) return;
+        setMetricsById((previous) => {
+            const current = previous[id];
+            if (current?.authoritative || (current?.width === image.naturalWidth && current?.height === image.naturalHeight)) return previous;
+            return {
+                ...previous,
+                [id]: {
+                    ...current,
+                    width: image.naturalWidth,
+                    height: image.naturalHeight,
+                },
+            };
+        });
+    };
 
     const download = async () => {
         setDownloading(true);
@@ -283,7 +458,7 @@ export function CanvasNodeMediaViewer({
                             />
                         ) : activeVersion.source ? (
                             <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden">
-                                <img src={activeVersion.source} alt={node.title || "图片预览"} className="absolute inset-0 block h-full w-full object-contain" draggable={false} />
+                                <img src={activeVersion.source} alt={node.title || "图片预览"} className="absolute inset-0 block h-full w-full object-contain" draggable={false} onLoad={(event) => recordImageDimensions(activeVersion.id, event.currentTarget)} />
                             </div>
                         ) : (
                             <span role="status" className="text-xs" style={{ color: theme.node.muted }}>正在读取历史版本…</span>
@@ -295,6 +470,7 @@ export function CanvasNodeMediaViewer({
                                 <button
                                     key={version.id}
                                     type="button"
+                                    data-version-id={version.id}
                                     className="w-28 shrink-0 overflow-hidden rounded-md border text-left"
                                     aria-pressed={activeVersion.id === version.id}
                                     style={{ borderColor: activeVersion.id === version.id ? theme.node.activeStroke : theme.toolbar.border, background: theme.toolbar.itemHover }}

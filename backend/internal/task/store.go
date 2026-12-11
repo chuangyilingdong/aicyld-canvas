@@ -80,6 +80,13 @@ func (s repoStore) List(userID string, limit int, projectID string, activeOnly b
 	return s.repo.Tasks(userID, limit, projectID, activeOnly)
 }
 
+func (s repoStore) ListByIDs(userID string, ids []string) ([]model.Task, error) {
+	if err := s.require(); err != nil {
+		return nil, err
+	}
+	return s.repo.TasksByIDsForUser(userID, ids)
+}
+
 func (s repoStore) Logs(userID, id string) ([]model.TaskLog, error) {
 	if err := s.require(); err != nil {
 		return nil, err

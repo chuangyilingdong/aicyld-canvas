@@ -7,7 +7,8 @@ import { buildBackendGenerationTaskQuoteInput, parseBackendGenerationResult, run
 import { listProjectUnitArtifacts, registerProjectUnitArtifact, type ProjectDetail, type ProjectShot } from "@/services/api/projects";
 import { ownedResourceIdFromMediaRef, resourceIdFromStorageKey } from "@/services/api/resources";
 import { getSmartFilmBatch } from "@/services/api/smart-film-batches";
-import { listGenerationTasks, type GenerationTask } from "@/services/api/task-center";
+import type { GenerationTask } from "@/services/api/task-center";
+import { fetchProjectGenerationTasks, projectGenerationTasksQueryKey } from "./project-generation-tasks";
 import type { SmartFilmSkillStage } from "@/services/api/smart-film-batches";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { currentArtifact } from "./workflow-shared";
@@ -39,8 +40,8 @@ export function useSmartFilmWholeFilm(detail: ProjectDetail, projectId: string, 
         ? smartFilmBatchQuery.error instanceof Error ? smartFilmBatchQuery.error.message : "成片配置读取失败"
         : "";
     const projectTasksQuery = useQuery({
-        queryKey: ["project-generation-tasks", projectId, "smart-film"],
-        queryFn: ({ signal }) => listGenerationTasks(30, { projectId }, undefined, signal),
+        queryKey: projectGenerationTasksQueryKey(projectId),
+        queryFn: ({ signal }) => fetchProjectGenerationTasks(projectId, signal),
         enabled: Boolean(projectId),
         refetchInterval: smartWholeFilm ? 3_000 : 5_000,
         refetchIntervalInBackground: false,

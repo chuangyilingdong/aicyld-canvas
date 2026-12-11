@@ -14,6 +14,7 @@ import { resolveMediaUrl } from "@/services/file-storage";
 import { buildLibTVVideoSourceUrl } from "@/lib/canvas/libtv-import";
 
 type CanvasProjectStatusDialogsProps = {
+    projectId: string;
     theme: { node: { stroke: string; panel: string; muted: string; fill: string } };
     task: GenerationTask | null;
     taskLogs: TaskLog[];
@@ -32,7 +33,7 @@ type CanvasProjectStatusDialogsProps = {
     onConfirmClear: () => void;
 };
 
-export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading, taskError, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onClosePreview, onOpenNodeInfo, onCompareVersions, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
+export function CanvasProjectStatusDialogs({ projectId, theme, task, taskLogs, taskLoading, taskError, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onClosePreview, onOpenNodeInfo, onCompareVersions, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
     const config = useEffectiveConfig();
     const previewSource = useResolvedPreviewSource(previewNode);
     return (
@@ -90,6 +91,7 @@ export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading,
                 <CanvasNodeMediaViewer
                     node={previewNode}
                     source={previewSource}
+                    projectId={projectId}
                     onClose={onClosePreview}
                     onOpenNodeInfo={onOpenNodeInfo}
                     onCompareVersions={onCompareVersions ? () => onCompareVersions(previewNode) : undefined}

@@ -310,6 +310,7 @@ export function CanvasProjectEditorDialogs({
             <CanvasVersionCompareModal open={Boolean(dialogs.versionCompareRootId)} versions={versionCompareNodes} onClose={() => dialogs.setVersionCompareRootId(null)} onSetPrimary={onSetPrimaryVersion} onFocus={nodeId => { dialogs.setVersionCompareRootId(null); onFocusNode(nodeId); }} />
             <CanvasProjectMediaDialogs upscaleNode={renderModel.upscaleNode} onCloseUpscale={() => mediaTools.setUpscaleNodeId(null)} onUpscale={(node, params) => void mediaTools.upscaleImageNode(node, params)} config={config} />
             <CanvasProjectStatusDialogs
+                projectId={projectId}
                 theme={theme}
                 task={generation.taskDetail}
                 taskLogs={generation.taskDetailLogs}

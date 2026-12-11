@@ -5,12 +5,13 @@ import { ArrowLeft } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 
 import { getProjectCore, getProjectOverview, getProjectUnitWorkspace, linkCanvasUnit, listProjectUnits } from "@/services/api/projects";
-import { listGenerationTasks, type GenerationTask } from "@/services/api/task-center";
+import type { GenerationTask } from "@/services/api/task-center";
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import type { ProjectDetail, ProjectStatusSnapshot } from "@/services/api/projects";
 
 import { WorkflowChapterNavigator } from "./detail/workflow-chapter-navigator";
+import { fetchProjectGenerationTasks, projectGenerationTasksQueryKey } from "./detail/project-generation-tasks";
 import { createLocalCanvasProject } from "@/services/local-workspace-repository";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 
@@ -57,8 +58,8 @@ export default function ProjectDetailPage() {
         staleTime: 1_000,
     });
     const projectTasksQuery = useQuery({
-        queryKey: ["project", projectId, "generation-tasks"],
-        queryFn: ({ signal }) => listGenerationTasks(100, { projectId }, undefined, signal),
+        queryKey: projectGenerationTasksQueryKey(projectId),
+        queryFn: ({ signal }) => fetchProjectGenerationTasks(projectId, signal),
         enabled: Boolean(projectId) && (activeView === "chapters" || activeView === "workflow"),
         refetchInterval: activeView === "chapters" || activeView === "workflow" ? 3_000 : false,
         refetchIntervalInBackground: false,

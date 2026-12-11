@@ -9,8 +9,11 @@ import { publishGenerationTaskTelemetry } from "@/stores/use-generation-task-tel
 import { beginTaskReferenceObservation, publishTaskReferenceProgress } from "@/services/task-reference-progress";
 import { normalizeTaskOutcome, taskOutcomeCopy, type TaskOutcome } from "@/lib/task-outcome";
 import { triggerSoundForCompletedTask } from "@/lib/task-completion-sound";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { createGenerationTaskSubscriptionService } from "@/services/api/task-subscription";
 
 export type { BackendEnvelope } from "@/services/api/request";
+export { createGenerationTaskSubscriptionService, type GenerationTaskSubscriptionDependencies } from "@/services/api/task-subscription";
 
 export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type ProviderCancelStatus = "requested" | "confirmed" | "uncertain";
@@ -93,11 +96,11 @@ export type GenerationTask = {
         batchCount?: number;
         domainProjectId?: string;
         chapterId?: string;
-		chapterOperation?: "characters" | "storyboard";
-		shotId?: string;
-		workflowStepId?: string;
-		artifactType?: string;
-	};
+        chapterOperation?: "characters" | "storyboard";
+        shotId?: string;
+        workflowStepId?: string;
+        artifactType?: string;
+    };
     created_at?: string;
     updated_at?: string;
 };
@@ -144,7 +147,7 @@ export type CreateTaskInput = {
     prompt: string;
     provider?: string;
     model?: string;
-	logicalModelId?: string;
+    logicalModelId?: string;
     input?: Record<string, unknown>;
     /** Quote-only real prompt for advisory prechecks; excluded from the live price key. */
     precheckPrompt?: string;
@@ -159,7 +162,18 @@ export async function createGenerationTask(input: CreateTaskInput, config?: Http
             ...config,
             headers: { ...(typeof config?.headers === "object" && !Array.isArray(config.headers) ? config.headers : {}), ...diagnosticTraceHeaders(trace) },
         });
-        recordDiagnosticEvent({ level: "info", category: "task", code: "task_created", message: "任务已创建", taskId: task.id, projectId: task.projectId, canvasId: task.projectId, nodeId: task.clientContext?.nodeId, clientOperationId: task.clientOperationId, traceId: task.traceId || trace.traceId || getDiagnosticTraceId(task.id) });
+        recordDiagnosticEvent({
+            level: "info",
+            category: "task",
+            code: "task_created",
+            message: "任务已创建",
+            taskId: task.id,
+            projectId: task.projectId,
+            canvasId: task.projectId,
+            nodeId: task.clientContext?.nodeId,
+            clientOperationId: task.clientOperationId,
+            traceId: task.traceId || trace.traceId || getDiagnosticTraceId(task.id),
+        });
         publishGenerationTaskTelemetry(task);
         notifyCanvasTaskCreated(task);
         return task;
@@ -211,13 +225,76 @@ type GenerationTaskListDependencies = {
 const defaultGenerationTaskListDependencies: GenerationTaskListDependencies = {
     listBackendPage: async (page, signal) => ({
         tasks: await http.get<GenerationTask[]>("/tasks", {
-                params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined },
-                signal,
-            }),
+            params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined },
+            signal,
+        }),
     }),
 };
 
-export async function listGenerationTasks(limit = 30, options?: { projectId?: string; activeOnly?: boolean }, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
+type SharedGenerationTaskListRead = {
+    promise: Promise<GenerationTask[]>;
+    controller: AbortController;
+    consumers: Set<symbol>;
+};
+
+const sharedGenerationTaskListReads = new Map<string, SharedGenerationTaskListRead>();
+
+function shareAbortableGenerationTaskList(key: string, signal: AbortSignal | undefined, read: (signal: AbortSignal) => Promise<GenerationTask[]>) {
+    if (signal?.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+    let shared = sharedGenerationTaskListReads.get(key);
+    if (!shared) {
+        const controller = new AbortController();
+        let entry: SharedGenerationTaskListRead;
+        const promise = Promise.resolve()
+            .then(() => read(controller.signal))
+            .finally(() => {
+                if (sharedGenerationTaskListReads.get(key) === entry) sharedGenerationTaskListReads.delete(key);
+            });
+        entry = { promise, controller, consumers: new Set() };
+        shared = entry;
+        sharedGenerationTaskListReads.set(key, entry);
+    }
+    const consumer = Symbol(key);
+    const activeShared = shared;
+    activeShared.consumers.add(consumer);
+    return new Promise<GenerationTask[]>((resolve, reject) => {
+        let settled = false;
+        const finish = (callback: () => void) => {
+            if (settled) return;
+            settled = true;
+            signal?.removeEventListener("abort", handleAbort);
+            callback();
+        };
+        const handleAbort = () => {
+            activeShared.consumers.delete(consumer);
+            if (activeShared.consumers.size === 0 && sharedGenerationTaskListReads.get(key) === activeShared) {
+                sharedGenerationTaskListReads.delete(key);
+                activeShared.controller.abort();
+            }
+            finish(() => reject(new DOMException("Aborted", "AbortError")));
+        };
+        signal?.addEventListener("abort", handleAbort, { once: true });
+        activeShared.promise.then(
+            (tasks) => finish(() => resolve(tasks)),
+            (error) => finish(() => reject(error)),
+        );
+    });
+}
+
+export function listGenerationTasks(limit = 30, options?: { projectId?: string; activeOnly?: boolean }, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
+    if (dependencies !== defaultGenerationTaskListDependencies) {
+        return fetchGenerationTasks(limit, options, dependencies, signal);
+    }
+    const key = JSON.stringify({
+        limit,
+        projectId: options?.projectId?.trim() || "",
+        activeOnly: options?.activeOnly === true,
+        userScope: getActiveUserScope(),
+    });
+    return shareAbortableGenerationTaskList(key, signal, (sharedSignal) => fetchGenerationTasks(limit, options, dependencies, sharedSignal));
+}
+
+async function fetchGenerationTasks(limit: number, options: { projectId?: string; activeOnly?: boolean } | undefined, dependencies: GenerationTaskListDependencies, signal?: AbortSignal) {
     const observationRequest = beginTaskReferenceObservation();
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const boundedLimit = Number.isFinite(limit) ? Math.max(1, Math.min(10_000, Math.trunc(limit))) : 30;
@@ -241,7 +318,7 @@ export async function listGenerationTasks(limit = 30, options?: { projectId?: st
         }));
     const backendTasks = await collectGenerationTaskPages(backendPageReader, baseRequest, boundedLimit, signal);
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    backendTasks.forEach(task => {
+    backendTasks.forEach((task) => {
         publishTaskReferenceProgress(task, observationRequest);
         publishGenerationTaskTelemetry(task);
     });
@@ -270,7 +347,7 @@ async function collectGenerationTaskPages<T>(readPage: (request: GenerationTaskP
 
 export function queryGenerationTask(id: string, options?: { signal?: AbortSignal }) {
     const observationRequest = beginTaskReferenceObservation();
-    return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then(task => {
+    return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then((task) => {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         publishTaskReferenceProgress(task, observationRequest);
         publishGenerationTaskTelemetry(task);
@@ -278,82 +355,36 @@ export function queryGenerationTask(id: string, options?: { signal?: AbortSignal
     });
 }
 
-type GenerationTaskSubscriptionDependencies = {
-    queryTask(id: string): Promise<GenerationTask>;
-    waitTask(id: string, options?: { initialTask?: GenerationTask; onTaskUpdate?: (task: GenerationTask) => void }): Promise<GenerationTask>;
-    notifyTaskChanged?: (task: GenerationTask) => void;
-};
+const MAX_BATCH_TASK_QUERY_IDS = 50;
 
-export function createGenerationTaskSubscriptionService(dependencies: GenerationTaskSubscriptionDependencies) {
-    type Entry = {
-        listeners: Set<(task: GenerationTask) => void>;
-        latest?: GenerationTask;
-        observation?: Promise<void>;
-    };
-    const entries = new Map<string, Entry>();
-    const publish = (entry: Entry, task: GenerationTask) => {
-        entry.latest = task;
-        publishGenerationTaskTelemetry(task);
-        for (const listener of entry.listeners) listener(task);
-        // Auxiliary broadcast failures must never prevent direct subscribers
-        // from receiving a durable task update.
-        try {
-            if (dependencies.notifyTaskChanged) dependencies.notifyTaskChanged(task);
-            else if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-                window.dispatchEvent(new CustomEvent("canvas:task-updated", { detail: { task } }));
-            }
-        } catch (error) {
-            console.warn("生成任务的辅助通知失败，本地订阅者已正常更新", { taskId: task.id, error });
-        }
-    };
-    const observe = (id: string, entry: Entry) => {
-        if (entry.observation) return entry.observation;
-        const observation = (async () => {
-            const initial = await dependencies.queryTask(id);
-            publish(entry, initial);
-            if (initial.status === "succeeded" || initial.status === "failed" || initial.status === "cancelled") return;
-            const terminal = await dependencies.waitTask(id, {
-                initialTask: initial,
-                onTaskUpdate: (task) => publish(entry, task),
-            });
-            publish(entry, terminal);
-        })().catch((error) => {
-            // 观察失败不能永久占住 entry，否则页面重新订阅时也不会再查询任务。
-            // Only clear this attempt: a newer subscriber may already have
-            // installed its replacement while this rejection was settling.
-            if (entry.observation === observation) entry.observation = undefined;
-            console.warn("生成任务观察中断，后续订阅将重新建立连接", { taskId: id, error });
+export async function queryGenerationTasksBatch(ids: readonly string[], options?: { signal?: AbortSignal }) {
+    const uniqueIds = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+    if (uniqueIds.length === 0) return [];
+    const observationRequest = beginTaskReferenceObservation();
+    const collected: GenerationTask[] = [];
+    for (let offset = 0; offset < uniqueIds.length; offset += MAX_BATCH_TASK_QUERY_IDS) {
+        if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const chunk = uniqueIds.slice(offset, offset + MAX_BATCH_TASK_QUERY_IDS);
+        const rows = await http.get<GenerationTask[]>("/tasks", {
+            params: { ids: chunk.join(",") },
+            signal: options?.signal,
         });
-        entry.observation = observation;
-        return observation;
-    };
-    return {
-        subscribe(ids: readonly string[], listener: (task: GenerationTask) => void) {
-            const uniqueIds = [...new Set(ids)];
-            for (const id of uniqueIds) {
-                const entry = entries.get(id) ?? { listeners: new Set<(task: GenerationTask) => void>() };
-                entries.set(id, entry);
-                entry.listeners.add(listener);
-                if (entry.latest) listener(entry.latest);
-                const activeObservation = observe(id, entry);
-                // A subscriber can arrive after an observation has rejected but
-                // before its catch handler clears the shared promise. Hand off
-                // once that promise settles so this live subscriber cannot be
-                // stranded in that narrow cleanup window.
-                void activeObservation?.then(() => {
-                    if (entry.listeners.has(listener) && !entry.observation) observe(id, entry);
-                });
-            }
-            return () => {
-                for (const id of uniqueIds) entries.get(id)?.listeners.delete(listener);
-            };
-        },
-    };
+        if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        for (const task of rows) {
+            publishTaskReferenceProgress(task, observationRequest);
+            publishGenerationTaskTelemetry(task);
+            collected.push(task);
+        }
+    }
+    return collected;
 }
 
 const generationTaskSubscriptionService = createGenerationTaskSubscriptionService({
-    queryTask: (id) => queryGenerationTask(id),
+    queryTask: (id, options) => queryGenerationTask(id, options),
+    queryTasksBatch: (ids, options) => queryGenerationTasksBatch(ids, options),
     waitTask: (id, options) => waitForGenerationTask(id, options),
+    publishDeliveryProgress: (taskId, progress) => publishGenerationDeliveryProgress(taskId, progress),
+    onTaskCompleted: (task) => triggerSoundForCompletedTask(task.id),
 });
 
 export function subscribeGenerationTasks(ids: readonly string[], listener: (task: GenerationTask) => void) {
@@ -652,7 +683,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
 }
 
 function asTaskTextStreamRecord(value: unknown): Record<string, unknown> {
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function numberValue(value: unknown) {
@@ -678,7 +709,7 @@ class TaskTextStreamFatalError extends Error {
 
 async function taskTextStreamHTTPError(response: Response) {
     try {
-        const payload = await response.json() as { msg?: unknown };
+        const payload = (await response.json()) as { msg?: unknown };
         if (typeof payload.msg === "string" && payload.msg.trim()) return payload.msg;
     } catch {
         // SSE 错误响应可能是空正文或网关 HTML，只返回状态码，避免泄露正文。
@@ -688,13 +719,10 @@ async function taskTextStreamHTTPError(response: Response) {
 
 function isPausedGenerationDelivery(task: Pick<GenerationTask, "stage" | "outputs">) {
     if (task.stage === "delivery_paused" || task.stage === "delivery_timed_out") return true;
-    return (task.outputs ?? []).some(item => item?.materializationErrorCode === "delivery_paused" || item?.materializationErrorCode === "delivery_timed_out");
+    return (task.outputs ?? []).some((item) => item?.materializationErrorCode === "delivery_paused" || item?.materializationErrorCode === "delivery_timed_out");
 }
 
-function settleGenerationTaskWait(task: GenerationTask):
-    | { kind: "ready"; task: GenerationTask }
-    | { kind: "failed"; outcome?: TaskOutcome }
-    | { kind: "waiting"; outcome?: TaskOutcome } {
+function settleGenerationTaskWait(task: GenerationTask): { kind: "ready"; task: GenerationTask } | { kind: "failed"; outcome?: TaskOutcome } | { kind: "waiting"; outcome?: TaskOutcome } {
     const explicitOutcome = normalizeTaskOutcome(task.outcome);
     if (explicitOutcome) {
         if (explicitOutcome.phase === "ready") return { kind: "ready", task };
@@ -720,12 +748,7 @@ function settleTerminalTextEventTask(task: GenerationTask): GenerationTask | und
     const settled = settleGenerationTaskWait(task);
     if (settled.kind === "ready") return settled.task;
     if (settled.kind === "failed") {
-        throw new TaskTextStreamFatalError(
-            generationTaskWaitFailureMessage(task, settled.outcome),
-            task.errorCode,
-            settled.outcome ?? task.outcome,
-            task.failureDiagnostics,
-        );
+        throw new TaskTextStreamFatalError(generationTaskWaitFailureMessage(task, settled.outcome), task.errorCode, settled.outcome ?? task.outcome, task.failureDiagnostics);
     }
     return undefined;
 }

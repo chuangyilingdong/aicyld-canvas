@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { createRoot } from "react-dom/client";
 
@@ -8,6 +9,7 @@ import { defaultConfig, useConfigStore } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 useConfigStore.setState({ config: defaultConfig, isAiConfigReady: true });
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 const image =
     "data:image/svg+xml;charset=utf-8," +
@@ -24,6 +26,8 @@ const node: CanvasNodeData = {
     height: 180,
     position: { x: 0, y: 0 },
     metadata: {
+        taskId: "viewer-current-task",
+        resultOrigin: "generated",
         prompt: "统一的图片预览提示词",
         naturalWidth: 816,
         naturalHeight: 1456,
@@ -37,6 +41,7 @@ const node: CanvasNodeData = {
             naturalHeight: 1456,
             size: "16:9",
             mimeType: "image/svg+xml",
+            createdAt: "2026-12-12T00:00:00.000Z",
         }],
     },
 };
@@ -52,6 +57,7 @@ function Harness() {
                 <CanvasNodeMediaViewer
                     node={node}
                     source={image}
+                    projectId="viewer-project"
                     onClose={() => setOpen(false)}
                     onOpenNodeInfo={(nodeId) => setInfoNodeId(nodeId)}
                 />
@@ -61,9 +67,11 @@ function Harness() {
 }
 
 createRoot(document.getElementById("root")!).render(
-    <ConfigProvider theme={getAntThemeConfig(false)}>
-        <App>
-            <Harness />
-        </App>
-    </ConfigProvider>,
+    <QueryClientProvider client={queryClient}>
+        <ConfigProvider theme={getAntThemeConfig(false)}>
+            <App>
+                <Harness />
+            </App>
+        </ConfigProvider>
+    </QueryClientProvider>,
 );

@@ -71,7 +71,8 @@ import {
 } from "@/services/api/projects";
 import { ApiError } from "@/services/api/request";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
-import { listGenerationTasks, queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { fetchProjectGenerationTasks, projectGenerationTasksQueryKey } from "./project-generation-tasks";
 import { getSmartFilmBatch } from "@/services/api/smart-film-batches";
 
 import { formatCount, formatTime, statusLabel, type ProjectDetailViewProps } from "./shared";
@@ -139,8 +140,8 @@ export default function ProjectChaptersView({ detail, refreshProject }: ProjectD
     }, [detail.units, orderedIds]);
     const selectedUnitSummary = detail.units.find((unit) => unit.id === selectedId) || orderedUnits[0];
     const chapterTasksQuery = useQuery({
-        queryKey: ["project-chapter-generation-tasks", detail.project.id],
-        queryFn: () => listGenerationTasks(100, { projectId: detail.project.id }),
+        queryKey: projectGenerationTasksQueryKey(detail.project.id),
+        queryFn: ({ signal }) => fetchProjectGenerationTasks(detail.project.id, signal),
         refetchInterval: (query) => query.state.data?.some((task) => {
             const identity = chapterTaskIdentity(task);
             return Boolean(identity && (task.status === "queued" || task.status === "running"));

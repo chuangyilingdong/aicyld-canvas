@@ -6,6 +6,40 @@ import { productCss } from "./fixtures/product-css";
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 
+const discoveredSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="#246"/></svg>';
+const taskHistory = [
+    {
+        id: "viewer-discovered-task",
+        projectId: "viewer-project",
+        type: "canvas_image",
+        status: "succeeded",
+        prompt: "任务历史提示词",
+        model: "image-model",
+        attempts: 1,
+        clientContext: { nodeId: "viewer-node" },
+        inputJson: JSON.stringify({ mode: "image", config: { size: "9:16", quality: "2K" } }),
+        outputs: [{ outputIndex: 0, mediaType: "image", resourceId: "viewer-discovered" }],
+        createdAt: "2026-12-11T00:00:00.000Z",
+        updatedAt: "2026-12-11T00:00:01.000Z",
+        completedAt: "2026-12-11T00:00:01.000Z",
+    },
+    {
+        id: "viewer-missing-task",
+        projectId: "viewer-project",
+        type: "canvas_image",
+        status: "succeeded",
+        prompt: "缺失任务提示词",
+        model: "image-model",
+        attempts: 1,
+        clientContext: { nodeId: "viewer-node" },
+        inputJson: JSON.stringify({ mode: "image", config: { size: "1:1", quality: "1K" } }),
+        outputs: [{ outputIndex: 0, mediaType: "image", resourceId: "viewer-missing" }],
+        createdAt: "2026-12-10T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:01.000Z",
+        completedAt: "2026-12-10T00:00:01.000Z",
+    },
+];
+
 beforeAll(async () => {
     const bundle = await Bun.build({
         entrypoints: [import.meta.dir + "/fixtures/canvas-node-media-viewer-harness.tsx"],
@@ -18,12 +52,14 @@ beforeAll(async () => {
             "import.meta.env.VITE_CANVAS_BACKEND_URL": '"/api"',
             "process.env.NODE_ENV": '"production"',
         },
-        plugins: [{
-            name: "source",
-            setup(builder) {
-                builder.onResolve({ filter: /^@\// }, (args) => ({ path: Bun.resolveSync("../src/" + args.path.slice(2), import.meta.dir) }));
+        plugins: [
+            {
+                name: "source",
+                setup(builder) {
+                    builder.onResolve({ filter: /^@\// }, (args) => ({ path: Bun.resolveSync("../src/" + args.path.slice(2), import.meta.dir) }));
+                },
             },
-        }],
+        ],
     });
     if (!bundle.success) throw new Error(bundle.logs.join("\n"));
     const js = await bundle.outputs.find((output) => output.path.endsWith(".js"))!.text();
@@ -34,6 +70,38 @@ beforeAll(async () => {
             const path = new URL(req.url).pathname;
             if (path === "/harness.js") return new Response(js, { headers: { "Content-Type": "application/javascript" } });
             if (path === "/harness.css") return new Response(css, { headers: { "Content-Type": "text/css" } });
+            if (path === "/api/tasks") return Response.json({ code: 0, data: taskHistory, msg: "ok" });
+            if (path === "/api/resources/viewer-discovered") {
+                return Response.json({
+                    code: 0,
+                    data: {
+                        resource: {
+                            id: "viewer-discovered",
+                            userId: "viewer-user",
+                            kind: "image",
+                            status: "ready",
+                            provider: "local",
+                            endpoint: "",
+                            bucket: "",
+                            objectKey: "viewer-discovered",
+                            publicUrl: "",
+                            mimeType: "image/png",
+                            size: 8192,
+                            width: 2048,
+                            height: 3641,
+                            createdAt: "2026-12-11T00:00:00.000Z",
+                            updatedAt: "2026-12-11T00:00:00.000Z",
+                        },
+                    },
+                    msg: "ok",
+                });
+            }
+            if (path === "/api/resources/viewer-discovered/file") {
+                return new Response(discoveredSvg, { headers: { "Content-Type": "image/svg+xml" } });
+            }
+            if (path === "/api/resources/viewer-missing") {
+                return Response.json({ code: 404, data: null, msg: "资源不存在" }, { status: 404 });
+            }
             return new Response('<!doctype html><html><link rel="stylesheet" href="/harness.css"><body><div id="root"></div><script type="module" src="/harness.js"></script></body></html>', { headers: { "Content-Type": "text/html" } });
         },
     });
@@ -67,7 +135,16 @@ test("image and video share the media viewer shell, information sidebar and node
         expect(imageBox!.y + imageBox!.height).toBeLessThanOrEqual(stageBox!.y + stageBox!.height + 1);
         expect(await viewer.getByAltText("统一预览图片").evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
 
-        await viewer.getByRole("button", { name: "版本 1", exact: true }).click();
+        await viewer.locator('[data-version-id="previous"]').click();
+        await sidebar.getByText("历史版本提示词", { exact: true }).waitFor();
+        await viewer.locator('[data-version-id="viewer-discovered-task:0"]').click();
+        await sidebar.getByText("任务历史提示词", { exact: true }).waitFor();
+        await sidebar.getByText("2048 × 3641 px", { exact: true }).waitFor();
+        await sidebar.getByText("8.0 KB", { exact: true }).waitFor();
+        await sidebar.getByText("image/png", { exact: true }).waitFor();
+        expect(await viewer.getByRole("button", { name: /^版本 \d+$/ }).count()).toBe(2);
+        expect(await viewer.getByText("缺失任务提示词", { exact: true }).count()).toBe(0);
+        await viewer.locator('[data-version-id="previous"]').click();
         await sidebar.getByText("历史版本提示词", { exact: true }).waitFor();
         await viewer.getByRole("button", { name: "对比", exact: true }).click();
         await viewer.getByText("A · 版本 1", { exact: true }).waitFor();

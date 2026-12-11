@@ -17,6 +17,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const taskSummarySelectColumns = "id, user_id, route_run, recovery_outcome, beef_usage_state, beef_billing_state, beef_reconcile_deadline, image_job_id, client_operation_id, project_id, type, status, stage, progress, prompt, operation, provider, model, input_json, result_json, error, failure_diagnostics, provider_request_id, provider_cancel_status, provider_cancel_error, provider_cancel_attempts, provider_cancel_requested_at, provider_cancelled_at, provider_cancel_next_check_at, attempts, started_at, completed_at, created_at, updated_at"
+
 var ErrDailyUploadLimitExceeded = errors.New("daily upload limit exceeded")
 
 var ErrUploadReservationConflict = errors.New("upload reservation already exists")
@@ -638,7 +640,7 @@ func (r *Repository) Tasks(userID string, limit int, projectID string, activeOnl
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	query := r.db.Select("id", "user_id", "route_run", "recovery_outcome", "beef_usage_state", "beef_billing_state", "beef_reconcile_deadline", "image_job_id", "project_id", "type", "status", "stage", "progress", "prompt", "operation", "provider", "model", "input_json", "result_json", "error", "failure_diagnostics", "provider_request_id", "provider_cancel_status", "provider_cancel_error", "provider_cancel_attempts", "provider_cancel_requested_at", "provider_cancelled_at", "provider_cancel_next_check_at", "attempts", "started_at", "completed_at", "created_at", "updated_at").
+	query := r.db.Select(taskSummarySelectColumns).
 		Where("user_id = ?", userID)
 	if strings.TrimSpace(projectID) != "" {
 		query = query.Where("project_id = ?", strings.TrimSpace(projectID))
@@ -647,6 +649,18 @@ func (r *Repository) Tasks(userID string, limit int, projectID string, activeOnl
 		query = query.Where("status IN ?", []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning})
 	}
 	err := query.Order("created_at desc").Limit(limit).Find(&tasks).Error
+	return tasks, err
+}
+
+func (r *Repository) TasksByIDsForUser(userID string, ids []string) ([]model.Task, error) {
+	if len(ids) == 0 {
+		return []model.Task{}, nil
+	}
+	var tasks []model.Task
+	err := r.db.Select(taskSummarySelectColumns).
+		Where("user_id = ? AND id IN ?", userID, ids).
+		Order("created_at desc, id desc").
+		Find(&tasks).Error
 	return tasks, err
 }
 
