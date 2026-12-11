@@ -1,7 +1,26 @@
-export function canvasImagePreviewSize(width: number, height: number, scale: number, dpr: number, naturalWidth: number, naturalHeight: number, mimeType: string) {
+import { getCanvasMemoryMode, type CanvasMemoryMode } from "@/lib/canvas/canvas-memory-policy";
+
+export function canvasImagePreviewSize(
+    width: number,
+    height: number,
+    scale: number,
+    dpr: number,
+    naturalWidth: number,
+    naturalHeight: number,
+    mimeType: string,
+    memoryMode: CanvasMemoryMode = getCanvasMemoryMode(),
+): 128 | 256 | 512 | 1024 | 2048 | undefined {
+    if (memoryMode === "thumbnail-only") {
+        if (mimeType && /^image\/gif$/i.test(mimeType)) return undefined;
+        return 256;
+    }
+    if (memoryMode === "low-memory") {
+        if (mimeType && /^image\/gif$/i.test(mimeType)) return undefined;
+        return 512;
+    }
     if (!/^image\/(jpeg|png)$/i.test(mimeType) || !naturalWidth || !naturalHeight) return undefined;
     const required = Math.max(width, height) * scale * Math.max(1, dpr) * 2;
-    const tier = [128, 512, 1024, 2048].find((size) => size >= required);
+    const tier = ([128, 512, 1024, 2048] as const).find((size) => size >= required);
     return tier && tier < Math.max(naturalWidth, naturalHeight) ? tier : undefined;
 }
 

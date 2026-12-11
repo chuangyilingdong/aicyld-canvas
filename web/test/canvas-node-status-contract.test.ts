@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const nodeSource = readFileSync(new URL("../src/components/canvas/canvas-node.tsx", import.meta.url), "utf8");
 const contentSource = readFileSync(new URL("../src/components/canvas/canvas-node-content.tsx", import.meta.url), "utf8");
 const progressSource = readFileSync(new URL("../src/components/canvas/canvas-node-generation-progress.tsx", import.meta.url), "utf8");
+const errorSource = readFileSync(new URL("../src/components/canvas/canvas-node-error-content.tsx", import.meta.url), "utf8");
 
 test("canvas nodes expose a stable generation status for visual audits", () => {
     expect(nodeSource).toContain('data-node-status={data.metadata?.status || "idle"}');
@@ -20,5 +21,5 @@ test("loading and error states keep user recovery actions available", () => {
     expect(contentSource).toContain("onCancelTask={props.onCancelTask}");
     expect(progressSource).toContain("onOpenTaskDetails?.(node)");
     expect(progressSource).toContain("onCancelTask(node)");
-    expect(contentSource).toContain("重新生成");
+    expect(errorSource).toContain("重新生成");
 });

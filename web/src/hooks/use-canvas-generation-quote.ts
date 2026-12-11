@@ -38,9 +38,14 @@ export function useCanvasGenerationQuote(input: CreateTaskInput | null) {
 
 /** Non-text generation prices do not depend on prompt text; keep typing out of the quote key. */
 export function normalizeCanvasQuoteInput(input: CreateTaskInput | null): CreateTaskInput | null {
-    if (!input || input.type === "canvas_text") return input;
-    const nested = input.input && typeof input.input === "object" && !Array.isArray(input.input)
-        ? { ...(input.input as Record<string, unknown>), prompt: "生成" }
-        : input.input;
-    return { ...input, prompt: "生成", ...(nested ? { input: nested } : {}) };
+    if (!input) return null;
+    const pricingInput: CreateTaskInput = { ...input };
+    // Precheck text changes as the user types and must never become part of the live price key.
+    delete pricingInput.precheckPrompt;
+    delete pricingInput.precheckParameters;
+    if (pricingInput.type === "canvas_text") return pricingInput;
+    const nested = pricingInput.input && typeof pricingInput.input === "object" && !Array.isArray(pricingInput.input)
+        ? { ...(pricingInput.input as Record<string, unknown>), prompt: "生成" }
+        : pricingInput.input;
+    return { ...pricingInput, prompt: "生成", ...(nested ? { input: nested } : {}) };
 }

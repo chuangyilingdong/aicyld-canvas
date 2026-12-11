@@ -131,6 +131,16 @@ func (l *Library) ReplaceUserAssets(userID string, req AssetsSyncRequest) ([]jso
 				return err
 			}
 			for index := range items {
+				existing, existingErr := scoped.repo.AssetForUser(userID, items[index].ID)
+				if existingErr != nil && !isNotFound(existingErr) {
+					return existingErr
+				}
+				if isNotFound(existingErr) {
+					existing = nil
+				}
+				if err := scoped.validateEntityAssetWrite(userID, existing, items[index]); err != nil {
+					return err
+				}
 				if err := scoped.validateOwnedResources(userID, items[index].PayloadJSON); err != nil {
 					return err
 				}
@@ -238,6 +248,12 @@ func (l *Library) prepareOwnedAssetWrite(userID string, item model.Asset) (exist
 		return 0, false, existingErr
 	}
 	creating = isNotFound(existingErr)
+	if isNotFound(existingErr) {
+		existing = nil
+	}
+	if err := l.validateEntityAssetWrite(userID, existing, item); err != nil {
+		return 0, false, err
+	}
 	if existing != nil && existing.PayloadJSON != item.PayloadJSON {
 		if err := l.GuardCanvasReferences(userID, item); err != nil {
 			return 0, false, err
@@ -263,12 +279,48 @@ func (l *Library) persistPreparedAsset(userID string, item *model.Asset) error {
 	if existingErr != nil && !isNotFound(existingErr) {
 		return existingErr
 	}
+	if isNotFound(existingErr) {
+		existing = nil
+	}
+	if err := l.validateEntityAssetWrite(userID, existing, *item); err != nil {
+		return err
+	}
 	if existing != nil && existing.PayloadJSON != item.PayloadJSON {
 		if err := l.GuardCanvasReferences(userID, *item); err != nil {
 			return err
 		}
 	}
 	return l.repo.UpsertAsset(item)
+}
+
+func (l *Library) validateEntityAssetWrite(userID string, existing *model.Asset, item model.Asset) error {
+	if item.Kind == "entity" && strings.TrimSpace(item.PrimaryVersionID) != "" {
+		return kernel.BadAuthRequest("项目版本化角色请通过项目角色工作台编辑")
+	}
+	if existing != nil && existing.Kind == "entity" {
+		if strings.TrimSpace(existing.PrimaryVersionID) != "" {
+			return kernel.BadAuthRequest("项目版本化角色请通过项目角色工作台编辑")
+		}
+		if item.Kind == "entity" {
+			if err := validateEntityVersionMonotonic(existing, &item); err != nil {
+				return err
+			}
+		}
+	}
+	if item.Kind != "entity" {
+		return nil
+	}
+	profileID := entityCardVoiceProfileID(item.PayloadJSON)
+	if profileID == "" {
+		return nil
+	}
+	if _, err := l.repo.VoiceProfileForUser(userID, profileID); err != nil {
+		if isNotFound(err) {
+			return kernel.BadAuthRequest("主体卡引用的音色不存在或不属于当前用户")
+		}
+		return err
+	}
+	return nil
 }
 
 func (l *Library) requireOwnedFolder(userID, folderID string) error {

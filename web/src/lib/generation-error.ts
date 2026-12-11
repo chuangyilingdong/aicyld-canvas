@@ -54,6 +54,16 @@ export {
     type GenerationErrorCategory,
 };
 
+export const INPUT_REJECTED_ERROR_CATEGORIES: ReadonlySet<GenerationErrorCategory> = new Set([
+    "moderation_input",
+    "moderation_reference",
+    "moderation_output",
+    "invalid_params",
+    "context_too_long",
+    "input_inaccessible",
+    "input_too_large",
+]);
+
 export type GenerationFailureExplanation = {
     httpStatus?: number;
     summary?: string;

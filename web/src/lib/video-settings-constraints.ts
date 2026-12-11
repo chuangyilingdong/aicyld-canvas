@@ -1,9 +1,11 @@
 import { beefAPIVideoContract, isBeefAPIEndpoint } from "./beefapi-video-contracts";
+import { resolveConnectedExplicitVideoFrames } from "./canvas/video-reference-mode";
 import { h3ReferenceMode, h3VideoOperation, isH3MaxModel, isH3Model, isH3Style } from "./h3-video";
 import { modelCapabilityConfigFor } from "./model-capabilities";
+import { resolveVideoOperation } from "./model-selection";
 import { seedanceSettingsConstraints, type SeedanceSettingsConstraints } from "./seedance-task-constraints";
 import { modelOptionName, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
-import type { CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
 export type VideoSettingsConstraints = SeedanceSettingsConstraints & { ratioHelp?: string };
 
@@ -18,6 +20,7 @@ export function videoSettingsConstraints(
     const audioCount = input.audioCount || 0;
     const first = metadata?.videoStartFrameNodeId;
     const last = metadata?.videoEndFrameNodeId;
+    const middle = metadata?.videoMiddleFrameNodeId;
     const resolved = resolveModelRequestConfig(config, config.model);
     const h3 = isBeefAPIEndpoint(resolved.baseUrl) && beefAPIVideoContract(model) && isH3Model(model);
     if (h3) {
@@ -43,5 +46,42 @@ export function videoSettingsConstraints(
             ratioHelp: `视频比例由${frame}图片决定。需要其他比例时，请先裁切或扩图，再生成视频。`,
         };
     }
-    return seedanceSettingsConstraints(modelCapabilityConfigFor(config, config.model).video, imageCount, videoCount, audioCount, metadata?.videoEditOperation, Boolean(first || last));
+    const counts = { textCount: 0, imageCount, videoCount, audioCount, characterCount: input.characterCount || 0 };
+    const resolvedOperation = resolveVideoOperation(counts, metadata?.videoEditOperation);
+    return seedanceSettingsConstraints(modelCapabilityConfigFor(config, config.model).video, imageCount, videoCount, audioCount, resolvedOperation, Boolean(first || last || middle));
+}
+
+/**
+ * Resolves settings constraints for a canvas node using the same effective
+ * operation as the reference-mode switcher and generation executor. Explicit
+ * frame IDs only participate while their image is still connected.
+ */
+export function resolveCanvasVideoSettingsConstraints({
+    config,
+    node,
+    input,
+    preferredOperation,
+    connectedImageNodeIds,
+}: {
+    config: AiConfig;
+    node: Pick<CanvasNodeData, "metadata">;
+    input?: { imageCount?: number; videoCount?: number; audioCount?: number; characterCount?: number };
+    preferredOperation?: string;
+    connectedImageNodeIds?: ReadonlySet<string> | readonly string[];
+}): VideoSettingsConstraints {
+    const metadata = node.metadata;
+    const connectedFrames = resolveConnectedExplicitVideoFrames(metadata, connectedImageNodeIds);
+    return videoSettingsConstraints(
+        config,
+        {
+            imageCount: input?.imageCount,
+            characterCount: input?.characterCount,
+            videoCount: input?.videoCount,
+            audioCount: input?.audioCount,
+        },
+        {
+            videoEditOperation: (preferredOperation as CanvasNodeMetadata["videoEditOperation"]) ?? metadata?.videoEditOperation,
+            ...connectedFrames,
+        },
+    );
 }

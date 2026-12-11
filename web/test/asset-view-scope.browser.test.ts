@@ -13,6 +13,7 @@ let videoFixture = false;
 let localVideoFixture = false;
 let paginatedAssets = false;
 let requestedAssetPages: number[] = [];
+let requestedAssetRequests: Array<{ page: number; category: string }> = [];
 let confirmGate: { promise: Promise<void>; resolve: () => void } | undefined;
 
 function resetConfirmGate() {
@@ -59,11 +60,11 @@ function libraryAsset(title: string) {
     };
 }
 
-function assetsPayload(title: string, page = 1, total = 1) {
+function assetsPayload(title: string, page = 1, total = 1, categoryCounts: Record<string, number> = { material: total }) {
     return {
         assets: [libraryAsset(title)],
         kindCounts: { [videoFixture ? "video" : "image"]: 1, all: 1 },
-        categoryCounts: { material: 1 },
+        categoryCounts,
         folderCounts: {},
         favoriteTotal: 0,
         recentTotal: 1,
@@ -132,7 +133,10 @@ beforeAll(async () => {
                     return json({ ...assetsPayload("REPLACEMENT-VISIBLE"), assets: [], total: 0, kindCounts: {}, categoryCounts: {} });
                 }
                 const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+                const category = url.searchParams.get("category") || "";
                 requestedAssetPages.push(page);
+                requestedAssetRequests.push({ page, category });
+                if (category) return json(assetsPayload(`CATEGORY-${category}`, 1, 1, { [category]: 1 }));
                 if (paginatedAssets) return json(assetsPayload(`ASSET-PAGE-${page}`, page, 80));
                 return json(assetsPayload("A-PRIVATE-SECRET"));
             }
@@ -164,6 +168,7 @@ beforeEach(async () => {
     confirmHits = 0;
     paginatedAssets = false;
     requestedAssetPages = [];
+    requestedAssetRequests = [];
     resetConfirmGate();
     page = await browser.newPage();
     await page.goto(server.url.toString());
@@ -209,6 +214,23 @@ test("remote asset picker advances to the requested page", async () => {
     expect(await dialog.locator('[aria-current="page"]').allTextContents()).toEqual(["2"]);
     expect(requestedAssetPages).toContain(2);
     await dialog.getByText("ASSET-PAGE-2", { exact: true }).waitFor();
+}, 15_000);
+
+test("remote asset picker resets filtering to page one and trusts the server category", async () => {
+    paginatedAssets = true;
+    await page.reload();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("ASSET-PAGE-1", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "2", exact: true }).click();
+    await dialog.getByText("ASSET-PAGE-2", { exact: true }).waitFor();
+
+    requestedAssetPages = [];
+    requestedAssetRequests = [];
+    const categoryButton = dialog.getByRole("button", { name: /^角色/ });
+    await categoryButton.click();
+    await dialog.getByText("CATEGORY-character", { exact: true }).waitFor();
+    expect(requestedAssetRequests.filter((request) => request.category === "character")).toEqual([{ page: 1, category: "character" }]);
+    expect(await categoryButton.textContent()).toContain("1");
 }, 15_000);
 
 afterAll(async () => {

@@ -12,7 +12,7 @@ test("image and video AI upscale create processing nodes and retain local size a
     expect(project).toContain("onSuperResolve={createUpscaleProcessingNode}");
     expect(project).toContain("useCanvasUpscaleBatch({");
     expect(editorDialogs).not.toContain("onAIUpscale={status.onAIUpscale}");
-    expect(toolbar.match(/id: "ai-upscale"/g)).toHaveLength(2);
+    expect(toolbar.match(/id: "ai-upscale"/g)).toHaveLength(1);
     expect(mediaDialogs).toContain("<CanvasNodeUpscaleDialog");
     expect(editorDialogs).toContain("onUpscale={(node, params) => void mediaTools.upscaleImageNode(node, params)}");
 });

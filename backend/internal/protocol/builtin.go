@@ -833,10 +833,17 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 	if mask != "" {
 		body["maskUrl"] = mask
 	}
+	happyWan := strings.Contains(endpoint, "alibaba/happywan-")
 	if request.Duration > 0 {
 		body["duration"] = strconv.Itoa(request.Duration)
 	} else if raw := runningHubExtraString(request.Extra, "videoSeconds"); raw != "" {
 		body["duration"] = raw
+	}
+	if happyWan {
+		durationValue := fmt.Sprint(body["duration"])
+		if durationValue == "-1" || strings.EqualFold(durationValue, "auto") {
+			body["duration"] = "auto"
+		}
 	}
 	if strings.Contains(endpoint, "seedance-2.5") && strings.Contains(endpoint, "image-to-video") {
 		body["ratio"] = "adaptive"
@@ -851,7 +858,7 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 	}
 	if strings.Contains(endpoint, "hailuo-h3") {
 		body["aigc_watermark"] = request.Watermark
-	} else if strings.Contains(endpoint, "alibaba/wan-3.0") {
+	} else if strings.Contains(endpoint, "alibaba/wan-3.0") || happyWan {
 		body["audio"] = request.GenerateAudio
 		body["watermark"] = request.Watermark
 	} else {
@@ -872,6 +879,29 @@ func runningHubStandardVideoFields(body map[string]any, endpoint string, request
 			body["omniReferenceTaskType"] = "edit"
 			body["ratio"] = "adaptive"
 			body["duration"] = "-1"
+		}
+	}
+	if happyWan {
+		body["outputFormat"] = "mp4"
+		body["returnLastFrame"] = false
+		if returnLastFrame, ok := request.Extra["return_last_frame"].(bool); ok {
+			body["returnLastFrame"] = returnLastFrame
+		}
+		if strings.Contains(endpoint, "reference-to-video") {
+			referenceTaskType := "reference"
+			switch request.Operation {
+			case "extend":
+				referenceTaskType = "extend"
+			case "inpaint", "edit", "replace_element", "style_transfer":
+				referenceTaskType = "edit"
+			}
+			body["referenceTaskType"] = referenceTaskType
+			if referenceTaskType == "edit" {
+				body["aspectRatio"] = "adaptive"
+				body["duration"] = "auto"
+			} else if referenceTaskType == "extend" {
+				body["aspectRatio"] = "adaptive"
+			}
 		}
 	}
 	// RunningHub documents real-person asset conversion on Seedance 2.0/2.5

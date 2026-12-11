@@ -33,6 +33,7 @@ test("video edit nodes reserve enough output duration for upstream extension", (
     expect(videoEditNodeSeconds("extend", "10", "5")).toBe("12");
     expect(videoEditNodeSeconds("inpaint", "5", "8")).toBe("8");
     expect(videoEditNodeSeconds("inpaint", "10", "5")).toBe("10");
+    expect(videoEditNodeSeconds("replace_element", "10", "5")).toBe("10");
 });
 
 describe("canvasNodeRetryPlan", () => {

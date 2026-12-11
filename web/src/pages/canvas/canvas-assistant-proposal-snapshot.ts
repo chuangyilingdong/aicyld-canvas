@@ -94,7 +94,19 @@ type SourceRevisions = Pick<ProposalSourceState, "canvasId" | "canvasRevision" |
 function comparableConfig(config: AiConfig) {
     // Managed credentials and backend-owned catalog ordering/profiles on the
     // pinned beefapi channel are supplied by the backend, never by the proposal.
-    const { models: _m, imageModels: _im, videoModels: _vm, textModels: _tm, audioModels: _am, ...rest } = config;
+    // Chat/review/UI preferences are not generation inputs for a confirmed media
+    // proposal, so a silent catalog reload must not make it look stale.
+    const {
+        models: _m,
+        imageModels: _im,
+        videoModels: _vm,
+        textModels: _tm,
+        audioModels: _am,
+        assistantModel: _assistantModel,
+        mediaReviewModel: _mediaReviewModel,
+        systemPrompt: _systemPrompt,
+        ...rest
+    } = config;
     return canonicalize({
         ...rest,
         channels: config.channels.map((channel) => {

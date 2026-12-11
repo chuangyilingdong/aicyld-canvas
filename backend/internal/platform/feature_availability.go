@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"infinite-canvas/backend/internal/kernel"
+	"infinite-canvas/backend/internal/repository"
 	"strings"
 	"time"
 
@@ -102,7 +103,20 @@ func (s *Service) UpdateFeatureAvailability(actor *model.User, value FeatureAvai
 }
 
 func (s *Service) FeatureEnabled(feature string) (bool, error) {
-	if s != nil && s.localMode {
+	if s == nil {
+		return featureEnabledWithRepo(nil, false, feature)
+	}
+	return featureEnabledWithRepo(s.repo, s.localMode, feature)
+}
+
+// FeatureEnabledWithRepo lets a caller bound to a transaction use the same
+// persisted feature projection without opening a second SQLite connection.
+func FeatureEnabledWithRepo(repo *repository.Repository, localMode bool, feature string) (bool, error) {
+	return featureEnabledWithRepo(repo, localMode, feature)
+}
+
+func featureEnabledWithRepo(repo *repository.Repository, localMode bool, feature string) (bool, error) {
+	if localMode {
 		switch feature {
 		case FeatureFrontendModels:
 			return false, nil
@@ -110,7 +124,7 @@ func (s *Service) FeatureEnabled(feature string) (bool, error) {
 			return true, nil
 		}
 	}
-	_, value, err := s.readFeatureAvailability()
+	_, value, err := readFeatureAvailabilityWithRepo(repo)
 	if err != nil {
 		return false, err
 	}
@@ -166,7 +180,11 @@ func (s *Service) RequireFeature(feature string) error {
 }
 
 func (s *Service) readFeatureAvailability() (*model.SystemSetting, FeatureAvailability, error) {
-	setting, err := s.repo.SystemSetting(featureAvailabilitySettingKey)
+	return readFeatureAvailabilityWithRepo(s.repo)
+}
+
+func readFeatureAvailabilityWithRepo(repo *repository.Repository) (*model.SystemSetting, FeatureAvailability, error) {
+	setting, err := repo.SystemSetting(featureAvailabilitySettingKey)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, DefaultFeatureAvailability(), nil
 	}

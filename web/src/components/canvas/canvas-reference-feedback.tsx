@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle } from "lucide-react";
 import { buildAssetMentionReferences, referencedAssetIdsInPrompt, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { canvasReferenceIssues, type CanvasReferenceIssue } from "@/lib/canvas/canvas-reference-issues";
@@ -11,6 +11,16 @@ import "./canvas-reference-feedback.css";
 
 const EMPTY_REFERENCES: CanvasResourceReference[] = [];
 const EMPTY_ISSUES: CanvasReferenceIssue[] = [];
+const REFERENCE_CHECK_DEBOUNCE_MS = 120;
+
+function useDebouncedValue<T>(value: T, delayMs: number) {
+    const [debounced, setDebounced] = useState(value);
+    useEffect(() => {
+        const timer = window.setTimeout(() => setDebounced(value), delayMs);
+        return () => window.clearTimeout(timer);
+    }, [delayMs, value]);
+    return debounced;
+}
 
 export function useCanvasReferenceCheck(nodeId: string, prompt: string, references: CanvasResourceReference[], nodes: CanvasNodeData[], connections: CanvasConnection[]) {
     const assets = useAssetStore((state) => state.assets);
@@ -43,19 +53,34 @@ export function useCanvasReferenceCheck(nodeId: string, prompt: string, referenc
         () => selectedIds.length ? buildAssetMentionReferences(assets.filter((asset) => selectedIds.includes(asset.id))) : EMPTY_REFERENCES,
         [assets, selectedIds],
     );
-    const unresolvedTokens = useMemo(() => inspectNodeGenerationMentions(nodeId, nodes, connections, prompt, assets).unresolved, [nodeId, nodes, connections, prompt, assets]);
+    // Typing updates the prompt on every keystroke. Let the editor stay immediate
+    // while graph/reference validation settles after a short pause; submit still
+    // performs a synchronous final check through validateNow().
+    const checkPrompt = useDebouncedValue(prompt, REFERENCE_CHECK_DEBOUNCE_MS);
+    const checkNodes = useDebouncedValue(nodes, REFERENCE_CHECK_DEBOUNCE_MS);
+    const checkConnections = useDebouncedValue(connections, REFERENCE_CHECK_DEBOUNCE_MS);
+    const checkAssets = useDebouncedValue(assets, REFERENCE_CHECK_DEBOUNCE_MS);
+    const unresolvedTokens = useMemo(() => inspectNodeGenerationMentions(nodeId, checkNodes, checkConnections, checkPrompt, checkAssets).unresolved, [checkAssets, checkConnections, checkNodes, checkPrompt, nodeId]);
     const issues = useMemo(() => {
         const unchecked = missingIds.filter((id) => !lookup.data?.includes(id));
         const unresolved = unresolvedTokens.filter((token) => !unchecked.some((id) => token === `@[asset:${id}]`));
         if (!unresolved.length) return EMPTY_ISSUES;
-        return canvasReferenceIssues(unresolved, [...references, ...selectedReferences], nodes);
-    }, [lookup.data, missingIds, nodes, references, selectedReferences, unresolvedTokens]);
+        return canvasReferenceIssues(unresolved, [...references, ...selectedReferences], checkNodes);
+    }, [checkNodes, lookup.data, missingIds, references, selectedReferences, unresolvedTokens]);
+    const validateNow = useCallback(() => {
+        const unresolvedTokens = inspectNodeGenerationMentions(nodeId, nodes, connections, prompt, assets).unresolved;
+        const unchecked = missingIds.filter((id) => !lookup.data?.includes(id));
+        const unresolved = unresolvedTokens.filter((token) => !unchecked.some((id) => token === `@[asset:${id}]`));
+        return unresolved.length ? canvasReferenceIssues(unresolved, [...references, ...selectedReferences], nodes) : EMPTY_ISSUES;
+    }, [assets, connections, lookup.data, missingIds, nodeId, nodes, prompt, references, selectedReferences]);
     return {
         issues,
         selectedReferences,
         pending,
+        refreshing: checkPrompt !== prompt || checkNodes !== nodes || checkConnections !== connections || checkAssets !== assets,
         checkFailed: missingIds.length > 0 && lookup.isError,
         retry: () => void lookup.refetch(),
+        validateNow,
     };
 }
 

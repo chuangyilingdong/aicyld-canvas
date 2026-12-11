@@ -101,6 +101,11 @@ func ValidateDocument(raw json.RawMessage) error {
 	if _, ok := userAssetKinds[kind]; !ok {
 		return kernel.BadAuthRequest("不支持的素材类型")
 	}
+	if kind == "entity" {
+		if err := validateEntityCategoryField(object); err != nil {
+			return err
+		}
+	}
 	if _, err := requiredJSONStringField(object, "title"); err != nil {
 		return err
 	}
@@ -186,7 +191,7 @@ func validateUserAssetData(kind string, data map[string]json.RawMessage) error {
 		}
 		return requireNonEmptyJSONString(data, "fileName")
 	case "entity":
-		return requireJSONObjectFieldPresent(data, "definition")
+		return validateEntityCardData(data)
 	default:
 		return kernel.BadAuthRequest("不支持的素材类型")
 	}

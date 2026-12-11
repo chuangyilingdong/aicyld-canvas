@@ -3,6 +3,14 @@ import { createGenerationTask, type CreateTaskInput, type GenerationTask } from 
 
 export const GENERATION_QUOTE_TIMEOUT_MS = 15_000;
 
+export type GenerationPromptWarning = {
+    nodeId?: string;
+    code: string;
+    severity?: "high" | "medium" | string;
+    message: string;
+    fixHint?: string;
+};
+
 export type GenerationBillingQuote = {
     enabled: boolean;
     points: number;
@@ -13,6 +21,8 @@ export type GenerationBillingQuote = {
     balance?: number;
     estimatedCostCny?: number;
     breakdown?: Record<string, unknown>;
+    /** Advisory only: quote still succeeds and the user may continue. */
+    promptWarnings?: GenerationPromptWarning[];
 };
 
 export function quoteGenerationTask(input: CreateTaskInput, config?: HttpRequestConfig) {

@@ -61,6 +61,7 @@ func (s *Service) recoverAssistantContinuations(ctx context.Context) {
 			delete(background.inFlight, row.ID)
 			background.mu.Unlock()
 		}
+		taskCtx := s.backgroundWorkers().ContextOr(ctx)
 		if !s.runWorkerTask(func() {
 			defer release()
 			claimed, claimErr := s.ClaimAssistantContinuation(row.UserID, row.ID)
@@ -71,10 +72,10 @@ func (s *Service) recoverAssistantContinuations(ctx context.Context) {
 				}
 				return
 			}
-			if ctx.Err() != nil || claimed.State == "done" || claimed.State == "cancelled" {
+			if taskCtx.Err() != nil || claimed.State == "done" || claimed.State == "cancelled" {
 				return
 			}
-			if err := submit(ctx, *claimed); err != nil && ctx.Err() == nil {
+			if err := submit(taskCtx, *claimed); err != nil && taskCtx.Err() == nil {
 				// Unknown admission is retried only under this receipt's fixed
 				// request/turn pair. The official host owns input deduplication.
 				log.Printf("assistant continuation observer deferred: id=%s error_type=%T", row.ID, err)

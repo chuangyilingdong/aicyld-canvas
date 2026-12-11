@@ -421,6 +421,7 @@ export type AiConfig = {
     mediaReviewModel: string;
     audioVoice: string;
     audioFormat: string;
+    audioSampleRate?: string;
     audioSpeed: string;
     audioPitch: string;
     audioVolume: string;
@@ -812,6 +813,7 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
             assistantModel: typeof config.assistantModel === "string" ? config.assistantModel.trim() : "",
             mediaReviewModel: typeof config.mediaReviewModel === "string" ? config.mediaReviewModel.trim() : "",
             audioVoice: config.audioVoice || defaultConfig.audioVoice,
+            audioSampleRate: typeof config.audioSampleRate === "string" ? config.audioSampleRate : defaultConfig.audioSampleRate,
             audioFormat: config.audioFormat || defaultConfig.audioFormat,
             audioSpeed: config.audioSpeed || defaultConfig.audioSpeed,
             audioPitch: config.audioPitch || defaultConfig.audioPitch,
@@ -1076,10 +1078,10 @@ export function modelOptionLabel(config: AiConfig, value: string) {
     return `${displayName}（${channel.name}）`;
 }
 
-export function modelOptionsFromChannels(channels: ModelChannel[]) {
+export function modelOptionsFromChannels(channels: ModelChannel[] = []) {
     return uniqueModelOptions(
         channels.flatMap((channel) =>
-            channel.models
+            (channel.models || [])
                 .map(normalizeRawModelName)
                 .filter(Boolean)
                 .filter((model) => !model.replace(/^\/+/, "").startsWith("topaz/upscale/"))
@@ -1113,10 +1115,11 @@ export function normalizeModelOptionValue(value: unknown, channels: ModelChannel
 export function resolveModelChannel(config: AiConfig, value: string) {
     const decoded = decodeChannelModel(value);
     const model = decoded?.model || value;
-    const lookup = channelLookup(config.channels);
+    const channels = config.channels || [];
+    const lookup = channelLookup(channels);
     const matched = decoded ? lookup.byId.get(decoded.channelId) : lookup.byModel.get(model);
-    const identity = decoded && !matched ? null : resolveChannelModelIdentity(config.channels, model, matched);
-    return identity?.channel || matched || config.channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName) });
+    const identity = decoded && !matched ? null : resolveChannelModelIdentity(channels, model, matched);
+    return identity?.channel || matched || channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: (config.models || []).map(modelOptionName) });
 }
 
 export function logicalModelIDForConfig(config: AiConfig) {

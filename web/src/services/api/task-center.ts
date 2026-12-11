@@ -3,7 +3,9 @@ import { GENERATION_RESULT_FETCH_STAGE } from "@/lib/generation-delivery-progres
 import { ApiError, http, apiBaseURL, type BackendEnvelope, type HttpRequestConfig } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
 import { getDiagnosticTraceId, recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
+import { createDiagnosticTrace, diagnosticTraceHeaders } from "@/services/diagnostics/diagnostic-trace";
 import { publishGenerationDeliveryProgress } from "@/stores/use-generation-delivery-progress";
+import { publishGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { beginTaskReferenceObservation, publishTaskReferenceProgress } from "@/services/task-reference-progress";
 import { normalizeTaskOutcome, taskOutcomeCopy, type TaskOutcome } from "@/lib/task-outcome";
 import { triggerSoundForCompletedTask } from "@/lib/task-completion-sound";
@@ -133,6 +135,8 @@ export type TaskLog = {
     createdAt: string;
 };
 
+export const TASK_ADMISSION_TIMEOUT_MS = 120_000;
+
 export type CreateTaskInput = {
     projectId?: string;
     type?: string;
@@ -142,13 +146,39 @@ export type CreateTaskInput = {
     model?: string;
 	logicalModelId?: string;
     input?: Record<string, unknown>;
+    /** Quote-only real prompt for advisory prechecks; excluded from the live price key. */
+    precheckPrompt?: string;
+    /** Quote-only normalized generation parameters for advisory prechecks. */
+    precheckParameters?: Record<string, string>;
 };
-export function createGenerationTask(input: CreateTaskInput, config?: HttpRequestConfig) {
-    return http.post<GenerationTask>("/tasks", input, config).then((task) => {
-        recordDiagnosticEvent({ level: "info", category: "task", code: "task_created", message: "任务已创建", taskId: task.id, projectId: task.projectId, canvasId: task.projectId, nodeId: task.clientContext?.nodeId, clientOperationId: task.clientOperationId, traceId: task.traceId || getDiagnosticTraceId(task.id) });
+export async function createGenerationTask(input: CreateTaskInput, config?: HttpRequestConfig) {
+    const trace = createDiagnosticTrace();
+    try {
+        const task = await http.post<GenerationTask>("/tasks", input, {
+            timeout: TASK_ADMISSION_TIMEOUT_MS,
+            ...config,
+            headers: { ...(typeof config?.headers === "object" && !Array.isArray(config.headers) ? config.headers : {}), ...diagnosticTraceHeaders(trace) },
+        });
+        recordDiagnosticEvent({ level: "info", category: "task", code: "task_created", message: "任务已创建", taskId: task.id, projectId: task.projectId, canvasId: task.projectId, nodeId: task.clientContext?.nodeId, clientOperationId: task.clientOperationId, traceId: task.traceId || trace.traceId || getDiagnosticTraceId(task.id) });
+        publishGenerationTaskTelemetry(task);
         notifyCanvasTaskCreated(task);
         return task;
-    });
+    } catch (error) {
+        if (error instanceof ApiError && !error.traceId) {
+            throw new ApiError(error.message, {
+                status: error.status,
+                code: error.code,
+                reason: error.reason,
+                details: error.details,
+                requestId: error.requestId,
+                traceId: trace.traceId,
+                retryable: error.retryable,
+                retryAfterMs: error.retryAfterMs,
+                cause: error,
+            });
+        }
+        throw error;
+    }
 }
 
 export type GenerationTaskPageRequest = {
@@ -162,7 +192,9 @@ export type GenerationTaskPageRequest = {
 export async function findGenerationTaskByOperation(operationId: string, projectId: string, signal?: AbortSignal): Promise<GenerationTask | undefined> {
     if (typeof operationId !== "string" || !operationId.trim()) throw new Error("缺少提交标识，无法查询原任务");
     try {
-        return await http.get<GenerationTask>(`/tasks/by-operation/${encodeURIComponent(operationId)}`, { params: { projectId }, signal });
+        const task = await http.get<GenerationTask>(`/tasks/by-operation/${encodeURIComponent(operationId)}`, { params: { projectId }, signal, timeout: TASK_ADMISSION_TIMEOUT_MS });
+        publishGenerationTaskTelemetry(task);
+        return task;
     } catch (error) {
         if (error instanceof ApiError && error.status === 404) return undefined;
         throw error;
@@ -209,7 +241,10 @@ export async function listGenerationTasks(limit = 30, options?: { projectId?: st
         }));
     const backendTasks = await collectGenerationTaskPages(backendPageReader, baseRequest, boundedLimit, signal);
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    backendTasks.forEach(task => publishTaskReferenceProgress(task, observationRequest));
+    backendTasks.forEach(task => {
+        publishTaskReferenceProgress(task, observationRequest);
+        publishGenerationTaskTelemetry(task);
+    });
     return backendTasks
         .filter((task) => !options?.projectId || task.projectId === options.projectId)
         .filter((task) => !options?.activeOnly || task.status === "queued" || task.status === "running")
@@ -238,6 +273,7 @@ export function queryGenerationTask(id: string, options?: { signal?: AbortSignal
     return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then(task => {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         publishTaskReferenceProgress(task, observationRequest);
+        publishGenerationTaskTelemetry(task);
         return task;
     });
 }
@@ -257,6 +293,7 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
     const entries = new Map<string, Entry>();
     const publish = (entry: Entry, task: GenerationTask) => {
         entry.latest = task;
+        publishGenerationTaskTelemetry(task);
         for (const listener of entry.listeners) listener(task);
         // Auxiliary broadcast failures must never prevent direct subscribers
         // from receiving a durable task update.
@@ -430,6 +467,7 @@ export async function waitForGenerationTask(id: string, options?: WaitForGenerat
     let lastTask = options?.initialTask;
     let lastQueryError: unknown;
     let consecutiveFailures = 0;
+    if (lastTask) publishGenerationTaskTelemetry(lastTask);
     // Only the progress this waiter published is cleared on exit, so a second
     // waiter for the same task keeps its own view.
     let publishedDelivery = false;
@@ -499,9 +537,14 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
     // 已有草稿先落到文本里，重开对话时同一批增量不会被当成新内容重复拼接。
     let fullText = lastTask?.textDraft || "";
     let lastStreamError: unknown;
+    const publishTextTaskUpdate = (task: GenerationTask) => {
+        publishGenerationTaskTelemetry(task);
+        options.onTaskUpdate?.(task);
+    };
+    if (lastTask) publishGenerationTaskTelemetry(lastTask);
     if (!lastTask) {
         lastTask = await queryGenerationTask(id, { signal: options.signal });
-        options.onTaskUpdate?.(lastTask);
+        publishTextTaskUpdate(lastTask);
     }
     const initialSettled = settleTerminalTextEventTask(lastTask);
     if (initialSettled) {
@@ -540,7 +583,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
                     options.onTextDelta?.(fullText);
                     if (lastTask) {
                         lastTask = { ...lastTask, textDraft: fullText };
-                        options.onTaskUpdate?.(lastTask);
+                        publishTextTaskUpdate(lastTask);
                     }
                     return;
                 }
@@ -552,7 +595,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
                         ...(typeof payload.stage === "string" ? { stage: payload.stage } : {}),
                         ...(numberValue(payload.progress) !== undefined ? { progress: numberValue(payload.progress) } : {}),
                     };
-                    options.onTaskUpdate?.(lastTask);
+                    publishTextTaskUpdate(lastTask);
                     return;
                 }
                 if (event.event === "terminal") {
@@ -578,7 +621,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
             }
             if (terminalReceived) {
                 const completed = await queryGenerationTask(id, { signal: options.signal });
-                options.onTaskUpdate?.(completed);
+                publishTextTaskUpdate(completed);
                 const settled = settleTerminalTextEventTask(completed);
                 if (settled) {
                     notifyNewlyCompletedGenerationTask(settled, options.initialTask);
@@ -591,7 +634,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
             if (error instanceof TaskTextStreamFatalError) throw error;
             try {
                 const latest = await queryGenerationTask(id, { signal: options.signal });
-                options.onTaskUpdate?.(latest);
+                publishTextTaskUpdate(latest);
                 const settled = settleTerminalTextEventTask(latest);
                 if (settled) {
                     notifyNewlyCompletedGenerationTask(settled, options.initialTask);

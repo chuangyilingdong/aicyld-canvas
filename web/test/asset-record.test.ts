@@ -89,3 +89,69 @@ describe("parseAssetRecord 视频尺寸", () => {
         expect(() => parseAssetRecord({ ...completeImage, data: { ...completeImage.data, width: 0, height: 1 } })).toThrow(/width/);
     });
 });
+
+const completeEntity = {
+    id: "entity-1",
+    kind: "entity",
+    title: "林晚",
+    coverUrl: "https://example.com/linwan.png",
+    tags: ["女主"],
+    category: "character",
+    createdAt: "2026-12-08T00:00:00.000Z",
+    updatedAt: "2026-12-08T00:00:00.000Z",
+    data: {
+        version: 2,
+        locked: true,
+        lockedAt: "2026-12-08T01:00:00.000Z",
+        definition: { role: "女主" },
+        representations: [
+            { id: "rep-1", role: "primary", url: "https://example.com/linwan.png", width: 1024, height: 1536 },
+            { id: "rep-2", role: "side", storageKey: "resource:res-side" },
+        ],
+        voice: {
+            voiceProfileId: "voice-1",
+            voiceName: "清冷女声",
+            sampleResourceId: "res-audio",
+        },
+    },
+};
+
+describe("parseAssetRecord 统一主体卡", () => {
+    test("保留旧版最小主体卡", () => {
+        const parsed = parseAssetRecord({
+            ...completeEntity,
+            data: { definition: { material: "黄铜" } },
+            category: "prop",
+        });
+        expect(parsed.kind).toBe("entity");
+        if (parsed.kind === "entity") {
+            expect(parsed.data).toEqual({ definition: { material: "黄铜" } });
+        }
+    });
+
+    test("保留代表图、音色和版本锁字段，并将 voiceProfileId 归一到 profileId", () => {
+        const parsed = parseAssetRecord(completeEntity);
+        expect(parsed.kind).toBe("entity");
+        if (parsed.kind !== "entity") return;
+        expect(parsed.data.version).toBe(2);
+        expect(parsed.data.locked).toBe(true);
+        expect(parsed.data.representations).toHaveLength(2);
+        expect(parsed.data.representations?.[1]).toMatchObject({ id: "rep-2", role: "side", storageKey: "resource:res-side" });
+        expect(parsed.data.voice).toMatchObject({ profileId: "voice-1", voiceName: "清冷女声", sampleResourceId: "res-audio" });
+        expect(parsed.data.voice).not.toHaveProperty("voiceProfileId");
+    });
+
+    test("拒绝无定位信息的代表图与超过八张代表图", () => {
+        expect(() => parseAssetRecord({
+            ...completeEntity,
+            data: { ...completeEntity.data, representations: [{ id: "bad", role: "primary" }] },
+        })).toThrow(/缺少 url、storageKey 或 resourceId/);
+        expect(() => parseAssetRecord({
+            ...completeEntity,
+            data: {
+                ...completeEntity.data,
+                representations: Array.from({ length: 9 }, (_, index) => ({ id: `rep-${index}`, role: "primary", url: `https://example.com/${index}.png` })),
+            },
+        })).toThrow(/最多保存 8 张/);
+    });
+});

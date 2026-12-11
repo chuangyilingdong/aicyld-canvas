@@ -4,6 +4,7 @@ import { Check, ChevronDown, ChevronUp, Clapperboard, CloudUpload, Columns2, Cop
 import { App, Button, Dropdown, Tooltip } from "antd";
 
 import { BrandLogoFrame } from "@/components/brand/brand-logo";
+import { WorkspaceRunningCapsule } from "@/components/layout/workspace-running-capsule";
 import { PointsCenterModal } from "@/components/canvas/points-center-modal";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import type { CanvasContextSummary } from "@/lib/canvas/canvas-context-summary";
@@ -415,6 +416,7 @@ export function CanvasTopBar({
                             aria-label="搜索画布节点"
                         />
                     </CanvasTopBarTooltip>
+                    <WorkspaceRunningCapsule currentCanvasId={currentCanvasId} compact />
                     <CanvasTopBarTooltip label="媒体性能模式">
                         <Dropdown
                             trigger={["click"]}

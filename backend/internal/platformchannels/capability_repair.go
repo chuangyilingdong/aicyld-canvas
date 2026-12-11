@@ -90,11 +90,22 @@ func repairPersistedRunningHubProfiles(profile ModelProfile) ModelProfile {
 			video["taskTypeConstraints"] = true
 			changed = true
 		}
+		references := objectValue(video["references"])
+		if integerValue(references["minVideoDurationSeconds"]) != 4 {
+			references["minVideoDurationSeconds"] = 4
+			video["references"] = references
+			changed = true
+		}
 		refs := objectValue(video["operationReferences"])
 		for _, operation := range []string{"extend", "inpaint"} {
 			entry := objectValue(refs[operation])
 			if integerValue(entry["maxVideos"]) != 1 {
 				entry["maxVideos"] = 1
+				refs[operation] = entry
+				changed = true
+			}
+			if operation == "inpaint" && integerValue(entry["maxImages"]) != 1 {
+				entry["maxImages"] = 1
 				refs[operation] = entry
 				changed = true
 			}

@@ -54,9 +54,11 @@ type ModelProfile struct {
 	// of the generic model picker while preserving their audited configuration.
 	Hidden bool `json:"hidden,omitempty"`
 	// ProviderModelKey 是没有任何变体命中时的回退上游模型名（留空则与 Model 同名）。
-	ProviderModelKey string          `json:"providerModelKey,omitempty"`
-	CapabilityConfig json.RawMessage `json:"capabilityConfig,omitempty"`
-	Variants         []ModelVariant  `json:"variants,omitempty"`
+	ProviderModelKey         string          `json:"providerModelKey,omitempty"`
+	CapabilityConfig         json.RawMessage `json:"capabilityConfig,omitempty"`
+	MediaCapabilities        json.RawMessage `json:"mediaCapabilities,omitempty"`
+	MediaCapabilitiesVersion string          `json:"mediaCapabilitiesVersion,omitempty"`
+	Variants                 []ModelVariant  `json:"variants,omitempty"`
 }
 
 // canonicalSelectorKey 把选择器键规范成服务端要求的写法（imageCount / videoSeconds 等驼峰）。
@@ -880,6 +882,15 @@ func PublicChannels(channels []Channel) []map[string]any {
 				if json.Unmarshal(profile.CapabilityConfig, &capabilityConfig) == nil {
 					entry["capabilityConfig"] = capabilityConfig
 				}
+			}
+			if len(profile.MediaCapabilities) > 0 {
+				var mediaCapabilities any
+				if json.Unmarshal(profile.MediaCapabilities, &mediaCapabilities) == nil {
+					entry["mediaCapabilities"] = mediaCapabilities
+				}
+			}
+			if profile.MediaCapabilitiesVersion != "" {
+				entry["mediaCapabilitiesVersion"] = profile.MediaCapabilitiesVersion
 			}
 			profiles = append(profiles, entry)
 		}

@@ -153,3 +153,71 @@ func TestInternalCanvasSettingsReadAndUpdate(t *testing.T) {
 		t.Fatalf("invalid status = %d body=%s", invalidRecorder.Code, invalidRecorder.Body.String())
 	}
 }
+
+func TestInternalAssistantModelDiagnosticsRequiresTokenAndValidatesWindow(t *testing.T) {
+	t.Setenv("AICYLD_CANVAS_INTERNAL_TOKEN", "test-internal-token")
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	testutil.CloseDBOnCleanup(t, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.MigrateLocalSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	service := app.NewLocal(repository.New(db), t.TempDir())
+	router := gin.New()
+	RegisterInternalChannelRoutes(router.Group("/api"), service)
+
+	unauthorized := httptest.NewRecorder()
+	router.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/internal/assistant-model-diagnostics", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status = %d body=%s", unauthorized.Code, unauthorized.Body.String())
+	}
+
+	invalid := httptest.NewRequest(http.MethodGet, "/api/internal/assistant-model-diagnostics?window=30d", nil)
+	invalid.Header.Set(internalChannelTokenHeader, "test-internal-token")
+	invalidRecorder := httptest.NewRecorder()
+	router.ServeHTTP(invalidRecorder, invalid)
+	if invalidRecorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid window status = %d body=%s", invalidRecorder.Code, invalidRecorder.Body.String())
+	}
+
+	invalidAcceptance := httptest.NewRequest(http.MethodGet, "/api/internal/assistant-model-diagnostics?includeAcceptance=maybe", nil)
+	invalidAcceptance.Header.Set(internalChannelTokenHeader, "test-internal-token")
+	invalidAcceptanceRecorder := httptest.NewRecorder()
+	router.ServeHTTP(invalidAcceptanceRecorder, invalidAcceptance)
+	if invalidAcceptanceRecorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid acceptance filter status = %d body=%s", invalidAcceptanceRecorder.Code, invalidAcceptanceRecorder.Body.String())
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/internal/assistant-model-diagnostics?window=24h&limit=20", nil)
+	request.Header.Set(internalChannelTokenHeader, "test-internal-token")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("diagnostics status = %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var envelope struct {
+		Data struct {
+			Filter struct {
+				IncludeAcceptance bool `json:"includeAcceptance"`
+				ExcludedAttempts  int  `json:"excludedAttempts"`
+			} `json:"filter"`
+			Coverage struct {
+				Status string `json:"status"`
+			} `json:"coverage"`
+			Summary struct {
+				Requests int `json:"requests"`
+			} `json:"summary"`
+			Groups []any `json:"groups"`
+			Recent []any `json:"recent"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Data.Filter.IncludeAcceptance || envelope.Data.Coverage.Status != "unavailable" || envelope.Data.Summary.Requests != 0 || envelope.Data.Groups == nil || envelope.Data.Recent == nil {
+		t.Fatalf("empty diagnostics payload = %+v body=%s", envelope.Data, recorder.Body.String())
+	}
+}

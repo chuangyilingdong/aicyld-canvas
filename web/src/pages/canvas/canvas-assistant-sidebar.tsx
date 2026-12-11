@@ -7,6 +7,7 @@ import { AppDrawer } from "@/components/ui/product/app-drawer";
 import { assetLibraryQueryKey, assetPickerQueryKey } from "@/components/assets/asset-view-session";
 import { appQueryClient } from "@/lib/query-client";
 import { referencedAssetIdsInPrompt, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { insertCanvasNodeTokensInDraft } from "@/lib/canvas/canvas-node-dnd";
 import type { AssistantAttachment, AssistantGenerationProposal, AssistantSkillSelection, AssistantPlan } from "@/services/api/agent-assistant";
 import type { CanvasNodeData } from "@/types/canvas";
 import { listAddedSkills, type Skill } from "@/services/api/skills";
@@ -15,7 +16,8 @@ import { Link } from "react-router";
 import { attachmentFromCanvasReference, attachmentRangeError, readAssistantInputDraft, saveAssistantInputDraft, uploadAssistantAttachment, type AssistantInputDraft } from "@/services/assistant-attachments";
 import { CanvasAssistantAttachments } from "./canvas-assistant-attachments";
 import { ASSISTANT_CONTINUE_PROMPT, ASSISTANT_CHECK_RESULTS_PROMPT, ASSISTANT_REPROPOSE_PROMPT, ASSISTANT_STARTER_PROMPTS, appendAssistantDraft, assistantSkillLabel, assistantStatusNotice, assistantVisibleReply } from "./canvas-assistant-copy";
-import { DIRECTOR_STYLE_STARTERS, type AssistantComposerRequest, type ProposalLowResSampleAction } from "./canvas-assistant-director-actions";
+import { DIRECTOR_STYLE_STARTERS, type AssistantComposerRequest, type ProposalLowResSampleAction, type ProposalReproposeAction } from "./canvas-assistant-director-actions";
+import { buildCandidatePickPrompt, type AssistantCompareCandidate } from "./canvas-assistant-version-compare";
 import { CanvasAssistantComposer } from "./canvas-assistant-composer";
 import { CanvasAssistantReply, CanvasAssistantTurnView, CanvasAssistantUserMessage } from "./canvas-assistant-turn";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
@@ -31,6 +33,8 @@ type Props = {
     references: CanvasResourceReference[];
     onLocateNodes: (nodeIds: string[]) => void;
     onRunProposal: (proposal: AssistantGenerationProposal, turnId: string) => void;
+    onSetPrimaryVersion?: (nodeId: string) => void;
+    onSetBatchPrimary?: (child: CanvasNodeData) => void;
     onOpenModelSettings: () => void;
     proposalFeedback?: Record<string, string>;
     runningProposalIds?: ReadonlySet<string>;
@@ -242,6 +246,11 @@ export function CanvasAssistantSidebar(props: Props) {
         if (!pendingComposerRequest || !inputReady || readOnly) return;
         if (lastConsumedComposerRequestIdRef.current === pendingComposerRequest.id) return;
         lastConsumedComposerRequestIdRef.current = pendingComposerRequest.id;
+        if (pendingComposerRequest.insertNodeTokens && pendingComposerRequest.nodeIds?.length) {
+            setDraft((current) => insertCanvasNodeTokensInDraft(current, pendingComposerRequest.nodeIds || []).nextValue);
+            onConsumeComposerRequest?.(pendingComposerRequest.id);
+            return;
+        }
         setSelectionAttached(true);
         setDraft((current) => current.trim() ? appendAssistantDraft(current, pendingComposerRequest.text) : pendingComposerRequest.text);
         onConsumeComposerRequest?.(pendingComposerRequest.id);
@@ -254,6 +263,25 @@ export function CanvasAssistantSidebar(props: Props) {
         void assistant.send(action.prompt, targetNodeIds, [], {});
     }, [assistant, props.nodes, readOnly]);
 
+    const handlePickVersionCandidate = useCallback((candidate: AssistantCompareCandidate, action: "upscale" | "proceed") => {
+        if (readOnly || assistant.streaming || assistant.sessionBusy || assistant.awaitingReceipt) return;
+        if (candidate.node.metadata?.batchRootId) {
+            props.onSetBatchPrimary?.(candidate.node);
+        } else if (candidate.node.metadata?.versionOfNodeId || candidate.node.metadata?.versionPrimary !== undefined) {
+            props.onSetPrimaryVersion?.(candidate.node.id);
+        }
+        followLatestRef.current = true;
+        void assistant.send(buildCandidatePickPrompt(candidate, action), [candidate.node.id], [], {});
+    }, [assistant, props.onSetBatchPrimary, props.onSetPrimaryVersion, readOnly]);
+
+    const requestReproposeProposal = useCallback((action: ProposalReproposeAction) => {
+        if (readOnly || assistant.streaming || assistant.sessionBusy || assistant.awaitingReceipt) return;
+        followLatestRef.current = true;
+        const targetNodeIds = !props.nodes
+            ? action.nodeIds
+            : action.nodeIds.filter((id) => props.nodes!.some((node) => node.id === id));
+        void assistant.send(action.prompt, targetNodeIds, [], {});
+    }, [assistant, props.nodes, readOnly]);
     const send = useCallback(() => {
         const text = draft;
         if ((!text.trim() && !attachments.length) || readOnly || !draftLoaded || loadedDraftIdentity !== draftIdentity || uploads.length || attachments.some(item => attachmentRangeError(item)) || assistant.awaitingReceipt || assistant.sessionBusy || assistant.supplementBusy || (assistant.streaming && !assistant.canSupplement)) return;
@@ -389,12 +417,14 @@ export function CanvasAssistantSidebar(props: Props) {
                         onLocate={onLocateNodes}
                         onUndo={(turnId) => void assistant.undoTurn(turnId)}
                         onRunProposal={onRunProposal}
+                        onReproposeProposal={!readOnly ? requestReproposeProposal : undefined}
                         onRequestLowResSample={!readOnly ? requestLowResSample : undefined}
                         onRunScriptProposal={(proposal, turnId, alwaysAllow) => void assistant.runScriptProposal(proposal, turnId, alwaysAllow)}
                         runningScriptProposalIds={assistant.runningScriptProposalIds}
                         scriptProposalFeedback={assistant.scriptProposalFeedback}
                         onDismissProposal={assistant.markProposalDismissed}
                         nodes={props.nodes}
+                        references={references}
                         onCheckResults={!readOnly && inputReady && !assistant.streaming && !assistant.sessionBusy ? prepareResultCheck : undefined}
                         onContinue={!readOnly && inputReady && !assistant.streaming && !assistant.sessionBusy && turn.turnId === assistant.turns.at(-1)?.turnId ? () => setDraft(current => appendAssistantDraft(current, ASSISTANT_CONTINUE_PROMPT)) : undefined}
                         onRepropose={!readOnly && inputReady && !assistant.streaming && !assistant.sessionBusy && !assistant.awaitingReceipt ? requestReproposal : undefined}
@@ -414,7 +444,7 @@ export function CanvasAssistantSidebar(props: Props) {
 
                 {assistant.pendingUserText || assistant.pendingAttachments.length ? (
                     <div className="canvas-assistant-turn">
-                        <CanvasAssistantUserMessage text={assistant.pendingUserText || ""} selectedCount={assistant.pendingSelectedNodeIds.length} continuationId={assistant.pendingContinuationId} />
+                        <CanvasAssistantUserMessage text={assistant.pendingUserText || ""} selectedCount={assistant.pendingSelectedNodeIds.length} continuationId={assistant.pendingContinuationId} nodes={props.nodes} references={references} />
                         <CanvasAssistantAttachments attachments={assistant.pendingAttachments} />
                         {assistant.awaitingReceipt ? <p className="canvas-assistant-meta" role="status">正在读取这次处理的最终结果，已有内容仍然保留。</p> : null}
                         {assistant.pendingSkills.map(skill => <span className="canvas-assistant-chip" key={skill.skillId}>{assistantSkillLabel(skill)}</span>)}
@@ -422,7 +452,7 @@ export function CanvasAssistantSidebar(props: Props) {
                         <AssistantReasoning segments={assistant.reasoning} open={assistant.reasoningOpen[ASSISTANT_LIVE_TURN_KEY] === true} onOpenChange={(open) => assistant.setReasoningOpen(ASSISTANT_LIVE_TURN_KEY, open)} />
                         {assistantVisibleReply(assistant.streamed || "") ? <CanvasAssistantReply text={assistant.streamed} /> : null}
                         {assistant.supplements.map((item, index) => <div key={index} className="canvas-assistant-supplement">
-                            <CanvasAssistantUserMessage text={item.text} selectedCount={0} />
+                            <CanvasAssistantUserMessage text={item.text} selectedCount={0} nodes={props.nodes} references={references} />
                             <CanvasAssistantAttachments attachments={item.attachments || []} />
                             <p className="canvas-assistant-meta" role="status">{item.status === "accepted" ? "助手已收到补充要求。" : item.status === "sending" ? "正在发送补充要求…" : "未能确认收到补充要求。请查看最新回复后再决定是否发送。"}</p>
                         </div>)}
@@ -441,7 +471,7 @@ export function CanvasAssistantSidebar(props: Props) {
                 ) : null}
 
                 {!assistant.pendingUserText && !assistant.pendingAttachments.length ? assistant.supplements.filter(item => item.status !== "accepted").map((item, index) => <div key={`unconfirmed:${index}`} className="canvas-assistant-supplement">
-                    <CanvasAssistantUserMessage text={item.text} selectedCount={0} />
+                    <CanvasAssistantUserMessage text={item.text} selectedCount={0} nodes={props.nodes} references={references} />
                     <p className="canvas-assistant-meta" role="status">{item.status === "sending" ? "正在确认补充要求是否收到…" : "未能确认收到补充要求。请查看最新回复后再决定是否发送。"}</p>
                 </div>) : null}
 
@@ -474,6 +504,7 @@ export function CanvasAssistantSidebar(props: Props) {
                 focusRequest={selectionFocusRequest}
                 onDetachSelection={() => { setSelectionAttached(false); setResultSelection(null); }}
                 modelBusy={assistant.modelBusy}
+                runtimeModel={assistant.status?.model}
                 canSupplement={assistant.canSupplement}
                 supplementBusy={assistant.supplementBusy}
                 hasAttachments={inputReady && attachments.length > 0}
@@ -484,6 +515,13 @@ export function CanvasAssistantSidebar(props: Props) {
                 skillsOpen={skillsOpen}
                 referencesOpen={referencePickerOpen}
                 selectedSkillCount={selectedSkills.length}
+                availableSkills={availableSkills}
+                selectedSkills={selectedSkills}
+                skillsLoading={skillsLoading}
+                skillsError={skillsError}
+                onSelectSlashSkill={(skill) => setSelectedSkills(items => items.some(item => item.skillId === skill.skillId) ? items : [...items, { skillId: skill.skillId, versionId: skill.versionId, contentHash: skill.contentHash, skillName: skill.skillName, version: skill.version }])}
+                onRequestSkills={() => void loadSkills()}
+                onInstallSkill={() => { setSkillInstallGeneration(inputGeneration.current); setSkillInstallOpen(true); }}
                 inputContent={<>
                     <CanvasAssistantAttachments attachments={inputReady ? attachments : []} onChange={(index, value) => setAttachments(items => items.map((item, i) => i === index ? value : item))} onRemove={index => setAttachments(items => items.filter((_, i) => i !== index))} />
                     {(inputReady ? uploads : []).map(item => <div key={item.id} className="canvas-assistant-notice" role="status"><span>{item.file.name} · {item.busy ? "正在保存素材…" : item.error}</span>

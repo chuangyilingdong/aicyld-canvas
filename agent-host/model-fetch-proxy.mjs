@@ -19,6 +19,8 @@ export function createModelFetchProxy({
   lifetimeBudget,
   dispatchDiagnostics,
   getOps,
+  gatewayMode = false,
+  gatewayToken = '',
   baseFetch = globalThis.fetch,
 }) {
   const outbound = [];
@@ -109,20 +111,37 @@ export function createModelFetchProxy({
       };
       outbound.push(entry);
       if (outbound.length > 200) outbound.shift();
+      if (budget) budget.lastModelDispatch = { dispatchIndex: dispatched, requestId: budget.requestId, model: bodyModel, at: entry.at };
       dispatchDiagnostics.record(entry);
-      if (Array.isArray(customHeaders) && customHeaders.length > 0) {
+      const needsHeaderMerge = gatewayMode || (Array.isArray(customHeaders) && customHeaders.length > 0);
+      if (needsHeaderMerge) {
         const merged = new Headers(typeof input !== 'string' ? input.headers : undefined);
         if (options.headers) {
           new Headers(options.headers).forEach((value, key) => merged.set(key, value));
         }
-        for (const [name, value] of customHeaders) {
-          merged.set(name, value);
+        if (Array.isArray(customHeaders)) {
+          for (const [name, value] of customHeaders) {
+            merged.set(name, value);
+          }
+        }
+        if (gatewayMode) {
+          if (!gatewayToken) throw new Error('model_gateway_token_missing');
+          if (!budget?.turnId || !budget?.sessionId) throw new Error('model_gateway_turn_identity_missing');
+          merged.set('X-Beeftv-Agent-Token', gatewayToken);
+          merged.set('X-Beeftv-Agent-Turn', budget.turnId);
+          merged.set('X-Beeftv-Agent-Session', budget.sessionId);
+          if (budget.canvasId) merged.set('X-Beeftv-Agent-Canvas', budget.canvasId);
         }
         options = { ...options, headers: merged };
       }
       const startedAt = Date.now();
+      let firstByteMs;
+      const markFirstByte = () => {
+        if (!firstByteMs) firstByteMs = Math.max(1, Date.now() - startedAt);
+      };
       return await fetchModelWithProgressIdle(input, options, {
         fetch: realFetch,
+        onFirstProgress: markFirstByte,
         onSettled: ({ ok, httpStatus, error }) => {
           dispatchDiagnostics.record({
             ...entry,
@@ -130,6 +149,7 @@ export function createModelFetchProxy({
             ...(httpStatus ? { httpStatus } : {}),
             reason: error ? classifyModelFetchError(error) : classifyModelHttpStatus(httpStatus),
             durationMs: Date.now() - startedAt,
+            ...(firstByteMs ? { firstByteMs } : {}),
           });
         },
       });

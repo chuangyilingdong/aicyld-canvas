@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/modelcatalog"
 )
 
 func TestChannelPresentationAliasAndPublicOrder(t *testing.T) {
@@ -46,7 +47,7 @@ func TestChannelPresentationAliasAndPublicOrder(t *testing.T) {
 	if err != nil || len(search) != 1 {
 		t.Fatalf("alias search: %v %v", search, err)
 	}
-	catalog, err := svc.publicSystemChannelCatalog(nil)
+	catalog, err := modelcatalog.PublicSystemChannelCatalogFromRepo(svc.repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestChannelPresentationAliasAndPublicOrder(t *testing.T) {
 	if _, err := svc.UpdateSystemChannel(admin, "second", ChannelRequest{PublicAlias: &alias, SortOrder: intPtr(0)}); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err = svc.publicSystemChannelCatalog(nil)
+	catalog, err = modelcatalog.PublicSystemChannelCatalogFromRepo(svc.repo, nil)
 	if err != nil || catalog[0].Name != "内部second" {
 		t.Fatalf("empty alias fallback: %v %v", catalog, err)
 	}
@@ -132,7 +133,7 @@ func TestChannelModelSortPreservesConfigurationAndOwnership(t *testing.T) {
 	if channel.ModelsJSON != `["a","b","z"]` {
 		t.Fatalf("legacy models order: %s", channel.ModelsJSON)
 	}
-	catalog, err := svc.publicSystemChannelCatalog(nil)
+	catalog, err := modelcatalog.PublicSystemChannelCatalogFromRepo(svc.repo, nil)
 	if err != nil || len(catalog) != 1 || catalog[0].Models[2].ModelKey != "z" {
 		t.Fatalf("public model order: %v %v", catalog, err)
 	}

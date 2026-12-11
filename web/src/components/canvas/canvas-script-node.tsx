@@ -21,6 +21,7 @@ import { navigateToSettings } from "@/lib/settings-navigation";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { useGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { STORYBOARD_COMPOSER_MIN_HEIGHT, STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
 import type {
     CanvasGenerationBatch,
@@ -129,6 +130,7 @@ export function CanvasScriptNodeContent({
     workspaceMode?: CanvasWorkspaceMode;
 }) {
     const theme = canvasThemes[useActiveTheme()];
+    const taskTelemetry = useGenerationTaskTelemetry(node.metadata?.taskId);
     const effectiveConfig = useEffectiveConfig();
     const generationConfig = buildGenerationConfig(effectiveConfig, node, "text");
     const simpleMode = workspaceMode === "simple";
@@ -151,25 +153,26 @@ export function CanvasScriptNodeContent({
     const hasFailedBatchItems = Boolean(batch?.items.some((item) => item.status === "failed"));
     const hasWaitingBatchItems = Boolean(batch?.items.some((item) => item.status === "waiting" || item.status === "submitting"));
     const hasActiveBatchItems = Boolean(batch?.items.some((item) => item.status === "waiting" || item.status === "submitting" || item.status === "queued" || item.status === "running"));
-    const taskStatus = node.metadata?.taskStatus;
+    const taskStatus = taskTelemetry?.status || node.metadata?.taskStatus;
     const displayStatus: TaskStatus = taskStatus === "queued" || taskStatus === "succeeded" || taskStatus === "failed" || taskStatus === "cancelled" ? taskStatus : "running";
     const displayTask = node.metadata?.taskId
         ? {
-              provider: node.metadata.taskProvider,
+              provider: taskTelemetry?.provider || node.metadata?.taskProvider,
               status: displayStatus,
-              stage: node.metadata.taskStage,
-              officialStatus: node.metadata.taskOfficialStatus,
-              errorCode: node.metadata.taskErrorCode,
+              stage: taskTelemetry?.stage ?? node.metadata?.taskStage,
+              officialStatus: taskTelemetry?.officialStatus || node.metadata?.taskOfficialStatus,
+              errorCode: taskTelemetry?.errorCode || node.metadata?.taskErrorCode,
           }
         : null;
-    const nodeErrorCode = node.metadata?.generationErrorCode || node.metadata?.taskErrorCode;
+    const nodeErrorCode = node.metadata?.generationErrorCode || taskTelemetry?.errorCode || node.metadata?.taskErrorCode;
+    const taskProgress = taskTelemetry?.progress ?? node.metadata?.taskProgress;
     const taskFeedback =
         node.metadata?.status === "loading"
             ? displayTask
-                ? `${generationTaskStageLabel(displayTask)}${generationTaskShowsProgress(displayTask) && typeof node.metadata.taskProgress === "number" ? ` · ${node.metadata.taskProgress}%` : ""}`
+                ? `${generationTaskStageLabel(displayTask)}${generationTaskShowsProgress(displayTask) && typeof taskProgress === "number" ? ` · ${taskProgress}%` : ""}`
                 : "正在创建任务"
             : node.metadata?.status === "error"
-              ? generationErrorMessage(nodeErrorCode ? { code: nodeErrorCode, message: node.metadata.errorDetails } : node.metadata.errorDetails)
+              ? generationErrorMessage(nodeErrorCode ? { code: nodeErrorCode, message: node.metadata?.errorDetails } : node.metadata?.errorDetails)
               : "";
     const [batchDetailsOpen, setBatchDetailsOpen] = useState(false);
     const [moreMenuOpen, setMoreMenuOpen] = useState(false);

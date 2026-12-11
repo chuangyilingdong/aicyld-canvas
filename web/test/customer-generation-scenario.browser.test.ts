@@ -197,7 +197,7 @@ test("reference lookup stays pending until authoritative read completes and netw
         expect(await page.locator(".canvas-resource-inline-mention.is-invalid").count()).toBe(0);
         release();
         await page.getByRole("status").filter({ hasText: "正在检查参考素材" }).waitFor({ state: "hidden" });
-        expect(await page.getByRole("region", { name: "需要修正的引用" }).count()).toBe(0);
+        await page.getByRole("region", { name: "需要修正的引用" }).waitFor({ state: "hidden" });
         await page.getByRole("textbox", { name: "视频提示词" }).fill("参考 @[asset:library-image]，@");
         const menu = page.locator("[data-canvas-resource-mention-menu]");
         await menu.waitFor();
@@ -381,7 +381,8 @@ test("a newer video output arriving during preparation remains visible after sub
         await until(() => state.posts.length === 1);
         await page.waitForFunction(() => (window as any).__customer.nodes.find((node: any) => node.id === "target").metadata.taskId === "original-customer-task");
         const target = await page.evaluate(() => (window as any).__customer.nodes.find((node: any) => node.id === "target"));
-        expect(target.metadata).toMatchObject({ content: "/api/resources/newer-result/file", storageKey: "resource:newer-result", assetId: "newer-asset", durationMs: 7000, taskStatus: "running" });
+        expect(target.metadata).toMatchObject({ content: "/api/resources/newer-result/file", storageKey: "resource:newer-result", assetId: "newer-asset", durationMs: 7000, status: "loading" });
+        expect(target.metadata.taskStatus).toBeUndefined();
         expect(state.posts).toHaveLength(1);
         expect(errors).toEqual([]);
     } finally { release(); await close(); }
@@ -479,7 +480,7 @@ for (const failure of ["connection-reset", "http-503"] as const) test(`unknown s
         target = nodes.find((node: any) => node.id === "target");
         expect(target.metadata.taskClientOperationId).toBe(operationId);
         expect(target.metadata.generationSubmissionState).toBe("accepted");
-        expect(target.metadata.taskStatus).toBe("running");
+        expect(target.metadata.taskStatus).toBeUndefined();
         expect(target.metadata.status).toBe("loading");
         expect(nodes.find((node: any) => node.id === "unrelated-target").metadata.taskId).toBeUndefined();
         expect(nodes.find((node: any) => node.id === "unrelated-target").metadata.composerContent).toBe("不要修改这个节点");
@@ -500,7 +501,6 @@ test("reference preparation appears in its video node and closes when the suppli
         expect(await page.getByText("正在准备参考素材…", { exact: true }).count()).toBe(0);
         release();
         await until(() => state.posts.length === 1);
-        await page.waitForFunction(() => document.querySelector("output")?.textContent === "供应商处理中");
         await progress.waitFor({ state: "hidden", timeout: 1500 });
     } finally { release(); await close(); }
 }, 15000);

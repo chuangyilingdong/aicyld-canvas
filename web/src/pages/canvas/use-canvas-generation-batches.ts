@@ -8,7 +8,9 @@ import { buildGenerationConfig, createGenerationRetryContext, generationTaskMeta
 import { listGenerationTasks } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { getGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
+import { nodeRequiresFreshSubmission, nodeRequiresRegenerateConfirmation } from "@/lib/task-outcome";
 import type { CanvasGenerationBatch, CanvasGenerationBatchItem, CanvasGenerationBatchMode, CanvasNodeData } from "@/types/canvas";
 
 import type { CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
@@ -117,23 +119,26 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                         } else if (node.metadata?.status === "success" && node.metadata.content) {
                             patch = { status: "succeeded", taskId: node.metadata.taskId, errorDetails: undefined, errorCode: undefined, submissionUncertain: false };
                         } else if (node.metadata?.status === "error") {
-                            const errorDetails = node.metadata.errorDetails || "生成失败";
-                            const errorCode = node.metadata.generationErrorCode || node.metadata.taskErrorCode;
+                            const telemetry = getGenerationTaskTelemetry(node.metadata.taskId);
+                            const taskStatus = telemetry?.status || node.metadata.taskStatus;
+                            const errorDetails = node.metadata.errorDetails || telemetry?.error || "生成失败";
+                            const errorCode = node.metadata.generationErrorCode || telemetry?.errorCode || node.metadata.taskErrorCode;
                             patch = {
-                                status: node.metadata.taskStatus === "cancelled" ? "cancelled" : "failed",
+                                status: taskStatus === "cancelled" ? "cancelled" : "failed",
                                 taskId: node.metadata.taskId,
                                 errorDetails,
                                 errorCode,
                                 submissionUncertain: canvasNodeFailureView(node).batchSubmissionUncertain,
                             };
                         } else if (node.metadata?.taskId) {
-                            const taskStatus = node.metadata.taskStatus;
-                            const errorCode = taskStatus === "failed" ? node.metadata.generationErrorCode || node.metadata.taskErrorCode : undefined;
+                            const telemetry = getGenerationTaskTelemetry(node.metadata.taskId);
+                            const taskStatus = telemetry?.status || node.metadata.taskStatus;
+                            const errorCode = taskStatus === "failed" ? telemetry?.errorCode || node.metadata.generationErrorCode || node.metadata.taskErrorCode : undefined;
                             patch = {
                                 taskId: node.metadata.taskId,
                                 // 后端成功后还要下载并写入媒体，节点真正拿到内容才算批次成功。
                                 status: taskStatus === "queued" ? "queued" : taskStatus === "failed" ? "failed" : taskStatus === "cancelled" ? "cancelled" : "running",
-                                errorDetails: taskStatus === "failed" ? node.metadata.errorDetails : undefined,
+                                errorDetails: taskStatus === "failed" ? telemetry?.error || node.metadata.errorDetails : undefined,
                                 errorCode,
                             };
                         } else if (item.status === "submitting" && !controllersRef.current.has(batchItemKey(batch.id, item.id))) {
@@ -248,11 +253,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
             const failedItems = batch.items.filter((item) => item.status === "failed" && (!itemId || item.id === itemId));
             if (!failedItems.length) return message.info("没有需要重试的失败项");
             const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
-            const blockedItems = failedItems.filter((item) => {
-                const node = nodeById.get(item.nodeId);
-                return item.submissionUncertain || (node ? canvasNodeFailureView(node).regenerateBlocked : false);
-            });
-            const retryableItems = failedItems.filter((item) => !blockedItems.includes(item));
+            const { blockedItems, retryableItems } = partitionRetryableBatchItems(failedItems, nodeById);
             if (blockedItems.length) message.warning(`${blockedItems.length} 个镜头需要先处理失败原因，请打开对应节点查看`);
             if (!retryableItems.length) return;
             const retry = async () => {
@@ -261,6 +262,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     retryableItems.map(async (item) => {
                         const retryNode = nodeById.get(item.nodeId);
                         if (!retryNode?.metadata?.taskId) return;
+                        if (nodeRequiresFreshSubmission(retryNode.metadata)) return;
                         retryContexts.set(item.nodeId, await createGenerationRetryContext(retryNode.metadata.taskId, retryNode.metadata.attemptGroupId));
                     }),
                 );
@@ -358,6 +360,23 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         retryFailedBatchItems,
         stopRemainingBatchItems,
     };
+}
+
+export function partitionRetryableBatchItems(
+    failedItems: readonly CanvasGenerationBatchItem[],
+    nodeById: ReadonlyMap<string, CanvasNodeData>,
+) {
+    // 批量重试没有逐个确认弹窗：已阻止、需确认（可能重复扣费）或上游取消仍待确认的项必须回单节点处理。
+    const blockedItems = failedItems.filter((item) => {
+        if (item.submissionUncertain) return true;
+        const node = nodeById.get(item.nodeId);
+        if (!node) return false;
+        const view = canvasNodeFailureView(node);
+        return view.regenerateBlocked || view.regenerateConfirm || nodeRequiresRegenerateConfirmation(node.metadata);
+    });
+    const blockedSet = new Set(blockedItems);
+    const retryableItems = failedItems.filter((item) => !blockedSet.has(item));
+    return { blockedItems, retryableItems };
 }
 
 function batchItemKey(batchId: string, itemId: string) {

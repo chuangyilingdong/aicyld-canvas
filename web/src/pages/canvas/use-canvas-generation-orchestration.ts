@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { modelCompatibilityError } from "@/lib/model-selection";
+import { canvasVideoCreativeInputSummary, canvasVideoCreativeTool, type CanvasVideoCreativeOperation } from "@/lib/canvas/video-creative-tools";
 
 import { promoteLegacyBatchTableSize } from "@/lib/canvas/canvas-batch-table";
 import { persistCanvasDocument } from "@/services/local-workspace-repository";
@@ -36,6 +37,8 @@ import { useCanvasGenerationExecutor } from "./use-canvas-generation-executor";
 import { useCanvasGenerationRetry } from "./use-canvas-generation-retry";
 import { useCanvasStoryboard } from "./use-canvas-storyboard";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
+import type { GenerationPromptWarning } from "@/services/api/task-billing";
+import { canvasPromptWarningKey, canvasPromptWarningSuggestion } from "@/lib/canvas/canvas-prompt-warning-actions";
 
 type UseCanvasGenerationOrchestrationOptions = {
     pageUi: CanvasPageUiStoreHook;
@@ -56,6 +59,7 @@ type UseCanvasGenerationOrchestrationOptions = {
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setGenerationHistoryOpen: Dispatch<SetStateAction<boolean>>;
     getCanvasCenter: () => Position;
+    focusCanvasNode: (nodeId: string) => void;
 };
 
 export function useCanvasGenerationOrchestration({
@@ -75,6 +79,7 @@ export function useCanvasGenerationOrchestration({
     setConnections,
     setGenerationHistoryOpen,
     getCanvasCenter,
+    focusCanvasNode,
 }: UseCanvasGenerationOrchestrationOptions) {
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
@@ -87,6 +92,7 @@ export function useCanvasGenerationOrchestration({
     const {
         applyGenerationTaskResult,
         bindGenerationTask,
+        cancelNodeGeneration,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,
@@ -108,6 +114,27 @@ export function useCanvasGenerationOrchestration({
         setNodes,
     });
 
+    const applyPromptWarningSuggestion = useCallback((warning: GenerationPromptWarning) => {
+        const node = warning.nodeId ? nodesRef.current.find((item) => item.id === warning.nodeId) : undefined;
+        if (!node) {
+            message.info("提醒对应的节点已不在画布上");
+            return false;
+        }
+        const suggestion = canvasPromptWarningSuggestion(warning, node, effectiveConfig);
+        if (!suggestion) {
+            message.info("这条建议需要按提示手动修改");
+            return false;
+        }
+        setNodes((current) => {
+            const next = current.map((item) => item.id !== node.id ? item : { ...item, metadata: { ...item.metadata, ...suggestion.metadataPatch } });
+            nodesRef.current = next;
+            return next;
+        });
+        pageUi.getState().dismissPromptWarning(canvasPromptWarningKey(warning));
+        message.success(`${suggestion.summary}，请重新提交生成`);
+        return true;
+    }, [effectiveConfig, message, nodesRef, pageUi, setNodes]);
+
     const handleGenerateNode = useCanvasGenerationExecutor({
         pageUi,
         projectId,
@@ -123,6 +150,8 @@ export function useCanvasGenerationOrchestration({
         finishGenerationRequest,
         bindGenerationTask,
         applyGenerationTaskResult: (nodeId, task, allowDifferentNode) => applyGenerationTaskResult(nodeId, task, () => true, allowDifferentNode),
+        locateCanvasNode: focusCanvasNode,
+        applyPromptWarningSuggestion,
     });
 
     const { enqueueGenerationBatch, retryFailedBatchItems, stopRemainingBatchItems } = useCanvasGenerationBatches({
@@ -409,15 +438,15 @@ export function useCanvasGenerationOrchestration({
     );
 
     const createVideoEditNodeFromVideo = useCallback(
-        (node: CanvasNodeData, operation: "extend" | "inpaint") => {
+        (node: CanvasNodeData, operation: CanvasVideoCreativeOperation) => {
             if (!node.metadata?.content && !node.metadata?.storageKey) {
                 message.warning("视频节点为空，无法发起视频二创");
                 return;
             }
-            const label = operation === "extend" ? "视频续写" : "视频局部修改";
-            const defaultPrompt = operation === "extend"
-                ? `基于 @视频1 自然顺延后续动作、镜头运动与环境氛围，保持人物与画风一致`
-                : `基于 @视频1 进行画面修改：保持原有构图与节奏，将主体调整为 `;
+            const tool = canvasVideoCreativeTool(operation);
+            if (!tool) return;
+            const label = tool.title;
+            const defaultPrompt = tool.prompt;
             const editSeconds = videoEditNodeSeconds(operation, node.metadata?.seconds, effectiveConfig.videoSeconds);
             const editQuality = node.metadata?.vquality || "720p";
             const editRequirements = {
@@ -425,7 +454,7 @@ export function useCanvasGenerationOrchestration({
                 videoOperation: operation,
                 videoSeconds: editSeconds,
                 options: { vquality: editQuality },
-                input: { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 },
+                input: canvasVideoCreativeInputSummary(tool),
             };
             const candidateModels = [node.metadata?.model, effectiveConfig.videoModel, ...selectableModelsByCapability(effectiveConfig, "video")].filter((item): item is string => Boolean(item));
             const targetModel =
@@ -471,7 +500,9 @@ export function useCanvasGenerationOrchestration({
 
     return {
         applyGenerationTaskResult,
+        applyPromptWarningSuggestion,
         bindGenerationTask,
+        cancelNodeGeneration,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,

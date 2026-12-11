@@ -1,5 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 
+import { canvasPromptWarningKey } from "@/lib/canvas/canvas-prompt-warning-actions";
+import type { GenerationPromptWarning } from "@/services/api/task-billing";
 import type { ContextMenuState } from "@/types/canvas";
 
 /**
@@ -10,6 +12,11 @@ import type { ContextMenuState } from "@/types/canvas";
  * 拿到的是创建它的那个页面，账号切换后不会写进另一份。
  * 写入走 getState()，回调读到的是当前值，不依赖调用方当时抓住的那一份。
  */
+export type CanvasPromptWarningRecord = GenerationPromptWarning & {
+    key: string;
+    recordedAt: number;
+};
+
 export type CanvasPageUiState = {
     selectedNodeIds: Set<string>;
     selectedConnectionId: string | null;
@@ -22,6 +29,7 @@ export type CanvasPageUiState = {
     scriptScrollTopById: Record<string, number>;
     nodeImageSettingsOpen: boolean;
     workflowLibraryOpen: boolean;
+    promptWarnings: CanvasPromptWarningRecord[];
 };
 
 type CanvasPageUiActions = {
@@ -36,6 +44,10 @@ type CanvasPageUiActions = {
     setScriptScrollTopById: (value: Record<string, number> | ((current: Record<string, number>) => Record<string, number>)) => void;
     setNodeImageSettingsOpen: (value: boolean | ((current: boolean) => boolean)) => void;
     setWorkflowLibraryOpen: (value: boolean | ((current: boolean) => boolean)) => void;
+    /** 用同一节点最新一次报价替换旧提醒，关闭确认弹窗后仍可继续查看。 */
+    recordPromptWarnings: (nodeId: string, warnings: GenerationPromptWarning[]) => void;
+    dismissPromptWarning: (key: string) => void;
+    clearPromptWarnings: () => void;
     /** 切到另一张画布时清空选中和会跟着节点 id 走的面板，避免旧 id 进到新画布。 */
     resetForProject: () => void;
     /** 删除节点后清掉指向这些节点的悬停、面板、滚动位置和节点菜单。 */
@@ -59,6 +71,7 @@ export function emptyCanvasPageUiState(): CanvasPageUiState {
         scriptScrollTopById: {},
         nodeImageSettingsOpen: false,
         workflowLibraryOpen: false,
+        promptWarnings: [],
     };
 }
 
@@ -117,10 +130,30 @@ export function createCanvasPageUiStore() {
             const next = resolve(value, state.workflowLibraryOpen);
             return next === state.workflowLibraryOpen ? state : { workflowLibraryOpen: next };
         }),
+        recordPromptWarnings: (nodeId, warnings) => set((state) => {
+            const ownerNodeId = nodeId || warnings[0]?.nodeId || "";
+            const recordedAt = Date.now();
+            const existingByKey = new Map(state.promptWarnings.map((warning) => [warning.key, warning]));
+            const nextByKey = new Map<string, CanvasPromptWarningRecord>();
+            for (const warning of warnings) {
+                const normalized = { ...warning, nodeId: warning.nodeId || nodeId };
+                const key = canvasPromptWarningKey(normalized);
+                const existing = existingByKey.get(key);
+                nextByKey.set(key, { ...normalized, key, recordedAt: existing?.recordedAt || recordedAt });
+            }
+            const retained = state.promptWarnings.filter((warning) => (warning.nodeId || "") !== ownerNodeId);
+            return { promptWarnings: [...retained, ...nextByKey.values()] };
+        }),
+        dismissPromptWarning: (key) => set((state) => {
+            const promptWarnings = state.promptWarnings.filter((warning) => warning.key !== key);
+            return promptWarnings.length === state.promptWarnings.length ? state : { promptWarnings };
+        }),
+        clearPromptWarnings: () => set((state) => state.promptWarnings.length ? { promptWarnings: [] } : state),
         resetForProject: () => set({
             selectedNodeIds: new Set(),
             selectedConnectionId: null,
             workflowLibraryOpen: false,
+            promptWarnings: [],
         }),
         clearRemovedNodes: (removedIds) => set((state) => {
             const clearId = (current: string | null) => (current && removedIds.has(current) ? null : current);
@@ -128,6 +161,8 @@ export function createCanvasPageUiStore() {
             const toolbarNodeId = clearId(state.toolbarNodeId);
             const dialogNodeId = clearId(state.dialogNodeId);
             const contextMenu = state.contextMenu?.type === "node" && removedIds.has(state.contextMenu.nodeId) ? null : state.contextMenu;
+            const promptWarnings = state.promptWarnings.filter((warning) => !warning.nodeId || !removedIds.has(warning.nodeId));
+            const promptWarningsChanged = promptWarnings.length !== state.promptWarnings.length;
             let scriptScrollChanged = false;
             const scriptScrollTopById: Record<string, number> = {};
             for (const [id, scrollTop] of Object.entries(state.scriptScrollTopById)) {
@@ -140,6 +175,7 @@ export function createCanvasPageUiStore() {
                 && dialogNodeId === state.dialogNodeId
                 && contextMenu === state.contextMenu
                 && !scriptScrollChanged
+                && !promptWarningsChanged
             ) return state;
             return {
                 hoveredNodeId,
@@ -148,6 +184,7 @@ export function createCanvasPageUiStore() {
                 contextMenu,
                 scriptScrollTopById: scriptScrollChanged ? scriptScrollTopById : state.scriptScrollTopById,
                 nodeImageSettingsOpen: dialogNodeId ? state.nodeImageSettingsOpen : false,
+                ...(promptWarningsChanged ? { promptWarnings } : {}),
             };
         }),
     }));

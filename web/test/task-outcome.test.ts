@@ -18,17 +18,75 @@ import {
     isTaskOutcomeWorking,
     isTaskRegenerateBlocked,
     normalizeTaskOutcome,
+    nodeRequiresFreshSubmission,
     nodeRequiresRegenerateConfirmation,
     readNodeTaskOutcome,
     readTaskOutcome,
     taskOutcomeCopy,
+    taskRequiresFreshSubmission,
     taskRequiresRegenerateConfirmation,
     type TaskOutcome,
     type TaskOutcomePhase,
     type TaskOutcomeRegenerate,
 } from "@/lib/task-outcome";
+import { partitionRetryableBatchItems } from "@/pages/canvas/use-canvas-generation-batches";
+import { CanvasNodeType, type CanvasGenerationBatchItem, type CanvasNodeData } from "@/types/canvas";
 
 describe("task-outcome", () => {
+    it("keeps batch retry behind fresh-submission confirmation and preserves an explicit safe retry", () => {
+        const confirmNode = {
+            id: "confirm",
+            type: CanvasNodeType.Image,
+            title: "待确认图片",
+            position: { x: 0, y: 0 },
+            width: 240,
+            height: 160,
+            metadata: {
+                status: "error" as const,
+                taskId: "task-confirm",
+                taskType: "canvas_image",
+                taskOutcome: { phase: "failed" as const, regenerate: "confirm" as const, reason: "charged_result_unrecoverable" },
+            },
+        } satisfies CanvasNodeData;
+        const pendingCancelNode = {
+            id: "pending-cancel",
+            type: CanvasNodeType.Video,
+            title: "取消待确认视频",
+            position: { x: 260, y: 0 },
+            width: 240,
+            height: 160,
+            metadata: {
+                status: "error" as const,
+                taskId: "task-cancel",
+                taskType: "canvas_video",
+                taskProviderCancelStatus: "requested",
+                taskOutcome: { phase: "failed" as const, regenerate: "allowed" as const, reason: "task_failed" },
+            },
+        } satisfies CanvasNodeData;
+        const safeNode = {
+            id: "safe",
+            type: CanvasNodeType.Video,
+            title: "未扣费视频",
+            position: { x: 520, y: 0 },
+            width: 240,
+            height: 160,
+            metadata: {
+                status: "error" as const,
+                taskId: "task-safe",
+                taskType: "canvas_video",
+                taskOutcome: { phase: "failed" as const, regenerate: "allowed" as const, reason: "not_charged" },
+            },
+        } satisfies CanvasNodeData;
+        const items = [confirmNode, pendingCancelNode, safeNode].map((node) => ({ id: `item-${node.id}`, nodeId: node.id, status: "failed", retryCount: 0 })) as CanvasGenerationBatchItem[];
+        const result = partitionRetryableBatchItems(items, new Map([confirmNode, pendingCancelNode, safeNode].map((node) => [node.id, node])));
+        expect(result.blockedItems.map((item) => item.id)).toEqual(["item-confirm", "item-pending-cancel"]);
+        expect(result.retryableItems.map((item) => item.id)).toEqual(["item-safe"]);
+        expect(nodeRequiresFreshSubmission(confirmNode.metadata)).toBe(true);
+        expect(nodeRequiresFreshSubmission(pendingCancelNode.metadata)).toBe(true);
+        expect(nodeRequiresFreshSubmission(safeNode.metadata)).toBe(false);
+        expect(taskRequiresFreshSubmission({ type: "canvas_image", outcome: { phase: "failed", regenerate: "allowed", reason: "request_not_sent" } })).toBe(false);
+    });
+
     it("stops cancelled tasks from polling forever and requires paid-regeneration confirmation", () => {
         const expected = { phase: "failed" as const, regenerate: "confirm" as const, reason: "cancelled_result_unconfirmed" };
         expect(cancelledResultUnconfirmedTaskOutcome()).toEqual(expected);

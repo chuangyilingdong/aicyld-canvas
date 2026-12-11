@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { buildCanvasGenerationQuoteInput, quoteReferencesFromCanvasReferences } from "@/lib/canvas/canvas-generation-quote-input";
 import { buildGenerationQuotePlan, totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote-plan";
+import { normalizeCanvasQuoteInput } from "@/hooks/use-canvas-generation-quote";
 
 describe("buildBackendGenerationTaskQuoteInput", () => {
     test("image batches quote the same number of paid tasks that submission creates", () => {
@@ -123,5 +124,44 @@ describe("buildBackendGenerationTaskQuoteInput", () => {
         expect(input.input.referenceImages?.[0]?.storageKey).toBe("resource:image-1");
         expect(input.input.referenceVideos?.[0]?.url).toBe("https://example.invalid/reference.mp4");
         expect(input.input.referenceAudios?.[0]?.storageKey).toBe("resource:audio-1");
+    });
+
+    test("carries the real prompt only as quote precheck data and keeps it out of the live price key", () => {
+        const input = buildCanvasGenerationQuoteInput({
+            mode: "video",
+            prompt: "0-3s 人物走入雨幕。",
+            config: {
+                model: "aicyld-seedance::seedance-2.0-standard",
+                videoModel: "aicyld-seedance::seedance-2.0-standard",
+                baseUrl: "https://api.seedance.nz",
+                videoSeconds: "12",
+                videoGenerateAudio: "true",
+                channels: [{
+                    id: "aicyld-seedance",
+                    name: "灵动TV 平台模型",
+                    baseUrl: "https://api.seedance.nz",
+                    apiKey: "system",
+                    apiFormat: "openai",
+                    enabled: true,
+                    models: ["seedance-2.0-standard"],
+                    modelProfiles: [{
+                        model: "seedance-2.0-standard",
+                        displayName: "Seedance 2.0",
+                        capability: "video",
+                        protocol: "newapi",
+                        providerModelKey: "seedance-2.0-standard-t2v",
+                    }],
+                }],
+            } as any,
+        }, { referenceImages: [], referenceVideos: [], referenceAudios: [] });
+        expect(input.prompt).toBe("0-3s 人物走入雨幕。");
+        expect(input.precheckPrompt).toBe("0-3s 人物走入雨幕。");
+        expect(input.precheckParameters).toEqual({ seconds: "12", generateAudio: "true" });
+
+        const firstKey = JSON.stringify(normalizeCanvasQuoteInput(input));
+        const secondKey = JSON.stringify(normalizeCanvasQuoteInput({ ...input, precheckPrompt: "完全不同的提示词", precheckParameters: { seconds: "6" } }));
+        expect(firstKey).toBe(secondKey);
+        expect(firstKey).not.toContain("precheckPrompt");
+        expect(firstKey).not.toContain("precheckParameters");
     });
 });

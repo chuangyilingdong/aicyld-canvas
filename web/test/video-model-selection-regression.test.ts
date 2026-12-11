@@ -133,3 +133,17 @@ describe("video model-first selection regression", () => {
         expect(operationForModelSelection(config, magi, input(2), "reference_to_video")).toBe("reference_to_video");
     });
 });
+
+
+describe("single source video generation and editing separation", () => {
+    test("ordinary single-video generation resolves to all-reference instead of edit", () => {
+        const singleVideo = { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 };
+        expect(resolveVideoOperation(singleVideo)).toBe("reference_to_video");
+        expect(resolveVideoOperation(singleVideo, "text_to_video")).toBe("reference_to_video");
+    });
+
+    test("an explicit edit operation from the creative tool remains available", () => {
+        const singleVideo = { textCount: 1, imageCount: 0, videoCount: 1, audioCount: 0, characterCount: 0 };
+        expect(resolveVideoOperation(singleVideo, "inpaint")).toBe("inpaint");
+    });
+});

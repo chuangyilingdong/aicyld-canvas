@@ -3,6 +3,16 @@ import { normalizeAssetCategory, type AssetCategory } from "@/lib/asset-category
 import type { GenerationTask } from "@/services/api/task-center";
 
 
+export type ProjectProductionPolicy = {
+    primaryVideoModel?: string;
+    draftVideoModel?: string;
+    imageModel?: string;
+    audioModel?: string;
+    firstHandAnchorsOnly?: boolean;
+    auxiliaryNotes?: string;
+    stagingRules?: string;
+};
+
 export type Project = {
     id: string;
     userId: string;
@@ -18,6 +28,7 @@ export type Project = {
     defaultImageModel?: string;
     defaultVideoModel?: string;
     defaultVideoResolution?: string;
+    productionPolicy?: ProjectProductionPolicy;
     batchId?: string;
     sourceRunId?: string;
     sourceScriptId?: string;
@@ -528,11 +539,11 @@ function normalizeProjectDetail(detail: ProjectDetail): ProjectDetail {
     };
 }
 
-export function createProject(input: { name: string; type: string; aspectRatio: string; sourceType: string; description?: string; stylePresetId?: string; styleProfileJson?: string; defaultImageModel?: string; defaultVideoModel?: string; defaultVideoResolution?: string }) {
+export function createProject(input: { name: string; type: string; aspectRatio: string; sourceType: string; description?: string; stylePresetId?: string; styleProfileJson?: string; defaultImageModel?: string; defaultVideoModel?: string; defaultVideoResolution?: string; productionPolicy?: ProjectProductionPolicy }) {
     return http.post<{ project: Project }>("/projects", input);
 }
 
-export function updateProject(projectId: string, input: Partial<Pick<Project, "name" | "type" | "aspectRatio" | "sourceType" | "description" | "coverResourceId" | "stylePresetId" | "styleProfileJson" | "defaultImageModel" | "defaultVideoModel" | "defaultVideoResolution" | "status">>) {
+export function updateProject(projectId: string, input: Partial<Pick<Project, "name" | "type" | "aspectRatio" | "sourceType" | "description" | "coverResourceId" | "stylePresetId" | "styleProfileJson" | "defaultImageModel" | "defaultVideoModel" | "defaultVideoResolution" | "productionPolicy" | "status">>) {
     return http.patch<{ project: Project }>(`/projects/${encodeURIComponent(projectId)}`, input);
 }
 

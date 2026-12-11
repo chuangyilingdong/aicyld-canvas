@@ -15,8 +15,8 @@ import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { CanvasGenerationTargetSaveError } from "@/services/canvas-generation-errors";
 import { normalizeImageValue } from "@/lib/model-capabilities";
-import { defaultImageParamsForModel, mergedImageCapabilityConfig } from "@/lib/model-selection";
-import { isImageEditModel, withPlatformImageEditModel } from "@/lib/canvas/feature-models";
+import { hasDeclaredModelCapability, mergedImageCapabilityConfig } from "@/lib/model-selection";
+import { canvasFeatureModel, isImageEditModel, planImageReferenceModelRoute } from "@/lib/canvas/feature-models";
 import type { GenerationTask } from "@/services/api/task-center";
 
 import type { CanvasGenerationExecution } from "./canvas-generation-executor-types";
@@ -61,13 +61,42 @@ export async function executeImageGeneration({
         showError(canvasImagePendingResultMessage(sourceNode, canvasNodes));
         return;
     }
-    // 带参考图时，如果当前模型本身不能做图改图，切换到平台绑定的图片编辑模型。
-    // 用户显式选中的可编辑模型保持不变。
-    if (generationContext.referenceImages.length > 0 && !isImageEditModel(generationConfig.model)) {
-        const nextConfig = withPlatformImageEditModel(generationConfig);
-        generationConfig = nextConfig.model !== generationConfig.model
-            ? { ...nextConfig, imageOutputFormat: defaultImageParamsForModel(nextConfig, nextConfig.model).imageOutputFormat }
-            : nextConfig;
+    const referenceImages = generationContext.referenceImages;
+    // 模型能力优先于名称。悠船 V8.2 等目录模型会声明 maxImages，但名称仍是 t2i；
+    // 只看名称会误切换模型并改变计费与画幅。这里只负责阻止未经确认的切换，
+    // 正常入口会在报价前提示用户并重新报价。
+    const selectedModel = generationConfig.model || generationConfig.imageModel;
+    const selectedProfile = mergedImageCapabilityConfig(generationConfig, selectedModel);
+    const fallbackModel = canvasFeatureModel("image.edit");
+    const fallbackProfile = fallbackModel ? mergedImageCapabilityConfig(generationConfig, fallbackModel) : undefined;
+    const selectedCapabilityDeclared = hasDeclaredModelCapability(generationConfig, selectedModel, "image");
+    const fallbackCapabilityDeclared = fallbackModel ? hasDeclaredModelCapability(generationConfig, fallbackModel, "image") : false;
+    const referenceRoute = planImageReferenceModelRoute({
+        model: selectedModel,
+        referenceCount: referenceImages.length,
+        maxImages: selectedProfile.references.maxImages,
+        editModel: isImageEditModel(selectedModel),
+        capabilityDeclared: selectedCapabilityDeclared,
+        fallbackModel,
+        fallbackMaxImages: fallbackProfile?.references.maxImages,
+        fallbackEditModel: isImageEditModel(fallbackModel),
+        fallbackCapabilityDeclared,
+    });
+    if (referenceRoute.kind !== "compatible") {
+        const message = referenceRoute.kind === "switch"
+            ? `${referenceRoute.message} 本次尚未提交任务，也未扣费；请在生成前确认切换模型。`
+            : referenceRoute.message;
+        showError(message);
+        setNodes((current) => current.map((node) => node.id === nodeId
+            ? { ...node, metadata: { ...node.metadata, generationPreflightError: message } }
+            : node));
+        const project = projectId ? useCanvasStore.getState().projects.find((item) => item.id === projectId) : undefined;
+        if (project) useCanvasStore.getState().updateProject(project.id, {
+            nodes: project.nodes.map((node) => node.id === nodeId
+                ? { ...node, metadata: { ...node.metadata, generationPreflightError: message } }
+                : node),
+        });
+        return;
     }
     const isCurrent = () => !controller.signal.aborted;
     const profile = mergedImageCapabilityConfig(generationConfig, generationConfig.model || generationConfig.imageModel);
@@ -78,7 +107,6 @@ export async function executeImageGeneration({
     const isExistingImageNode = isImageNode && Boolean(sourceNode?.metadata?.content || sourceNode?.metadata?.storageKey);
     const reuseSourceNode = canGenerateImageInPlace(sourceNode);
     // 已有图片生成新结果并保留旧版本；参考图只来自入边，避免把旧结果误当成自身输入。
-    const referenceImages = generationContext.referenceImages;
     const generationType = referenceImages.length ? ("edit" as const) : ("generation" as const);
     const generationMetadata = buildImageGenerationMetadata(generationType, generationConfig, count, referenceImages);
     const parentConfig = NODE_DEFAULT_SIZE[isConfigNode ? CanvasNodeType.Config : isImageNode ? CanvasNodeType.Image : CanvasNodeType.Text];
@@ -253,7 +281,7 @@ export async function executeImageGeneration({
                                 mode: "image", resolveReferenceLinks, prompt: effectivePrompt,
                                 config: { ...generationConfig, count: String(nativeOutputCount) }, referenceImages,
                                 signal: controller.signal,
-                                metadata: { sourceNodeId: nodeId, ...taskContext, outputNodeIds: batchTargets, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...styleMetadata, ...skillMetadata },
+                                metadata: { sourceNodeId: nodeId, ...taskContext, outputNodeIds: batchTargets, requestedImageSize: generationConfig.size, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...styleMetadata, ...skillMetadata },
                             },
                             {
                                 bindTask: (task) => [...(batchIndex === 0 ? [rootId] : []), ...batchTargets].forEach((id) => bindGenerationTask(id, task)),
@@ -290,6 +318,7 @@ export async function executeImageGeneration({
                             metadata: {
                                 sourceNodeId: nodeId,
                                 ...taskContext,
+                                requestedImageSize: generationConfig.size,
                                 resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
                                 promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                                 promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
@@ -332,6 +361,7 @@ export async function executeImageGeneration({
                                           bytes: child.metadata?.bytes,
                                           naturalWidth: child.metadata?.naturalWidth,
                                           naturalHeight: child.metadata?.naturalHeight,
+                                          outputParameterWarning: child.metadata?.outputParameterWarning,
                                           assetId: child.metadata?.assetId,
                                           primaryImageId: targetId,
                                           status: NODE_STATUS_SUCCESS,

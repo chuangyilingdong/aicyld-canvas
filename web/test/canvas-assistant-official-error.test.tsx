@@ -51,6 +51,28 @@ test("continuation stays manual and does not expose an action after undo or with
     ).not.toContain(">继续处理<");
     expect(ASSISTANT_CONTINUE_PROMPT).toContain("不要重复创建节点或重新提交已开始的生成任务");
 });
+
+test("rate limit is continuable with a specific message while quota exhaustion is not", () => {
+    const rate = makeTurn("provider_rate_limited");
+    const rateHtml = renderToStaticMarkup(
+        <CanvasAssistantTurnView turn={rate} handledProposals={new Set()} onLocate={() => {}} onUndo={() => {}} onRunProposal={() => {}} onDismissProposal={() => {}} onContinue={() => {}} />,
+    );
+    expect(rateHtml).toContain("尚未完成");
+    expect(rateHtml).toContain("模型服务当前请求较多");
+    expect(rateHtml).toContain("继续处理");
+    expect(assistantTurnCanContinue("provider_rate_limited")).toBe(true);
+
+    const quota = makeTurn("provider_quota_exhausted");
+    const quotaHtml = renderToStaticMarkup(
+        <CanvasAssistantTurnView turn={quota} handledProposals={new Set()} onLocate={() => {}} onUndo={() => {}} onRunProposal={() => {}} onDismissProposal={() => {}} onContinue={() => {}} />,
+    );
+    expect(quotaHtml).toContain("这一步没有完成");
+    expect(quotaHtml).toContain("模型服务额度或余额不足");
+    expect(quotaHtml).not.toContain("继续处理");
+    expect(assistantTurnCanContinue("provider_quota_exhausted")).toBe(false);
+    expect(agentAssistantFailureText("provider_quota_exhausted")).toContain("检查账户余额");
+});
+
 test("unknown and fatal policy failures retain existing conservative action eligibility", () => {
     for (const reason of ["forbidden", "native_history_unavailable", "request_budget_storage_unavailable", "unrecognized_reason"]) expect(assistantTurnCanContinue(reason)).toBe(false);
     expect(agentAssistantFailureText("unrecognized_reason", "fallback")).toBe("fallback");

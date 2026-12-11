@@ -12,6 +12,7 @@ import (
 
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/platform"
 	"infinite-canvas/backend/internal/provider"
 	"infinite-canvas/backend/internal/provider/bailian"
 	"infinite-canvas/backend/internal/repository"
@@ -337,6 +338,16 @@ func BuildModelCatalogResponse(frontendEnabled bool, publicLogical func(*ModelRe
 	}
 	response := NewCatalogResponse(CatalogSourceSystem, nil, channels)
 	return &response, nil
+}
+
+func BuildModelCatalogResponseWithRepo(repo *repository.Repository, localMode bool, publicLogical func(*ModelRequestIntent) ([]PublicLogicalModel, error), intent *ModelRequestIntent) (*CatalogResponse, error) {
+	frontendEnabled, err := platform.FeatureEnabledWithRepo(repo, localMode, platform.FeatureFrontendModels)
+	if err != nil {
+		return nil, err
+	}
+	return BuildModelCatalogResponse(frontendEnabled, publicLogical, func(inner *ModelRequestIntent) ([]PublicChannelCatalog, error) {
+		return PublicSystemChannelCatalogFromRepo(repo, inner)
+	}, intent)
 }
 
 func PublicSystemChannelCatalogFromRepo(repo *repository.Repository, intent *ModelRequestIntent) ([]PublicChannelCatalog, error) {

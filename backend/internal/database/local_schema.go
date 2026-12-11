@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 52
+const CurrentSchemaVersion int64 = 57
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -58,7 +58,7 @@ func LocalModels() []any {
 		&model.Shot{}, &model.ShotRevision{}, &model.ShotArtifact{}, &model.ShotAssetReference{}, &model.ProjectUnitArtifact{},
 		&model.WorkflowTemplateVersion{}, &model.WorkflowInstance{}, &model.WorkflowStepInstance{}, &model.WorkflowStepTask{}, &model.ProductionTaskLink{},
 		&model.CanvasProject{}, &model.CanvasSnapshot{}, &model.CanvasSnapshotResource{}, &model.AgentOpRecord{}, &model.CanvasOnboardingEvent{},
-		&model.AssistantTurn{},
+		&model.AssistantTurn{}, &model.AssistantModelRoute{},
 		&model.AssistantContinuation{},
 		&model.AssistantSkillContext{}, &model.AssistantSkillContextMutation{},
 		&model.CreationConversation{},
@@ -203,6 +203,17 @@ func canonicalLocalMigrations() []localMigration {
 		{version: 52, name: "assistant-production-mandates", apply: func(tx *gorm.DB) error {
 			return tx.AutoMigrate(&model.AssistantProductionMandate{}, &model.AssistantMandateReservation{})
 		}},
+		{version: 53, name: "assistant-tool-approvals", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.AssistantToolApproval{})
+		}},
+		{version: 54, name: "assistant-model-routes", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.AssistantModelRoute{})
+		}},
+		{version: 55, name: "project-production-policy", apply: func(tx *gorm.DB) error {
+			return tx.AutoMigrate(&model.Project{})
+		}},
+		{version: 56, name: "asset-folder-hierarchy", apply: migrateAssetFolderHierarchy},
+		{version: 57, name: "assistant-resource-scope", apply: migrateAssistantResourceScope},
 	}
 }
 
@@ -900,10 +911,21 @@ func requireReconciledSchema(db *gorm.DB) error {
 			return fmt.Errorf("本地任务工作流来源快照列缺失，请启用自动迁移")
 		}
 	}
+	if version >= 56 {
+		if err := requireAssetFolderHierarchy(db); err != nil {
+			return err
+		}
+	}
 	if version >= 24 {
 		if !db.Migrator().HasTable(&model.CanvasWorkflowRevision{}) || !db.Migrator().HasColumn(&model.CanvasWorkflow{}, "revision") || !db.Migrator().HasColumn(&model.CanvasWorkflowRun{}, "template_revision") {
 			return fmt.Errorf("本地工作流版本结构缺失，请启用自动迁移")
 		}
+	}
+	if version >= 52 && (!db.Migrator().HasTable(&model.AssistantProductionMandate{}) || !db.Migrator().HasTable(&model.AssistantMandateReservation{})) {
+		return fmt.Errorf("本地助手制作预算结构缺失，请启用自动迁移")
+	}
+	if version >= 53 && !db.Migrator().HasTable(&model.AssistantToolApproval{}) {
+		return fmt.Errorf("本地助手工具审批结构缺失，请启用自动迁移")
 	}
 	return nil
 }

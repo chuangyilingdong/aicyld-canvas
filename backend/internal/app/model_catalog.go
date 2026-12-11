@@ -14,15 +14,7 @@ const (
 )
 
 func (s *Service) ModelCatalog(intent *ModelRequestIntent) (*ModelCatalogResponse, error) {
-	frontendEnabled, err := s.FeatureEnabled(FeatureFrontendModels)
-	if err != nil {
-		return nil, err
-	}
-	return modelcatalog.BuildModelCatalogResponse(frontendEnabled, s.PublicLogicalModels, s.publicSystemChannelCatalog, intent)
-}
-
-func (s *Service) publicSystemChannelCatalog(intent *ModelRequestIntent) ([]PublicChannelCatalog, error) {
-	return modelcatalog.PublicSystemChannelCatalogFromRepo(s.repo, intent)
+	return modelcatalog.BuildModelCatalogResponseWithRepo(s.repo, s.IsLocalMode(), s.PublicLogicalModels, intent)
 }
 
 func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {

@@ -166,9 +166,10 @@ test("a concurrent task receipt preserves another node's queued recovery update"
     const recovered = nodeIn(snap, "node-recovered");
     expect(recovered?.metadata?.taskStatus).toBe("failed");
     expect(recovered?.metadata?.errorDetails).toBe("恢复失败");
-    expect(nodeIn(snap, "node-cached")?.metadata?.taskStatus).toBe("running");
+    expect(nodeIn(snap, "node-cached")?.metadata?.status).toBe("loading");
+    expect(nodeIn(snap, "node-cached")?.metadata?.taskStatus).toBeUndefined();
     expect(snap.store["canvas-a"].find(node => node.id === "node-cached")?.metadata?.taskId).toBe("receipt-task");
-    expect(snap.store["canvas-a"].find(node => node.id === "node-cached")?.metadata?.taskStatus).toBe("running");
+    expect(snap.store["canvas-a"].find(node => node.id === "node-cached")?.metadata?.status).toBe("loading");
 }, 15_000);
 
 test("late nodes in every recoverable state are reconciled, not only loading ones", async () => {

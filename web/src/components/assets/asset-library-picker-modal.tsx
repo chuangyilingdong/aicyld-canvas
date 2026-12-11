@@ -134,7 +134,9 @@ export function AssetLibraryPickerModal({
         const timer = window.setTimeout(() => setRemoteKeyword(keyword.trim()), 250);
         return () => window.clearTimeout(timer);
     }, [keyword]);
-    useEffect(() => setRemotePage(1), [category, mediaKind, remoteKeyword, open]);
+    // Keep the page number in the same render as a debounced query change. Resetting
+    // from a later effect briefly requests a now-invalid page and can render an empty tab.
+    useEffect(() => setRemotePage(1), [keyword]);
     // remoteKind 是调用方写死的能力约束；媒体类型筛选只在没有该约束时参与服务端查询。
     const remoteQueryKind = remoteKind || (mediaKind === "all" ? undefined : mediaKind);
     const remoteQuery = useQuery({
@@ -224,13 +226,17 @@ export function AssetLibraryPickerModal({
     );
 
     const visibleItems = useMemo(() => {
+        // Remote mode is already paginated and filtered by the backend. Reapplying
+        // category filters to the returned payload caused rows to disappear whenever
+        // the denormalised payload category lagged behind the canonical column.
+        if (useRemoteItems) return activeSourceItems;
         const query = keyword.trim().toLowerCase();
         return sourceItems.filter((item) => {
             if (item.archived || (category !== "all" && item.category !== category)) return false;
             if (folderId !== "all" && (item.folderId || "") !== folderId) return false;
-            return useRemoteItems || !query || [item.title, item.searchText || "", item.description || ""].join(" ").toLowerCase().includes(query);
+            return !query || [item.title, item.searchText || "", item.description || ""].join(" ").toLowerCase().includes(query);
         });
-    }, [category, folderId, keyword, sourceItems, useRemoteItems]);
+    }, [activeSourceItems, category, folderId, keyword, sourceItems, useRemoteItems]);
     const selectedIds = useMemo(
         () =>
             Array.from(selected).filter((id) => {
@@ -246,6 +252,7 @@ export function AssetLibraryPickerModal({
         setFolderId(initialFolderId);
         setCategory(initialCategory);
         setMediaKind("all");
+        setRemotePage(1);
         setSource("local");
         setKeyword("");
         setUploadedItems([]);
@@ -259,6 +266,7 @@ export function AssetLibraryPickerModal({
     useEffect(() => {
         if (category === "all" || normalCategories.includes(category)) return;
         setCategory("all");
+        setRemotePage(1);
     }, [normalCategories, category]);
 
     useEffect(() => {
@@ -269,13 +277,30 @@ export function AssetLibraryPickerModal({
     useEffect(() => {
         if (mediaKind === "all" || mediaKindOptions.includes(mediaKind)) return;
         setMediaKind("all");
+        setRemotePage(1);
     }, [mediaKind, mediaKindOptions]);
+
+    const selectCategory = (nextCategory: string) => {
+        setCategory(nextCategory);
+        setRemotePage(1);
+    };
+
+    const selectMediaKind = (nextKind: AssetPickerMediaKind | "all") => {
+        setMediaKind(nextKind);
+        setRemotePage(1);
+    };
+
+    const selectFolder = (nextFolderId: string) => {
+        setFolderId(nextFolderId);
+        setRemotePage(1);
+    };
 
     const selectSource = (nextSource: "local" | "plugin") => {
         if (nextSource === "plugin" && !hasPluginSource) return;
         setSource(nextSource);
         setCategory("all");
         setFolderId("all");
+        setRemotePage(1);
         setError("");
     };
 
@@ -341,7 +366,14 @@ export function AssetLibraryPickerModal({
         }
     };
 
-    const countFor = (value: string) => (value === "all" ? activeSourceItems.length : activeSourceItems.filter((item) => item.category === value).length);
+    const remoteCategoryTotal = useMemo(() => Object.values(remoteQuery.data?.categoryCounts || {}).reduce((sum, count) => sum + (Number(count) || 0), 0), [remoteQuery.data]);
+    const countFor = (value: string) => {
+        if (useRemoteItems) {
+            if (value === "all") return remoteCategoryTotal;
+            return Number(remoteQuery.data?.categoryCounts?.[value]) || 0;
+        }
+        return value === "all" ? activeSourceItems.length : activeSourceItems.filter((item) => item.category === value).length;
+    };
     const sourceLabel = source === "plugin" ? "插件来源" : "本地素材";
     const sourceMenuItems: MenuProps["items"] = [
         {
@@ -427,7 +459,7 @@ export function AssetLibraryPickerModal({
                             <>
                                 <span className="asset-picker-nav-label">媒体类型</span>
                                 {(["all", ...mediaKindOptions] as const).map((value) => (
-                                    <button key={value} type="button" className={cn("assets-filter-item", mediaKind === value && "is-active")} aria-pressed={mediaKind === value} onClick={() => setMediaKind(value)}>
+                                    <button key={value} type="button" className={cn("assets-filter-item", mediaKind === value && "is-active")} aria-pressed={mediaKind === value} onClick={() => selectMediaKind(value)}>
                                         <span className="assets-filter-item-label">{value === "all" ? "全部类型" : ASSET_PICKER_MEDIA_KIND_LABELS[value]}</span>
                                     </button>
                                 ))}
@@ -436,18 +468,18 @@ export function AssetLibraryPickerModal({
                         {sourceFolders.length ? (
                             <>
                                 <span className="asset-picker-nav-label">文件夹</span>
-                                <button type="button" className={cn("assets-filter-item", folderId === "all" && "is-active")} aria-pressed={folderId === "all"} onClick={() => setFolderId("all")}>
+                                <button type="button" className={cn("assets-filter-item", folderId === "all" && "is-active")} aria-pressed={folderId === "all"} onClick={() => selectFolder("all")}>
                                     <span className="assets-filter-item-label">全部文件夹</span>
                                     <span className="assets-filter-count">{sourceItems.length}</span>
                                 </button>
-                                {renderPickerFolders(sourceFolders, activeSourceItems, folderId, setFolderId)}
+                                {renderPickerFolders(sourceFolders, activeSourceItems, folderId, selectFolder)}
                             </>
                         ) : null}
                         {showCategories ? (
                             <>
                                 <span className="asset-picker-nav-label">分类</span>
                                 {normalCategories.map((value) => (
-                                    <button key={value} type="button" className={cn("assets-filter-item", category === value && "is-active")} aria-pressed={category === value} onClick={() => setCategory(value)}>
+                                    <button key={value} type="button" className={cn("assets-filter-item", category === value && "is-active")} aria-pressed={category === value} onClick={() => selectCategory(value)}>
                                         <span className="assets-filter-item-label">{categoryLabels[value] || (value === "all" ? "全部素材" : "其他")}</span>
                                         <span className="assets-filter-count">{countFor(value)}</span>
                                     </button>
@@ -463,7 +495,7 @@ export function AssetLibraryPickerModal({
                                     <span>请稍后重试。</span>
                                     <Button onClick={() => void remoteQuery.refetch()}>重试</Button>
                                 </div>
-                            ) : loading || (remoteEnabled && !remoteQuery.data) ? (
+                            ) : loading || (remoteEnabled && (!remoteQuery.data || remoteQuery.isPlaceholderData)) ? (
                                 <div className="asset-picker-empty">
                                     <LoaderCircle className="animate-spin" />
                                     <strong>正在读取素材</strong>
@@ -566,11 +598,12 @@ function PickerCard({ item, selected, onToggle }: { item: AssetLibraryPickerItem
                             alt={item.title}
                             loading="lazy"
                             decoding="async"
+                            thumbnailWidth={480}
                             className={item.imageFit === "contain" ? "is-contain" : undefined}
                             fallback={<div className="assets-cover-fallback">{kindIcon(item.kindLabel)}</div>}
                         />
                     ) : (
-                        <AssetMediaPreview asset={item.asset} alt={item.title} fallback={<div className="assets-cover-fallback">{kindIcon(item.kindLabel)}</div>} />
+                        <AssetMediaPreview asset={item.asset} alt={item.title} thumbnailWidth={480} fallback={<div className="assets-cover-fallback">{kindIcon(item.kindLabel)}</div>} />
                     )}
                     <span className="assets-cover-vignette" aria-hidden="true" />
                     <span className="assets-cover-badges" aria-hidden="true">

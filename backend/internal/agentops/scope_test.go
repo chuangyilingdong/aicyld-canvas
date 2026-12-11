@@ -12,10 +12,11 @@ import (
 // 额外画布只读，跨画布写一律拒绝。模型自报的参数无法越过这里。
 func TestAssistantScopeAllowsOnlyVerifiedResources(t *testing.T) {
 	scope := &agentops.AssistantScope{
-		CanvasID:  "canvas-a",
-		AssetIDs:  map[string]bool{"asset-ref": true},
-		CanvasIDs: map[string]bool{"canvas-b": true},
-		TaskIDs:   map[string]bool{"task-1": true},
+		CanvasID:    "canvas-a",
+		AssetIDs:    map[string]bool{"asset-ref": true},
+		CanvasIDs:   map[string]bool{"canvas-b": true},
+		ResourceIDs: map[string]bool{"res-doc": true},
+		TaskIDs:     map[string]bool{"task-1": true},
 	}
 	cases := []struct {
 		name   string
@@ -40,6 +41,8 @@ func TestAssistantScopeAllowsOnlyVerifiedResources(t *testing.T) {
 		{"未引用素材不可读", "asset.get", `{"assetId":"asset-other"}`, true},
 		{"当前节点媒体可检查", "media.overview", `{"canvasId":"canvas-a","nodeId":"node-a"}`, false},
 		{"关联素材媒体可检查", "media.check", `{"canvasId":"canvas-a","assetId":"asset-ref"}`, false},
+		{"附带资源媒体可检查", "media.overview", `{"canvasId":"canvas-a","resourceId":"res-doc"}`, false},
+		{"未附带资源媒体不可检查", "media.overview", `{"canvasId":"canvas-a","resourceId":"res-other"}`, true},
 		{"未引用媒体不可检查", "media.inspect", `{"canvasId":"canvas-a","assetId":"asset-other"}`, true},
 		{"额外画布媒体不可检查", "media.overview", `{"canvasId":"canvas-b","nodeId":"node-b"}`, true},
 		{"当前节点可委托审片", "media.review", `{"canvasId":"canvas-a","nodeId":"node-a"}`, false},

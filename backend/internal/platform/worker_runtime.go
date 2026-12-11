@@ -120,4 +120,11 @@ func (r *Worker) Context() context.Context {
 	return r.ctx
 }
 
+func (r *Worker) ContextOr(fallback context.Context) context.Context {
+	if ctx := r.Context(); ctx != nil {
+		return ctx
+	}
+	return fallback
+}
+
 func (r *Worker) ActiveTaskCount() int64 { return r.activeTasks.Load() }

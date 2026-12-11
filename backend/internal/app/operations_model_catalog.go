@@ -14,7 +14,11 @@ import (
 // The public sanitizer excludes execution addresses, headers and credentials.
 func (s *operationSession) AgentModelCatalog() (*modelcatalog.CatalogResponse, error) {
 	if !s.service.IsLocalMode() {
-		return s.service.ModelCatalog(nil)
+		repo := s.repo
+		if repo == nil {
+			repo = s.service.repo
+		}
+		return modelcatalog.BuildModelCatalogResponseWithRepo(repo, false, s.service.PublicLogicalModels, nil)
 	}
 	body, err := s.service.ReadLocalModelConfig()
 	if err != nil {

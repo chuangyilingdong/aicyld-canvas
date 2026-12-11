@@ -6,7 +6,7 @@ import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceDuration, normalizeSeedanceRatio, normalizeSeedanceResolution, seedanceRatioOptions } from "@/lib/seedance-video";
 import { isVolcengineArkVideoProtocol } from "@/lib/model-protocols";
 import { type CanvasTheme } from "@/lib/canvas-theme";
-import { formatVideoResolutionLabel, isVideoResolutionMatch, normalizeVideoDuration, sortVideoResolutionOptions, VIDEO_DURATION_MIN } from "@/lib/video-generation-options";
+import { formatVideoResolutionLabel, isVideoResolutionMatch, MAX_VIDEO_GENERATION_COUNT, normalizeVideoDuration, normalizeVideoGenerationCount, sortVideoResolutionOptions, VIDEO_DURATION_MIN, VIDEO_GENERATION_COUNTS } from "@/lib/video-generation-options";
 import { contiguousDurationRange, modelCapabilityConfigFor, normalizeVideoValue, resolveVideoRatioValue, resolveVideoResolutionValue, videoDurationOptions, videoSupportsTaskTypeConstraints, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import { isRunningHubDoubaoVideoDubbing, runningHubDialogueEnhancementOptions, runningHubDubbingLanguageOptions } from "@/lib/runninghub-doubao-audio";
@@ -23,7 +23,7 @@ const sizeOptions = [
 type VideoSettingsPanelProps = {
     taskConstraints?: VideoSettingsConstraints;
     config: AiConfig;
-    onConfigChange: (key: "vquality" | "size" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoDraft" | "videoReturnLastFrame" | "videoArkPrivateAssetUpload" | "runningHubDubbingTargetLanguage" | "runningHubDialogueEnhancement", value: string) => void;
+    onConfigChange: (key: "vquality" | "size" | "count" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoDraft" | "videoReturnLastFrame" | "videoArkPrivateAssetUpload" | "runningHubDubbingTargetLanguage" | "runningHubDialogueEnhancement", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
@@ -102,6 +102,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {profile.durationSupported !== false ? (taskConstraints?.durationLocked
                     ? <DurationLockedControl theme={theme} />
                     : <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />) : null}
+                <VideoCountControl config={config} theme={theme} onConfigChange={onConfigChange} />
                 {dubbing ? (
                     <SettingGroup title="翻配设置" color={theme.node.muted}>
                         <select
@@ -157,6 +158,7 @@ function JiMengVideoSettingsPanel({ config, profile, onConfigChange, theme, show
                     </div>
                 </SettingGroup> : null}
                 <VideoDurationControl profile={profile} value={Number(seconds)} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
+                <VideoCountControl config={config} theme={theme} onConfigChange={onConfigChange} />
             </div>
         </ImageSettingsTheme>
     );
@@ -226,6 +228,7 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                 {taskConstraints?.durationLocked
                     ? <DurationLockedControl theme={theme} />
                     : <VideoDurationControl profile={profile} value={duration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />}
+                <VideoCountControl config={config} theme={theme} onConfigChange={onConfigChange} />
                 <SettingGroup title="输出" color={theme.node.muted}>
                     <div className="grid grid-cols-2 gap-3 rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
                         {profile.generateAudio.supported ? <SwitchRow label="生成声音" checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
@@ -302,6 +305,56 @@ function SettingGroup({ title, color, children }: { title: string; color: string
             </div>
             {children}
         </div>
+    );
+}
+
+function VideoCountControl({ config, theme, onConfigChange }: Pick<VideoSettingsPanelProps, "config" | "theme" | "onConfigChange">) {
+    const current = normalizeVideoGenerationCount(config.count);
+    const setCount = (count: number) => onConfigChange("count", String(count));
+    return (
+        <SettingGroup title="生成条数" color={theme.node.muted}>
+            <div role="group" aria-label="生成条数" className="grid grid-cols-4 gap-1.5">
+                {VIDEO_GENERATION_COUNTS.map((count) => (
+                    <OptionPill key={count} selected={count === current} theme={theme} onClick={() => setCount(count)}>
+                        {count}
+                    </OptionPill>
+                ))}
+                <VideoCountInput value={current} quickCount={VIDEO_GENERATION_COUNTS.length} max={MAX_VIDEO_GENERATION_COUNT} theme={theme} onChange={setCount} />
+            </div>
+        </SettingGroup>
+    );
+}
+
+function VideoCountInput({ value, quickCount, max, theme, onChange }: { value: number; quickCount: number; max: number; theme: CanvasTheme; onChange: (value: number) => void }) {
+    const custom = value > quickCount;
+    const commit = (input: HTMLInputElement) => {
+        if (!input.value && !custom) return;
+        const next = Math.max(1, Math.min(max, Math.floor(Number(input.value) || 1)));
+        input.value = next > quickCount ? String(next) : "";
+        if (next !== value) onChange(next);
+    };
+    return (
+        <label className="flex h-8 overflow-hidden rounded-md text-xs" style={{ background: theme.toolbar.itemHover, color: theme.node.text }}>
+            <input
+                key={custom ? `custom-${value}` : "quick"}
+                type="number"
+                min={1}
+                max={max}
+                aria-label="自定义生成条数"
+                placeholder="输入"
+                className="min-w-0 flex-1 bg-transparent px-2 text-center outline-none placeholder:text-current placeholder:opacity-55 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                style={{ color: theme.node.text, WebkitTextFillColor: theme.node.text }}
+                defaultValue={custom ? value : ""}
+                onBlur={(event) => commit(event.currentTarget)}
+                onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.blur();
+                }}
+                onMouseDown={(event) => event.stopPropagation()}
+            />
+        </label>
     );
 }
 

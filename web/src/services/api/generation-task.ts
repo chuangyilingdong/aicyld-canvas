@@ -28,13 +28,23 @@ export type BackendGenerationResult = {
     mode?: BackendGenerationMode;
     images?: Array<{ dataUrl: string; url?: string; storageKey?: string; width?: number; height?: number; bytes?: number; mimeType?: string }>;
     video?: { dataUrl: string; url?: string; storageKey?: string; previewUrl?: string; width?: number; height?: number; durationMs?: number; bytes?: number; mimeType?: string; lastFrame?: { dataUrl: string; url?: string; storageKey?: string; width?: number; height?: number; bytes?: number; mimeType?: string } };
-    audio?: { dataUrl: string; url?: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string };
-    audios?: Array<{ dataUrl: string; url?: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string }>;
+    audio?: { dataUrl: string; url?: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string; stem_type?: string; description?: string; duration?: number; sample_rate?: number; channels?: number };
+    audios?: Array<{ dataUrl: string; url?: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string; stem_type?: string; description?: string; duration?: number; sample_rate?: number; channels?: number }>;
     text?: string;
     toolCalls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string }; thoughtSignature?: string }>;
     reasoning?: string;
+    metadata?: {
+        subtitles?: {
+            format?: string;
+            origin_text?: string;
+            originText?: string;
+            translated_text?: string;
+            translatedText?: string;
+            target_lang?: string;
+            targetLang?: string;
+        };
+    };
 };
-
 type BackendGenerationTaskOptions = {
     projectId?: string;
     mode: BackendGenerationMode;
@@ -57,6 +67,7 @@ type BackendGenerationTaskOptions = {
     retryOf?: string;
     retryContextsByBatchIndex?: Array<{ retryOf: string; attemptGroupId: string; clientOperationId: string }>;
     attemptGroupId?: string;
+    singleVideoTask?: boolean;
 };
 
 export type GenerationTaskDependencies = {
@@ -278,7 +289,7 @@ async function createBackendGenerationTask(options: BackendGenerationTaskOptions
     options = { ...options, clientOperationId: operationId };
     const submit = () => {
         throwIfAborted(options.signal);
-        return submitGenerationCommand(backendGenerationTaskInput(options, prepared), operationId,
+        return submitGenerationCommand(backendGenerationTaskInput(options, prepared, options.singleVideoTask === true), operationId,
             (input) => dependencies.createTask(input),
             dependencies.findTask && options.projectId ? () => dependencies.findTask!(operationId, options.projectId!) : undefined,
             () => !options.signal?.aborted);
@@ -342,10 +353,35 @@ export async function prepareBackendGenerationTask(options: BackendGenerationTas
 export function buildBackendGenerationTaskQuoteInput(options: BackendGenerationTaskOptions): CreateTaskInput {
     throwIfAborted(options.signal);
     assertBackendRuntimeConfigured(options.config, options.mode);
-    return backendGenerationTaskInput(
+    const quoteInput = backendGenerationTaskInput(
         { ...options, prompt: options.prompt.trim() ? options.prompt : "生成" },
         quoteGenerationReferences(options),
     );
+    if (options.mode === "text") return quoteInput;
+    const precheckPrompt = options.prompt.trim();
+    return {
+        ...quoteInput,
+        ...(precheckPrompt ? { precheckPrompt } : {}),
+        precheckParameters: generationPrecheckParameters(options.config, options.mode),
+    };
+}
+
+function generationPrecheckParameters(config: AiConfig, mode: BackendGenerationMode): Record<string, string> {
+    const parameters: Record<string, string> = {};
+    const set = (key: string, value: unknown) => {
+        if (value === undefined || value === null) return;
+        const normalized = String(value).trim();
+        if (normalized) parameters[key] = normalized;
+    };
+    if (mode === "video") {
+        set("seconds", config.videoSeconds);
+        set("generateAudio", config.videoGenerateAudio);
+    } else if (mode === "image") {
+        set("transparentBackground", config.transparentBackground);
+    } else if (mode === "audio") {
+        set("audioVoice", config.audioVoice);
+    }
+    return parameters;
 }
 
 // The quote must see the same reference counts and resource identities as the
@@ -402,7 +438,7 @@ function quoteGenerationReferences(options: BackendGenerationTaskOptions): Prepa
     };
 }
 
-function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepared: PreparedGenerationReferences): CreateTaskInput {
+function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepared: PreparedGenerationReferences, singleVideoTask = false): CreateTaskInput {
     const { projectId, mode, prompt, config, metadata } = options;
     const videoOperation = generationOperation(options, prepared);
     const workflow = resolveGenerationWorkflowExecution(config, mode);
@@ -419,7 +455,9 @@ function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepa
             mode,
             prompt,
             ...(workflow ? { execution: workflowPublicExecution(workflow) } : {}),
-            config: backendProviderConfig(config, mode),
+            config: mode === "video" && singleVideoTask
+                ? { ...backendProviderConfig(config, mode), count: "1" }
+                : backendProviderConfig(config, mode),
             capabilityOptions: logicalModelId ? logicalCapabilityOptions(config, mode) : undefined,
             textHistory: options.textHistory,
             ...(mode === "text" ? { textOptions: { stream: options.streamText !== false, thinking: options.enableThinking === true } } : {}),

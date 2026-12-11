@@ -6,11 +6,13 @@ import (
 )
 
 type CreateAssetFolderRequest struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	ParentID string `json:"parentId,omitempty"`
 }
 
 type UpdateAssetFolderRequest struct {
-	Name string `json:"name"`
+	Name     string  `json:"name"`
+	ParentID *string `json:"parentId,omitempty"`
 }
 
 type MoveUserAssetsRequest struct {
@@ -23,14 +25,15 @@ type AssetsSyncRequest struct {
 }
 
 type Summary struct {
-	ID        string    `json:"id"`
-	FolderID  string    `json:"folderId,omitempty"`
-	Kind      string    `json:"kind,omitempty"`
-	Category  string    `json:"category,omitempty"`
-	Status    string    `json:"status,omitempty"`
-	Title     string    `json:"title"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID               string    `json:"id"`
+	FolderID         string    `json:"folderId,omitempty"`
+	Kind             string    `json:"kind,omitempty"`
+	Category         string    `json:"category,omitempty"`
+	Status           string    `json:"status,omitempty"`
+	Title            string    `json:"title"`
+	PrimaryVersionID string    `json:"primaryVersionId,omitempty"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 }
 
 type UserAssetPage struct {
@@ -50,15 +53,16 @@ type UserAssetPage struct {
 }
 
 type UserAssetPageFilter struct {
-	Kind          string
-	Category      string
-	FolderID      *string
-	Uncategorized bool
-	Status        string
-	Query         string
-	Favorite      bool
-	Recent        bool
-	Project       string
-	ProjectID     string
-	Generated     bool
+	Kind            string
+	Category        string
+	FolderID        *string
+	Uncategorized   bool
+	Status          string
+	Query           string
+	Favorite        bool
+	Recent          bool
+	Project         string
+	ProjectID       string
+	Generated       bool
+	IncludeEntities bool
 }

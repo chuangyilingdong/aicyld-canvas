@@ -19,6 +19,7 @@ type AssistantScope struct {
 	CanvasID       string
 	AssetIDs       map[string]bool
 	CanvasIDs      map[string]bool
+	ResourceIDs    map[string]bool
 	TaskIDs        map[string]bool
 	// SkillPins holds exact pin identities selected in this round or in an
 	// earlier round of the same conversation; a loaded skill stays readable.
@@ -27,6 +28,15 @@ type AssistantScope struct {
 	// version (Go-only resolver), so the assistant can load an advertised skill.
 	SkillInstalled   func(skills.Pin) bool
 	ProjectReference func(kind, id string) error // Go-only DB resolver, never model supplied.
+}
+
+// IDSet builds a string lookup map for scope allowlists.
+func IDSet(ids []string) map[string]bool {
+	result := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		result[id] = true
+	}
+	return result
 }
 
 // Visible uses the same operation policy published to the official Pi host.
@@ -51,6 +61,7 @@ func (s *AssistantScope) Allows(op *operations.Op, params json.RawMessage) error
 		CanvasID    string `json:"canvasId"`
 		NodeID      string `json:"nodeId"`
 		AssetID     string `json:"assetId"`
+		ResourceID  string `json:"resourceId"`
 		TaskID      string `json:"taskId"`
 		SkillID     string `json:"skillId"`
 		VersionID   string `json:"versionId"`
@@ -132,6 +143,9 @@ func (s *AssistantScope) Allows(op *operations.Op, params json.RawMessage) error
 			return nil
 		}
 		if args.AssetID != "" && args.NodeID == "" && (s.AssetIDs[args.AssetID] || s.projectReferenceAllowed("asset", args.AssetID)) {
+			return nil
+		}
+		if args.NodeID == "" && args.AssetID == "" && args.ResourceID != "" && s.ResourceIDs[args.ResourceID] {
 			return nil
 		}
 		return denied("这个媒体未关联到当前画布或本次对话")

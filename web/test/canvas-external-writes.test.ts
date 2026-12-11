@@ -50,7 +50,10 @@ describe("桌面端实时画布 SSE 与外部改动记录", () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
         unsubscribe();
 
-        expect(capturedUrl).toBe("http://127.0.0.1:18090/api/canvas-projects/canvas-wails-1/events");
+        const streamUrl = new URL(capturedUrl);
+        expect(streamUrl.origin).toBe("http://127.0.0.1:18090");
+        expect(streamUrl.pathname).toBe("/api/canvas-projects/canvas-wails-1/events");
+        expect(streamUrl.searchParams.get("streamClient")).toBeTruthy();
         expect(capturedHeaders["X-Desktop-Token"]).toBe("desktop-secret-token");
         expect(capturedHeaders.Accept).toBe("text/event-stream");
         expect(updates).toBe(1);

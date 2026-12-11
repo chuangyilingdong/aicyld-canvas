@@ -54,6 +54,14 @@ func TestAssetFakeMediaToolHelperProcess(t *testing.T) {
 		_, _ = fmt.Fprint(os.Stdout, `{"streams":[{"codec_type":"video","codec_name":"h264","width":80,"height":60,"avg_frame_rate":"10/1","duration":"1.000"},{"codec_type":"audio","codec_name":"aac","duration":"1.000"}],"format":{"format_name":"mov,mp4,m4a","duration":"1.000"}}`)
 		os.Exit(0)
 	case "ffmpeg":
+		if slices.Contains(toolArgs, "-encoders") {
+			_, _ = fmt.Fprint(os.Stdout, " V..... libx264              libx264 H.264 / AVC\n")
+			os.Exit(0)
+		}
+		if slices.Contains(toolArgs, "-filters") {
+			_, _ = fmt.Fprint(os.Stdout, " ... subtitles        Render text subtitles\n")
+			os.Exit(0)
+		}
 		if scenario == "corrupt" {
 			_, _ = fmt.Fprintf(os.Stderr, "%s: Invalid data found when processing input\n", strings.Join(toolArgs, " "))
 			os.Exit(1)
@@ -96,15 +104,21 @@ func TestAssetFakeMediaToolHelperProcess(t *testing.T) {
 
 func installAssetFakeMediaTools(t *testing.T, scenario string) {
 	t.Helper()
-	if os.PathSeparator == '\\' {
-		t.Skip("shell wrapper helper uses POSIX sh")
-	}
 	testBin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	write := func(name, mode string) string {
+		if os.PathSeparator == '\\' {
+			p := filepath.Join(dir, name+".cmd")
+			body := fmt.Sprintf("@echo off\r\nset \"BEEFTV_ASSET_FAKE_TOOL=%s\"\r\nset \"BEEFTV_ASSET_FAKE_SCENARIO=%s\"\r\n\"%s\" -test.run=^TestAssetFakeMediaToolHelperProcess$ -- %%*\r\n",
+				mode, scenario, testBin)
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
 		p := filepath.Join(dir, name)
 		body := fmt.Sprintf("#!/bin/sh\nexport BEEFTV_ASSET_FAKE_TOOL=%s\nexport BEEFTV_ASSET_FAKE_SCENARIO=%s\nexec %q -test.run=^TestAssetFakeMediaToolHelperProcess$ -- \"$@\"\n",
 			mode, scenario, testBin)
@@ -478,5 +492,60 @@ func TestServiceSeparateAudioErrorsAreTyped(t *testing.T) {
 	_, err = svc.ExtractVideoFrames(context.Background(), "owner", silent.ID, ExtractVideoFramesRequest{Preset: "first"}, "")
 	if !errors.As(err, &appErr) || appErr.Status != kernel.CodeUnavailable || appErr.Reason != kernel.ReasonUnavailable {
 		t.Fatalf("expected 503 unavailable when native tool missing, got %#v", err)
+	}
+}
+
+func TestServiceAddVideoLabelLifecycleAndIdempotency(t *testing.T) {
+	svc, _, _ := newTestDomain(t)
+	videoBytes := makeVideoFixtureBytes(t, true, "0.8")
+	source, _, err := svc.Store("owner", "video", "drama-ep01.mp4", "video/mp4", int64(len(videoBytes)), 80, 60, 0, bytes.NewReader(videoBytes), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.AddVideoLabel(context.Background(), "intruder", source.ID, mediatools.VideoLabelOptions{}, ""); err == nil {
+		t.Fatal("foreign user must not add video label")
+	}
+	if _, err := svc.AddVideoLabel(context.Background(), "owner", source.ID, mediatools.VideoLabelOptions{Position: "center"}, ""); err == nil {
+		t.Fatal("invalid position must be rejected")
+	}
+
+	labeled, err := svc.AddVideoLabel(context.Background(), "owner", source.ID, mediatools.VideoLabelOptions{
+		Text:     "AI生成",
+		Position: "top-right",
+		Style:    "pill",
+		Opacity:  0.8,
+		Scale:    "sm",
+	}, "idem-label-1")
+	if err != nil {
+		t.Fatalf("AddVideoLabel failed: %v", err)
+	}
+	if labeled.Video.Kind != "video" || labeled.Video.MimeType != "video/mp4" || labeled.Video.Width != 80 || labeled.Video.Height != 60 || labeled.DurationMs <= 0 {
+		t.Fatalf("unexpected labeled video resource: %+v", labeled)
+	}
+	if labeled.Video.ID == source.ID {
+		t.Fatal("labeled video must create a new resource without mutating source")
+	}
+
+	replayed, err := svc.AddVideoLabel(context.Background(), "owner", source.ID, mediatools.VideoLabelOptions{
+		Text:     "AI生成",
+		Position: "top-right",
+		Style:    "pill",
+		Opacity:  0.8,
+		Scale:    "sm",
+	}, "idem-label-1")
+	if err != nil || replayed.Video.ID != labeled.Video.ID {
+		t.Fatalf("AddVideoLabel idempotency replay broken: %+v vs %+v (%v)", replayed, labeled, err)
+	}
+
+	different, err := svc.AddVideoLabel(context.Background(), "owner", source.ID, mediatools.VideoLabelOptions{
+		Text:     "AI辅助制作",
+		Position: "top-right",
+		Style:    "pill",
+		Opacity:  0.8,
+		Scale:    "sm",
+	}, "idem-label-1")
+	if err != nil || different.Video.ID == labeled.Video.ID {
+		t.Fatalf("different label options collided with previous idempotency key: %+v (%v)", different, err)
 	}
 }

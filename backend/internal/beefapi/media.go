@@ -371,19 +371,8 @@ func (c *MediaClient) Execute(ctx context.Context, request MediaRequest, refs []
 	}
 	if request.MediaType == "audio" || request.MediaType == "upscale" {
 		model := d.Models[request.Model]
-		capability, ok := model.Capabilities[request.MediaType]
-		if !ok || model.Version == "" || capability.MaxOutputs != 1 || !mediaStringMember(capability.Operations, request.Operation) {
-			return nil, errors.New("当前模型尚未声明所选媒体操作，本次尚未提交")
-		}
-		for key := range request.Options {
-			if !mediaStringMember(capability.Options, key) {
-				return nil, fmt.Errorf("当前模型未声明参数 %s，本次尚未提交", key)
-			}
-		}
-		for _, ref := range refs {
-			if !mediaStringMember(capability.ReferenceKinds, ref.Kind) {
-				return nil, errors.New("当前模型不接受所选参考素材类型，本次尚未提交")
-			}
+		if err := validateMediaRequestCapability(request, model, refs); err != nil {
+			return nil, err
 		}
 	}
 	for _, ref := range refs {
@@ -438,6 +427,27 @@ func mediaStringMember(values []string, value string) bool {
 		}
 	}
 	return false
+}
+
+func validateMediaRequestCapability(request MediaRequest, model MediaModelCapability, refs []LocalMediaReference) error {
+	capability, ok := model.Capabilities[request.MediaType]
+	if !ok || model.Version == "" || !mediaStringMember(capability.Operations, request.Operation) {
+		return errors.New("当前模型尚未声明所选媒体操作，本次尚未提交")
+	}
+	if capability.MaxOutputs < 1 || (request.MediaType == "upscale" && capability.MaxOutputs != 1) {
+		return errors.New("当前模型尚未声明所选媒体操作，本次尚未提交")
+	}
+	for key := range request.Options {
+		if !mediaStringMember(capability.Options, key) {
+			return fmt.Errorf("当前模型未声明参数 %s，本次尚未提交", key)
+		}
+	}
+	for _, ref := range refs {
+		if !mediaStringMember(capability.ReferenceKinds, ref.Kind) {
+			return errors.New("当前模型不接受所选参考素材类型，本次尚未提交")
+		}
+	}
+	return nil
 }
 
 func decodeMediaTask(data []byte, ref, kind string) (MediaTask, error) {

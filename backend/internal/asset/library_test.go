@@ -61,7 +61,7 @@ func newLibraryFixture(t *testing.T) (*Library, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Asset{}, &model.AssetFolder{}, &model.Resource{}, &model.CanvasProject{}); err != nil {
+	if err := db.AutoMigrate(&model.Asset{}, &model.AssetFolder{}, &model.Resource{}, &model.VoiceProfile{}, &model.CanvasProject{}); err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, err := db.DB()
@@ -247,6 +247,149 @@ func TestUpsertUserAssetReusesActiveMediaForSameResource(t *testing.T) {
 	}
 }
 
+func TestUpsertUnifiedEntityCardValidatesRepresentationsVoiceAndResourceOwnership(t *testing.T) {
+	lib, db := newLibraryFixture(t)
+	now := time.Now().UTC()
+	for _, resource := range []model.Resource{
+		{ID: "res-img-1", UserID: "owner", Kind: "image", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "img1.png", CreatedAt: now, UpdatedAt: now},
+		{ID: "res-aud-1", UserID: "owner", Kind: "audio", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "voice.mp3", CreatedAt: now, UpdatedAt: now},
+		{ID: "res-foreign", UserID: "other", Kind: "image", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "foreign.png", CreatedAt: now, UpdatedAt: now},
+	} {
+		if err := db.Create(&resource).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Create(&model.VoiceProfile{
+		ID: "voice-owner", UserID: "owner", Name: "清冷女声", Provider: "custom_sample", VoiceKey: "sample:res-aud-1",
+		SampleResourceID: "res-aud-1", CompatibleModelsJSON: "[]", Status: "active", CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.VoiceProfile{
+		ID: "voice-foreign", UserID: "other", Name: "他人音色", Provider: "custom_sample", VoiceKey: "sample:foreign",
+		CompatibleModelsJSON: "[]", Status: "active", CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	validEntity := json.RawMessage(`{
+		"id":"entity-linwan","kind":"entity","category":"character","title":"林晚","coverUrl":"/api/resources/res-img-1/file","tags":["女主"],
+		"data":{
+			"version":2,"locked":false,
+			"definition":{"role":"女主","appearance":"短发黑色风衣","consistencyPrompt":"银框眼镜"},
+			"representations":[
+				{"id":"rep-1","role":"primary","url":"/api/resources/res-img-1/file","storageKey":"resource:res-img-1","resourceId":"res-img-1"},
+				{"id":"rep-2","role":"side","storageKey":"resource:res-img-1"}
+			],
+			"voice":{"profileId":"voice-owner","voiceName":"清冷女声","sampleResourceId":"res-aud-1","sampleStorageKey":"resource:res-aud-1","sampleUrl":"/api/resources/res-aud-1/file"}
+		}
+	}`)
+	summary, err := lib.UpsertUserAsset("owner", validEntity)
+	if err != nil {
+		t.Fatalf("UpsertUserAsset(valid entity) error = %v", err)
+	}
+	if summary.Kind != "entity" || summary.Category != "character" || summary.PrimaryVersionID != "" {
+		t.Fatalf("summary = %+v", summary)
+	}
+
+	legacy := json.RawMessage(`{
+		"id":"entity-legacy","kind":"entity","category":"prop","title":"旧怀表","coverUrl":"","tags":[],
+		"data":{"definition":{"material":"黄铜"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", legacy); err != nil {
+		t.Fatalf("legacy entity without extended fields should remain writable: %v", err)
+	}
+
+	foreignResource := json.RawMessage(`{
+		"id":"entity-foreign-resource","kind":"entity","category":"character","title":"非法引用","coverUrl":"","tags":[],
+		"data":{"definition":{"role":"女主"},"representations":[{"id":"rep-1","role":"primary","resourceId":"res-foreign","storageKey":"resource:res-foreign"}]}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", foreignResource); err == nil || !strings.Contains(err.Error(), "不属于当前用户") {
+		t.Fatalf("expected foreign representation resource rejection, got %v", err)
+	}
+
+	foreignVoice := json.RawMessage(`{
+		"id":"entity-foreign-voice","kind":"entity","category":"character","title":"非法音色","coverUrl":"","tags":[],
+		"data":{"definition":{"role":"女主"},"voice":{"profileId":"voice-foreign"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", foreignVoice); err == nil || !strings.Contains(err.Error(), "音色不存在或不属于当前用户") {
+		t.Fatalf("expected foreign voice profile rejection, got %v", err)
+	}
+
+	tooMany := json.RawMessage(`{
+		"id":"entity-9","kind":"entity","category":"character","title":"超限","coverUrl":"","tags":[],
+		"data":{"definition":{"role":"女主"},"representations":[
+			{"id":"1","url":"https://example.com/1.png"},{"id":"2","url":"https://example.com/2.png"},
+			{"id":"3","url":"https://example.com/3.png"},{"id":"4","url":"https://example.com/4.png"},
+			{"id":"5","url":"https://example.com/5.png"},{"id":"6","url":"https://example.com/6.png"},
+			{"id":"7","url":"https://example.com/7.png"},{"id":"8","url":"https://example.com/8.png"},
+			{"id":"9","url":"https://example.com/9.png"}
+		]}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", tooMany); err == nil || !strings.Contains(err.Error(), "最多保存 8 张") {
+		t.Fatalf("expected >8 representations rejection, got %v", err)
+	}
+}
+
+func TestUnifiedEntityVersionMonotonicLockAndProjectOwnership(t *testing.T) {
+	lib, db := newLibraryFixture(t)
+
+	v2Locked := json.RawMessage(`{
+		"id":"entity-mono","kind":"entity","category":"character","title":"沈砚","coverUrl":"","tags":[],
+		"data":{"version":2,"locked":true,"definition":{"role":"掌柜"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", v2Locked); err != nil {
+		t.Fatalf("seed v2 locked entity failed: %v", err)
+	}
+
+	downgrade := json.RawMessage(`{
+		"id":"entity-mono","kind":"entity","category":"character","title":"沈砚","coverUrl":"","tags":[],
+		"data":{"version":1,"locked":false,"definition":{"role":"旧版"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", downgrade); err == nil || !strings.Contains(err.Error(), "升版至 v2") {
+		t.Fatalf("expected monotonic version downgrade rejection, got %v", err)
+	}
+
+	bumpWhileLocked := json.RawMessage(`{
+		"id":"entity-mono","kind":"entity","category":"character","title":"沈砚","coverUrl":"","tags":[],
+		"data":{"version":3,"locked":true,"definition":{"role":"私自改版"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", bumpWhileLocked); err == nil || !strings.Contains(err.Error(), "已定稿锁定") {
+		t.Fatalf("expected locked-version-bump rejection, got %v", err)
+	}
+
+	unlock := json.RawMessage(`{
+		"id":"entity-mono","kind":"entity","category":"character","title":"沈砚","coverUrl":"","tags":[],
+		"data":{"version":2,"locked":false,"definition":{"role":"掌柜"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", unlock); err != nil {
+		t.Fatalf("expected unlock at v2 to succeed: %v", err)
+	}
+	v3 := json.RawMessage(`{
+		"id":"entity-mono","kind":"entity","category":"character","title":"沈砚","coverUrl":"","tags":[],
+		"data":{"version":3,"locked":false,"definition":{"role":"掌柜改版"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", v3); err != nil {
+		t.Fatalf("expected bump to v3 after unlock to succeed: %v", err)
+	}
+
+	projectCharacter := model.Asset{
+		ID: "project-character", UserID: "owner", Kind: "entity", Category: model.AssetCategoryCharacter,
+		Status: model.AssetVersionStatusConfirmed, PrimaryVersionID: "version-1", Title: "项目角色",
+		PayloadJSON: `{"id":"project-character","kind":"entity","category":"character","primaryVersionId":"version-1","title":"项目角色","coverUrl":"","tags":[],"data":{"definition":{"role":"女主"}}}`,
+	}
+	if err := db.Create(&projectCharacter).Error; err != nil {
+		t.Fatal(err)
+	}
+	projectWrite := json.RawMessage(`{
+		"id":"project-character","kind":"entity","category":"character","title":"项目角色","coverUrl":"","tags":[],
+		"data":{"version":1,"locked":false,"definition":{"role":"不允许从素材库覆盖"}}
+	}`)
+	if _, err := lib.UpsertUserAsset("owner", projectWrite); err == nil || !strings.Contains(err.Error(), "项目角色工作台") {
+		t.Fatalf("expected project-versioned character write rejection, got %v", err)
+	}
+}
+
 func TestPersistPreparedAssetsRollsBackWithCallerTransaction(t *testing.T) {
 	lib, _ := newLibraryFixture(t)
 	raw, err := json.Marshal(testLibraryAssetPayload("image", map[string]any{"id": "generation_rollback"}))
@@ -286,6 +429,20 @@ func TestClientAssetPayloadPreservesCompleteDocument(t *testing.T) {
 	afterJSON, _ := json.Marshal(after)
 	if string(beforeJSON) != string(afterJSON) {
 		t.Fatalf("payload changed: %s", raw)
+	}
+}
+
+func TestClientAssetPayloadUsesDatabaseCategoryForFilteredResponses(t *testing.T) {
+	raw := ClientAssetPayload(model.Asset{
+		Kind: "image", Category: model.AssetCategoryCharacter,
+		PayloadJSON: `{"id":"asset-character","kind":"image","title":"角色","category":"material"}`,
+	})
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["category"] != string(model.AssetCategoryCharacter) {
+		t.Fatalf("category = %#v, want character", payload["category"])
 	}
 }
 

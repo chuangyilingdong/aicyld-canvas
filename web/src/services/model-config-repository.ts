@@ -1,6 +1,7 @@
 import { getLocalModelConfig, saveLocalModelConfig, type LocalModelConfigPayload } from "@/services/api/workspace";
 import type { AiConfig } from "@/stores/use-config-store";
 import { setCanvasFeatureModels } from "@/lib/canvas/feature-models";
+import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 
 export type ModelConfigPersistenceState = {
     status: "idle" | "hydrating" | "saving" | "saved" | "error";
@@ -134,8 +135,35 @@ const repository = createModelConfigRepository({
     write: (config, expectedRevision) => saveLocalModelConfig(omitManagedBeefAPISecrets(config), expectedRevision),
 });
 
+let autosaveSuppression = 0;
+let hostedAssistantModelBaseline: string | null = null;
+
+/** Capture the shared hosted model-config value before a user preference is applied. */
+export function rememberModelConfigAssistantModelBaseline(value: string): void {
+    hostedAssistantModelBaseline = String(value ?? "").trim();
+}
+
+function configForModelConfigWrite(config: AiConfig): AiConfig {
+    if (isLocalWorkspaceMode() || hostedAssistantModelBaseline === null || config.assistantModel === hostedAssistantModelBaseline) return config;
+    return { ...config, assistantModel: hostedAssistantModelBaseline };
+}
+
+/**
+ * Server-owned preferences are not canonical model-config file fields. Apply
+ * them to the UI store without triggering the local model-config autosave, or
+ * a user-scoped assistant model would overwrite the shared hosted config.
+ */
+export function withoutModelConfigAutosave<T>(apply: () => T): T {
+    autosaveSuppression += 1;
+    try {
+        return apply();
+    } finally {
+        autosaveSuppression -= 1;
+    }
+}
+
 export const hydrateModelConfig = repository.hydrate;
-export const commitModelConfig = repository.commit;
-export const flushModelConfig = repository.flush;
+export const commitModelConfig = (config: AiConfig) => (autosaveSuppression > 0 ? Promise.resolve() : repository.commit(configForModelConfigWrite(config)));
+export const flushModelConfig = () => (autosaveSuppression > 0 ? Promise.resolve() : repository.flush());
 export const getModelConfigPersistenceState = repository.getState;
 export const subscribeModelConfigPersistence = repository.subscribe;

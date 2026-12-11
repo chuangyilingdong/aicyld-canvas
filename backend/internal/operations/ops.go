@@ -28,6 +28,7 @@ func RegisterDefaultOps(r *Registry) {
 	registerModelCatalogOp(r)
 	registerMediaOps(r)
 	registerCanvasVideoDeriveOps(r)
+	registerCanvasVideoShotOps(r)
 	registerCanvasMediaProcessOps(r)
 	registerSkillOps(r)
 	registerSkillDraftOp(r)
@@ -88,7 +89,7 @@ func RegisterDefaultOps(r *Registry) {
 		Handler: opCanvasDocumentPatch})
 	// 付费生成只提议不执行：这里校验目标并给出用户要确认的模型，真正的生成由界面在用户确认后发起。
 	r.Register(Op{AssistantProposal: true, AssistantCanvas: true, ID: "canvas.generation.propose", Summary: "登记付费生成单提议（不直接扣费）", ReadOnly: true, Scope: ScopeCanvas,
-		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8},"kind":{"type":"string","enum":["image","video","audio"]},"productionNodeIds":{"type":"array","items":{"type":"string"},"maxItems":24,"description":"本批生成的节点（每批≤24，超出分批提案）；nodeIds 只列已就绪首批"},"note":{"type":"string"}},"required":["canvasId","nodeIds","kind"]}`),
+		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8},"kind":{"type":"string","enum":["image","video","audio"]},"productionNodeIds":{"type":"array","items":{"type":"string"},"maxItems":24,"description":"本批生成的节点（每批≤24，超出分批提案）；nodeIds 只列已就绪首批"},"regenerate":{"type":"boolean","description":"true 表示原地重做已有结束结果"},"note":{"type":"string"}},"required":["canvasId","nodeIds","kind"]}`),
 		Handler: opCanvasGenerationPropose})
 	r.Register(Op{ReplaySafe: true, AssistantCanvas: true, ID: "canvas.task.bind", Summary: "把已交付任务产物绑定到原节点；同画布本地时间线成片可绑定到空 video 节点，绑定后用 nodeId 检查成片（校验归属、就绪资源与版本，幂等回执）", Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"taskId":{"type":"string"},"nodeId":{"type":"string"},"outputIndex":{"type":"integer"},"allowDifferentNode":{"type":"boolean","description":"仅前端明确创建回退节点时使用"}},"required":["canvasId","taskId","nodeId"]}`),
@@ -105,6 +106,7 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		Kind              string   `json:"kind"`
 		Note              string   `json:"note"`
 		ProductionNodeIDs []string `json:"productionNodeIds"`
+		Regenerate        bool     `json:"regenerate"`
 	}
 	if err := decodeParams(params, &args); err != nil {
 		return nil, err
@@ -252,6 +254,9 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 				return nil, InvalidArg("production_target_missing", "首批素材必须包含在整片制作计划中")
 			}
 		}
+		if err := validateProposedProductionNodesInTx(ctx.DB(), ctx.UserID, owned, seen, targets, args.Regenerate); err != nil {
+			return nil, err
+		}
 		proposedTargets = targets
 		result["production"] = map[string]any{"targets": targets}
 	}
@@ -267,6 +272,7 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			proposedTargets = fallbackTargets
 		}
 	}
+	attachProposePromptWarnings(ctx, args.CanvasID, owned, proposedTargets, targetsSummary, result)
 	if strings.TrimSpace(ctx.TurnID) != "" {
 		if recorder, ok := ctx.Domain.(ProposedGenerationRecorder); ok {
 			if err := recorder.RecordAssistantGenerationProposal(ctx.UserID, ctx.TurnID, args.CanvasID, GenerationAuthorization{

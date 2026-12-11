@@ -5,9 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"infinite-canvas/backend/internal/app"
+	"infinite-canvas/backend/internal/assistantdiagnostics"
 	"infinite-canvas/backend/internal/platformchannels"
 
 	"github.com/gin-gonic/gin"
@@ -109,6 +112,48 @@ func RegisterInternalChannelRoutes(r *gin.RouterGroup, svc *app.Service) {
 			"featureModels": featureModels, "featureKeys": platformchannels.FeatureKeys, "warnings": warnings})
 	})
 
+	group.GET("/assistant-model-diagnostics", func(c *gin.Context) {
+		duration, err := assistantDiagnosticsWindow(c.Query("window"))
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		limit := 50
+		if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+			parsed, parseErr := strconv.Atoi(raw)
+			if parseErr != nil || parsed < 1 || parsed > 200 {
+				fail(c, http.StatusBadRequest, errors.New("limit 必须是 1–200 的整数"))
+				return
+			}
+			limit = parsed
+		}
+		turnID := strings.TrimSpace(c.Query("turnId"))
+		if turnID != "" && !app.ValidAssistantTurnID(turnID) {
+			fail(c, http.StatusBadRequest, errors.New("turnId 格式无效"))
+			return
+		}
+		includeAcceptance := false
+		if raw := strings.TrimSpace(c.Query("includeAcceptance")); raw != "" {
+			switch raw {
+			case "1", "true":
+				includeAcceptance = true
+			case "0", "false":
+			default:
+				fail(c, http.StatusBadRequest, errors.New("includeAcceptance 必须是 true 或 false"))
+				return
+			}
+		}
+		to := time.Now().UTC()
+		snapshot, err := assistantdiagnostics.New(svc.DataDir()).AssistantModelDiagnostics(svc.Database(), assistantdiagnostics.ModelDiagnosticsQuery{
+			From: to.Add(-duration), To: to, TurnID: turnID, Limit: limit, IncludeAcceptance: includeAcceptance,
+		})
+		if err != nil {
+			fail(c, http.StatusServiceUnavailable, errors.New("模型路由诊断暂时不可用"))
+			return
+		}
+		ok(c, snapshot)
+	})
+
 	group.GET("/canvas-settings", func(c *gin.Context) {
 		endpoint := strings.TrimSpace(os.Getenv("CANVAS_OSS_ENDPOINT"))
 		bucket := strings.TrimSpace(os.Getenv("CANVAS_OSS_BUCKET"))
@@ -143,4 +188,19 @@ func RegisterInternalChannelRoutes(r *gin.RouterGroup, svc *app.Service) {
 		}
 		ok(c, gin.H{"canvasDocumentMB": limitMB})
 	})
+}
+
+func assistantDiagnosticsWindow(raw string) (time.Duration, error) {
+	switch strings.TrimSpace(raw) {
+	case "", "24h":
+		return 24 * time.Hour, nil
+	case "1h":
+		return time.Hour, nil
+	case "6h":
+		return 6 * time.Hour, nil
+	case "7d":
+		return 7 * 24 * time.Hour, nil
+	default:
+		return 0, errors.New("window 仅支持 1h、6h、24h、7d")
+	}
 }

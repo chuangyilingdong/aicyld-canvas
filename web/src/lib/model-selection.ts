@@ -592,9 +592,9 @@ export function modelGroupReferenceLimits(config: AiConfig, selected: string, ca
 
 export function inferVideoOperation(input: ModelInputSummary) {
     const visualInputCount = input.imageCount + input.characterCount;
-    // 单图/单角色及“图片 + 音频”都可继续使用图生视频，并携带参考音频；
-    // 参考视频、多图或超过两帧的视觉输入才需要全能参考。
-    // 纯音频输入才使用独立的 audio_to_video 能力。
+    // 视频编辑、续写和元素替换属于生成后的“视频二创”工具，不再占用普通
+    // 视频生成模式。普通节点只要接入视频，就按全能参考生成处理；用户显式
+    // 从二创工具栏创建的子节点仍会保留对应的 inpaint/extend 操作。
     if (input.videoCount > 0 || visualInputCount > 2) return "reference_to_video";
     if (visualInputCount === 2) return "first_last_frame";
     if (visualInputCount > 0) return "image_to_video";
@@ -623,7 +623,12 @@ export function videoOperationInputError(input: ModelInputSummary, operation: st
     if (operation === "first_last_frame") return input.imageCount >= 1 && input.imageCount <= 2 && input.characterCount === 0 && input.videoCount === 0 && input.audioCount === 0 ? "" : "首尾帧需要 1–2 张图片";
     if (operation === "reference_to_video") return totalReferences > 0 ? "" : "全能参考至少需要 1 个参考素材";
     if (operation === "audio_to_video") return input.audioCount > 0 && visualInputCount === 0 && input.videoCount === 0 ? "" : "音频生视频需要音频，且不能同时传入图片或视频";
-    if (["inpaint", "extend", "replace_element", "camera_motion", "style_transfer"].includes(operation)) return input.videoCount > 0 ? "" : "该模式至少需要 1 个参考视频";
+    if (operation === "replace_element") {
+        if (input.videoCount < 1) return "元素替换至少需要 1 个源视频";
+        if (visualInputCount < 1) return "元素替换至少需要 1 张替换素材图";
+        return "";
+    }
+    if (["inpaint", "extend", "camera_motion", "style_transfer"].includes(operation)) return input.videoCount > 0 ? "" : "该模式至少需要 1 个参考视频";
     return totalReferences > 0 ? "" : "该模式至少需要 1 个参考素材";
 }
 

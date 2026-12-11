@@ -18,9 +18,9 @@ describe("project asset next step", () => {
 
         expect(html).toContain("2 个资产将仅使用提示词");
         expect(html).toContain("可直接进入");
-        expect(html).toContain("分镜制作");
+        expect(html).toContain("分镜脚本");
         expect(html).toContain("无需生成资产图或逐项确认");
-        expect(html).toContain("下一步：分镜制作");
+        expect(html).toContain("下一步：生成镜头脚本");
     });
 
     test("unlocks the primary storyboard action after every asset is confirmed", () => {
@@ -28,7 +28,7 @@ describe("project asset next step", () => {
 
         expect(html).toContain("资产已就绪");
         expect(html).toContain("已完成当前步骤");
-        expect(html).toContain("下一步：分镜制作");
+        expect(html).toContain("下一步：生成镜头脚本");
     });
 
     test("does not require a generated or confirmed asset before storyboard", () => {
@@ -36,6 +36,6 @@ describe("project asset next step", () => {
 
         expect(html).toContain("资产已就绪");
         expect(html).toContain("可以不生成资产直接进入分镜");
-        expect(html).toContain("下一步：分镜制作");
+        expect(html).toContain("下一步：生成镜头脚本");
     });
 });

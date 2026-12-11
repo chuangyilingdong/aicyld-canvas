@@ -9,6 +9,7 @@ import {
     buildVideoTimestampReworkPrompt,
     formatVideoTimestampLabel,
     resolveProposalLowResSampleAction,
+    resolveProposalReproposeAction,
 } from "./canvas-assistant-director-actions";
 
 function mockConfig(resolutions: string[], defaultResolution = "768p"): AiConfig {
@@ -104,4 +105,22 @@ test("builds readable annotation and timestamp rework prompts", () => {
     assert.ok(timestamp.includes("@[node:vid-3]"));
     assert.ok(timestamp.includes("00:03.4"));
     assert.ok(timestamp.includes("3400ms"));
+});
+
+test("stale proposal feedback becomes a precise one-click re-propose action", () => {
+    const proposal: AssistantGenerationProposal = {
+        proposalId: "prop-stale",
+        kind: "video",
+        regenerate: true,
+        nodeIds: ["v1"],
+        model: "minimax-h3",
+        modelKey: "managed::minimax-h3",
+    };
+    const action = resolveProposalReproposeAction(proposal, "生成设置在提出方案后改过。请让助手重新提出方案。", [{ id: "v1", type: "video", title: "镜 1", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: {} }]);
+    assert.ok(action);
+    assert.equal(action.label, "重新提出方案");
+    assert.deepEqual(action.nodeIds, ["v1"]);
+    assert.ok(action.prompt.includes("@[node:v1]"));
+    assert.ok(action.prompt.includes("原地重做"));
+    assert.equal(resolveProposalReproposeAction(proposal, "画布还在保存。稍等几秒再点生成。"), null);
 });

@@ -80,8 +80,22 @@ func mergeMissingBuiltinProfiles(channels []Channel) []Channel {
 			}
 			channels[channelIndex].Models = models
 		}
+		// Built-in profiles are platform-owned, not operator-owned configuration.
+		// Always replace persisted copies with the shipped profile so capability,
+		// protocol, endpoint and capabilityConfig repairs reach existing databases.
+		// Unknown/operator profiles remain untouched.
+		builtinByModel := make(map[string]ModelProfile, len(builtin.ModelProfiles))
+		for _, profile := range builtin.ModelProfiles {
+			builtinByModel[profile.Model] = profile
+		}
 		seen := make(map[string]bool, len(channels[channelIndex].ModelProfiles))
-		for _, profile := range channels[channelIndex].ModelProfiles {
+		for profileIndex := range channels[channelIndex].ModelProfiles {
+			profile := channels[channelIndex].ModelProfiles[profileIndex]
+			if replacement, ok := builtinByModel[profile.Model]; ok {
+				channels[channelIndex].ModelProfiles[profileIndex] = replacement
+				seen[profile.Model] = true
+				continue
+			}
 			seen[profile.Model] = true
 		}
 		for _, profile := range builtin.ModelProfiles {

@@ -163,3 +163,49 @@ test("fixed-output history restores each image from its own index", async () => 
     expect(resolveImageCalls.map(([key]) => key)).toEqual(["image:four-0", "image:four-1", "image:four-2", "image:four-3"]);
     expect(uploaded).toEqual([]);
 });
+
+test("marks a completed image when the returned ratio contradicts the requested ratio", async () => {
+    const { io } = mockIO();
+    io.uploadImage = async () => ({ url: "uploaded-image", storageKey: "image:new", width: 1424, height: 800, bytes: 4, mimeType: "image/png" });
+    const portrait = mediaNode(CanvasNodeType.Image);
+    portrait.metadata = { ...portrait.metadata, size: "9:16", generationType: "generation" };
+    const mismatched = await buildGenerationTaskNodeResult(
+        portrait,
+        task("canvas_image", { images: [{ dataUrl: "data:image/png;base64,AAAA", width: 1424, height: 800 }] }),
+        undefined,
+        io,
+    );
+    expect(mismatched.metadata?.outputParameterWarning).toContain("实际输出 1424×800");
+    expect(mismatched.metadata?.outputParameterWarning).toContain("未自动裁切");
+
+    const landscape = mediaNode(CanvasNodeType.Image);
+    landscape.metadata = { ...landscape.metadata, size: "16:9", generationType: "generation" };
+    const matched = await buildGenerationTaskNodeResult(
+        landscape,
+        task("canvas_image", { images: [{ dataUrl: "data:image/png;base64,AAAA", width: 1424, height: 800 }] }),
+        undefined,
+        io,
+    );
+    expect(matched.metadata?.outputParameterWarning).toBeUndefined();
+});
+
+test("ratio verification uses the frozen request size instead of later node edits", async () => {
+    const { io } = mockIO();
+    io.uploadImage = async () => ({ url: "uploaded-image", storageKey: "image:new", width: 1424, height: 800, bytes: 4, mimeType: "image/png" });
+    const edited = mediaNode(CanvasNodeType.Image);
+    edited.metadata = { ...edited.metadata, size: "9:16", generationType: "generation" };
+
+    const originallyLandscape = {
+        ...task("canvas_image", { images: [{ dataUrl: "data:image/png;base64,AAAA", width: 1424, height: 800 }] }),
+        inputJson: JSON.stringify({ metadata: { requestedImageSize: "16:9" } }),
+    };
+    const matched = await buildGenerationTaskNodeResult(edited, originallyLandscape, undefined, io);
+    expect(matched.metadata?.outputParameterWarning).toBeUndefined();
+
+    const originallyPortrait = {
+        ...task("canvas_image", { images: [{ dataUrl: "data:image/png;base64,AAAA", width: 1424, height: 800 }] }),
+        inputJson: JSON.stringify({ metadata: { requestedImageSize: "9:16" } }),
+    };
+    const mismatched = await buildGenerationTaskNodeResult({ ...edited, metadata: { ...edited.metadata, size: "16:9" } }, originallyPortrait, undefined, io);
+    expect(mismatched.metadata?.outputParameterWarning).toContain("请求画幅 9:16");
+});

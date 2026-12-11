@@ -3,17 +3,21 @@ package operations
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	localasset "infinite-canvas/backend/internal/asset"
 	"infinite-canvas/backend/internal/canvas"
+	"infinite-canvas/backend/internal/mediatools"
 	"infinite-canvas/backend/internal/model"
 )
 
 type fakeMediaDeriver struct {
-	extractCalls  []localasset.ExtractVideoFramesRequest
-	separateCalls []string
+	extractCalls   []localasset.ExtractVideoFramesRequest
+	separateCalls  []string
+	labelCalls     []mediatools.VideoLabelOptions
+	splitShotCalls []mediatools.VideoShotSplitOptions
 }
 
 func (f *fakeMediaDeriver) ExtractVideoFrames(_ context.Context, _ string, _ string, req localasset.ExtractVideoFramesRequest, _ string) (*localasset.ExtractVideoFramesResult, error) {
@@ -60,6 +64,40 @@ func (f *fakeMediaDeriver) SeparateVideoAudio(_ context.Context, _ string, resou
 		Audio:      model.Resource{ID: "res-sep-audio", MimeType: "audio/wav", Size: 4096, DurationMs: 5000},
 		MutedVideo: model.Resource{ID: "res-sep-video", MimeType: "video/mp4", Size: 8192, Width: 1280, Height: 720, DurationMs: 5000},
 	}, nil
+}
+
+func (f *fakeMediaDeriver) AddVideoLabel(_ context.Context, _ string, _ string, opts mediatools.VideoLabelOptions, _ string) (*localasset.DerivedVideoResult, error) {
+	f.labelCalls = append(f.labelCalls, opts)
+	return &localasset.DerivedVideoResult{
+		DurationMs: 5000,
+		Video:      model.Resource{ID: "res-labeled-video", MimeType: "video/mp4", Size: 9216, Width: 1280, Height: 720, DurationMs: 5000},
+	}, nil
+}
+
+func (f *fakeMediaDeriver) SplitVideoShots(_ context.Context, _ string, _ string, opts mediatools.VideoShotSplitOptions, _ string) (*localasset.SplitVideoShotsResult, error) {
+	f.splitShotCalls = append(f.splitShotCalls, opts)
+	mode := "auto_scene"
+	cuts := []int64{3700, 8200}
+	if len(opts.CutsMs) > 0 {
+		mode = "explicit_cuts"
+		cuts = opts.CutsMs
+	}
+	ranges, finalCuts := mediatools.MergeSceneCutsToShots(cuts, 12000, 500, 12)
+	shots := make([]localasset.SplitVideoShotResource, 0, len(ranges))
+	for _, r := range ranges {
+		item := localasset.SplitVideoShotResource{
+			ShotNumber: r.ShotNumber, StartMs: r.StartMs, EndMs: r.EndMs,
+			DurationMs: r.DurationMs, KeyframeTimeMs: r.KeyframeTimeMs,
+		}
+		if opts.CreateVideoClips {
+			item.Video = &model.Resource{ID: fmt.Sprintf("res-shot-vid-%d", r.ShotNumber), MimeType: "video/mp4", Size: 40960, Width: 1280, Height: 720, DurationMs: r.DurationMs}
+		}
+		if opts.CreateKeyframes {
+			item.Keyframe = &model.Resource{ID: fmt.Sprintf("res-shot-kf-%d", r.ShotNumber), MimeType: "image/png", Size: 8192, Width: 1280, Height: 720}
+		}
+		shots = append(shots, item)
+	}
+	return &localasset.SplitVideoShotsResult{DurationMs: 12000, DetectionMode: mode, RawCutCount: len(cuts), CutsMs: finalCuts, Shots: shots}, nil
 }
 
 type deriveTestDomain struct {
@@ -264,5 +302,88 @@ func TestCanvasDigestAndVideoDeriveOperations(t *testing.T) {
 	}
 	if sep["revision"].(int64) != 5 {
 		t.Fatalf("expected revision 5, got %v", sep["revision"])
+	}
+
+	// 5. canvas.video.add_label creates a free local labeled video node next to the source without mutating source.
+	labelRaw, err := opCanvasVideoAddLabel(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":5,"text":"AI辅助制作","position":"bottom-right","style":"minimal","opacity":0.85,"scale":"md"}`))
+	if err != nil {
+		t.Fatalf("opCanvasVideoAddLabel: %v", err)
+	}
+	lbl := labelRaw.(map[string]any)
+	labeledNodeID := lbl["nodeId"].(string)
+	if !strings.HasPrefix(labeledNodeID, "node-label-") {
+		t.Fatalf("unexpected labeled node id: %+v", lbl)
+	}
+	if lbl["revision"].(int64) != 6 || lbl["local"] != true || lbl["charged"] != false || lbl["resourceId"] != "res-labeled-video" {
+		t.Fatalf("unexpected add_label output: %+v", lbl)
+	}
+	labelMeta := lbl["label"].(map[string]any)
+	if labelMeta["text"] != "AI辅助制作" || labelMeta["position"] != "bottom-right" || labelMeta["style"] != "minimal" || labelMeta["scale"] != "md" {
+		t.Fatalf("unexpected label metadata: %+v", labelMeta)
+	}
+	if len(deriver.labelCalls) != 1 || deriver.labelCalls[0].Text != "AI辅助制作" || deriver.labelCalls[0].Opacity != 0.85 {
+		t.Fatalf("unexpected AddVideoLabel calls: %+v", deriver.labelCalls)
+	}
+	labeledNode := findDocNode(domain.doc, labeledNodeID)
+	if labeledNode == nil || labeledNode["type"] != "video" || labeledNode["title"] != "高潮镜头 · AI辅助制作" {
+		t.Fatalf("unexpected labeled canvas node: %+v", labeledNode)
+	}
+	labeledPos := labeledNode["position"].(map[string]any)
+	if labeledPos["x"].(float64) < 600.0+720.0 {
+		t.Fatalf("labeled node overlaps source node: %+v", labeledNode)
+	}
+	if _, err := opCanvasVideoAddLabel(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":6,"opacity":0.1}`)); err == nil {
+		t.Fatal("expected opacity 0.1 to be rejected")
+	}
+	if _, err := opCanvasVideoAddLabel(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":6,"text":"AI\n生成"}`)); err == nil {
+		t.Fatal("expected newline text to be rejected")
+	}
+
+	// 6. canvas.video.split_shots creates shot videos, keyframes and a linked storyboard.
+	if CategoryForOp("canvas.video.split_shots") != "media" {
+		t.Fatalf("expected canvas.video.split_shots in media namespace, got %s", CategoryForOp("canvas.video.split_shots"))
+	}
+	shotsRaw, err := opCanvasVideoSplitShots(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":6,"sceneThreshold":0.28,"minShotMs":1500,"maxShots":10}`))
+	if err != nil {
+		t.Fatalf("opCanvasVideoSplitShots: %v", err)
+	}
+	shotsRes := shotsRaw.(map[string]any)
+	if shotsRes["revision"].(int64) != 7 || shotsRes["local"] != true || shotsRes["charged"] != false || shotsRes["shotCount"].(int) != 3 {
+		t.Fatalf("unexpected split_shots result: %+v", shotsRes)
+	}
+	sbID, _ := shotsRes["storyboardNodeId"].(string)
+	sbNode := findDocNode(domain.doc, sbID)
+	if sbNode == nil || sbNode["type"] != "script" {
+		t.Fatalf("expected created storyboard script node, got %+v", sbNode)
+	}
+	sbRows := sbNode["metadata"].(map[string]any)["storyboard"].(map[string]any)["rows"].([]any)
+	if len(sbRows) != 3 {
+		t.Fatalf("expected 3 storyboard rows, got %d", len(sbRows))
+	}
+	firstRow := sbRows[0].(map[string]any)
+	if gotDur, _ := firstRow["durationSeconds"].(float64); gotDur != 4 {
+		t.Fatalf("expected rounded durationSeconds=4, got %v", firstRow["durationSeconds"])
+	}
+	firstBindings := firstRow["assetBindings"].([]any)
+	if len(firstBindings) != 1 || firstBindings[0].(map[string]any)["role"] != "motion" {
+		t.Fatalf("expected shot video bound as motion, got %+v", firstBindings)
+	}
+	if len(shotsRes["createdNodeIds"].([]string)) != 7 {
+		t.Fatalf("expected 7 createdNodeIds, got %+v", shotsRes["createdNodeIds"])
+	}
+	if _, err := opCanvasVideoSplitShots(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":7,"createVideoClips":false,"createKeyframes":false,"createStoryboard":false}`)); err == nil {
+		t.Fatal("expected all-false outputs to be rejected")
+	}
+	if _, err := opCanvasVideoSplitShots(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":7,"cutsMs":[]}`)); err == nil {
+		t.Fatal("expected explicit empty cutsMs to be rejected")
+	}
+	if _, err := opCanvasVideoSplitShots(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":7,"sceneThreshold":0}`)); err == nil {
+		t.Fatal("expected explicit sceneThreshold=0 to be rejected")
+	}
+	if _, err := opCanvasVideoSplitShots(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":7,"storyboardTitle":"`+strings.Repeat("镜", 81)+`"}`)); err == nil {
+		t.Fatal("expected >80 rune storyboardTitle to be rejected")
+	}
+	if _, err := opCanvasVideoSplitShots(ctx, json.RawMessage(`{"canvasId":"canvas-1","nodeId":"vid-climax","expectedRevision":6}`)); err == nil {
+		t.Fatal("expected stale revision conflict to be rejected")
 	}
 }

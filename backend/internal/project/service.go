@@ -266,11 +266,15 @@ func (s *Service) CreateProject(userID string, req CreateProjectRequest) (model.
 	if err != nil {
 		return model.Project{}, err
 	}
+	productionPolicy, err := normalizeProjectProductionPolicy(req.ProductionPolicy)
+	if err != nil {
+		return model.Project{}, err
+	}
 	item := model.Project{
 		ID: kernel.NewID(), UserID: userID, Name: name, Type: projectType, AspectRatio: aspectRatio, SourceType: sourceType,
 		Description: strings.TrimSpace(req.Description), StylePresetID: stylePresetID, StyleProfileJSON: styleProfileJSON,
 		DefaultImageModel: defaultImageModel, DefaultVideoModel: defaultVideoModel,
-		DefaultVideoResolution: strings.TrimSpace(req.DefaultVideoResolution), Status: model.ProjectStatusActive,
+		DefaultVideoResolution: strings.TrimSpace(req.DefaultVideoResolution), ProductionPolicy: productionPolicy, Status: model.ProjectStatusActive,
 		BatchID: strings.TrimSpace(req.BatchID), SourceRunID: strings.TrimSpace(req.SourceRunID), SourceScriptID: strings.TrimSpace(req.SourceScriptID),
 		Revision: 1, CreatedAt: now, UpdatedAt: now,
 	}
@@ -353,6 +357,13 @@ func (s *Service) UpdateProject(userID string, id string, req UpdateProjectReque
 	if req.DefaultVideoResolution != nil {
 		item.DefaultVideoResolution = strings.TrimSpace(*req.DefaultVideoResolution)
 	}
+	if req.ProductionPolicy != nil {
+		productionPolicy, policyErr := normalizeProjectProductionPolicy(req.ProductionPolicy)
+		if policyErr != nil {
+			return model.Project{}, policyErr
+		}
+		item.ProductionPolicy = productionPolicy
+	}
 	if err := prompts.ValidateStyleProfilePreset(item.StylePresetID, item.StyleProfileJSON); err != nil {
 		return model.Project{}, kernel.BadAuthRequest(err.Error())
 	}
@@ -377,6 +388,75 @@ func normalizeProjectDefaultModel(value string) (string, error) {
 		return "", kernel.BadAuthRequest("项目默认模型标识过长")
 	}
 	return modelRef, nil
+}
+
+func normalizeProjectProductionPolicy(policy *model.ProjectProductionPolicy) (*model.ProjectProductionPolicy, error) {
+	if policy == nil {
+		return nil, nil
+	}
+	normalized := model.ProjectProductionPolicy{
+		PrimaryVideoModel:    strings.TrimSpace(policy.PrimaryVideoModel),
+		DraftVideoModel:      strings.TrimSpace(policy.DraftVideoModel),
+		ImageModel:           strings.TrimSpace(policy.ImageModel),
+		AudioModel:           strings.TrimSpace(policy.AudioModel),
+		FirstHandAnchorsOnly: policy.FirstHandAnchorsOnly,
+		AuxiliaryNotes:       strings.TrimSpace(policy.AuxiliaryNotes),
+		StagingRules:         strings.TrimSpace(policy.StagingRules),
+	}
+	for label, value := range map[string]string{
+		"主力视频模型": normalized.PrimaryVideoModel,
+		"试片视频模型": normalized.DraftVideoModel,
+		"生图模型":   normalized.ImageModel,
+		"音频模型":   normalized.AudioModel,
+	} {
+		if len(value) > 500 {
+			return nil, kernel.BadAuthRequest("项目制作策略的" + label + "标识过长")
+		}
+	}
+	if len(normalized.AuxiliaryNotes) > 4000 || len(normalized.StagingRules) > 4000 {
+		return nil, kernel.BadAuthRequest("项目制作策略说明不能超过 4000 字符")
+	}
+	if normalized.PrimaryVideoModel == "" && normalized.DraftVideoModel == "" && normalized.ImageModel == "" && normalized.AudioModel == "" &&
+		!normalized.FirstHandAnchorsOnly && normalized.AuxiliaryNotes == "" && normalized.StagingRules == "" {
+		return nil, nil
+	}
+	return &normalized, nil
+}
+
+// ProductionPolicyForCanvas resolves the owning domain project for a canvas.
+// Missing or foreign canvas/project assignments remain advisory-only and do
+// not turn a valid generation quote into an authorization failure.
+func (s *Service) ProductionPolicyForCanvas(userID, canvasID string) (*model.ProjectProductionPolicy, error) {
+	if s == nil {
+		return nil, nil
+	}
+	return s.ProductionPolicyForCanvasWithRepo(s.repo, userID, canvasID)
+}
+
+// ProductionPolicyForCanvasWithRepo lets transaction-bound callers reuse the
+// same policy projection without opening another SQLite connection.
+func (s *Service) ProductionPolicyForCanvasWithRepo(repo *repository.Repository, userID, canvasID string) (*model.ProjectProductionPolicy, error) {
+	if s == nil || repo == nil || strings.TrimSpace(canvasID) == "" {
+		return nil, nil
+	}
+	canvas, err := repo.CanvasProjectForUser(userID, strings.TrimSpace(canvasID))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if canvas == nil || strings.TrimSpace(canvas.ProjectID) == "" {
+		return nil, nil
+	}
+	item, err := repo.ProjectForUser(userID, canvas.ProjectID)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return item.ProductionPolicy, nil
 }
 
 func (s *Service) DeleteProject(userID string, id string) error {

@@ -17,6 +17,7 @@ import { findAvailableGenerationGroupPosition, imageGenerationChildPosition, ima
 import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
 import { cancelIncompleteImageBatch } from "@/lib/canvas/canvas-image-batch-retry";
 import { buildAngleLabel, buildAnglePrompt, createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { clearLiveColorGradePreview, renderColorGradedBlob, type CanvasColorGrade } from "@/lib/canvas/canvas-color-grade";
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
 import { buildGenerationConfig, buildImageGenerationMetadata, nodeReferenceImage, isGenerationCanceled, runBackendCanvasGenerationTask } from "@/lib/canvas/canvas-project-generation";
 import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
@@ -32,8 +33,7 @@ import { totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote
 import { confirmCanvasBillingQuote } from "@/components/canvas/canvas-billing-confirmation";
 import { quoteGenerationTask } from "@/services/api/task-billing";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { defaultImageParamsForModel, normalizeMaskEditQuality, normalizeMaskEditSize, resolveMaskEditModel } from "@/lib/model-selection";
-import { resolveImageEditModel, withPlatformImageEditModel } from "@/lib/canvas/feature-models";
+import { configuredModelDisplayName, defaultImageParamsForModel, modelCompatibilityError, normalizeMaskEditQuality, normalizeMaskEditSize } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -46,6 +46,14 @@ const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
 const NODE_STATUS_IDLE = "idle" as const;
+
+function imageToolCompatibilityError(config: AiConfig, model: string, imageCount: number) {
+    const error = modelCompatibilityError(config, model, {
+        capability: "image",
+        input: { textCount: 1, imageCount, videoCount: 0, audioCount: 0, characterCount: 0 },
+    });
+    return error ? `当前图片模型${error}，请选择支持该图片工具的模型。` : "";
+}
 
 export type UseCanvasImageToolsOptions = {
     pageUi: CanvasPageUiStoreHook;
@@ -71,6 +79,7 @@ export function useCanvasImageTools({
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
     const [annotationNodeId, setAnnotationNodeId] = useState<string | null>(null);
+    const [colorGradeNodeId, setColorGradeNodeId] = useState<string | null>(null);
     const [maskEditNodeId, setMaskEditNodeId] = useState<string | null>(null);
     const [upscaleNodeId, setUpscaleNodeId] = useState<string | null>(null);
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
@@ -83,6 +92,8 @@ export function useCanvasImageTools({
     ) => {
         try {
             const quote = await quoteGenerationTask(request);
+            const model = request.model || request.logicalModelId || "";
+            const modelLabel = model ? configuredModelDisplayName(effectiveConfig, model) : "";
             const aggregate = taskCount > 1 ? {
                 ...quote,
                 points: totalGenerationQuotePoints(quote.points, taskCount),
@@ -93,18 +104,19 @@ export function useCanvasImageTools({
                 },
             } : quote;
             return confirmCanvasBillingQuote(modal, aggregate, {
-                description: "提交后先预扣积分；任务失败、取消或确认未发出上游请求时，会按规则退回预扣积分。",
+                description: `${modelLabel ? `本次将使用「${modelLabel}」。` : ""}提交后先预扣积分；任务失败、取消或确认未发出上游请求时，会按规则退回预扣积分。`,
             });
         } catch (error) {
             message.error(generationErrorMessage(error) || "获取积分报价失败，请稍后重试");
             return false;
         }
-    }, [message, modal]);
+    }, [effectiveConfig, message, modal]);
 
     const clearDeletedImageNodes = useCallback((removedIds: Set<string>) => {
         const clear = (current: string | null) => (current && removedIds.has(current) ? null : current);
         setCropNodeId(clear);
         setAnnotationNodeId(clear);
+        setColorGradeNodeId(clear);
         setMaskEditNodeId(clear);
         setUpscaleNodeId(clear);
         setAngleNodeId(clear);
@@ -115,6 +127,7 @@ export function useCanvasImageTools({
     useEffect(() => {
         setCropNodeId(null);
         setAnnotationNodeId(null);
+        setColorGradeNodeId(null);
         setMaskEditNodeId(null);
         setUpscaleNodeId(null);
         setAngleNodeId(null);
@@ -238,6 +251,66 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, message, persistMediaNodes, setConnections, setNodes]);
 
+    const saveColorGradedImageNode = useCallback(async (node: CanvasNodeData, grade: CanvasColorGrade) => {
+        const operation = beginMediaOperation();
+        if (!operation.isCurrent()) return;
+        if (!node.metadata?.content && !node.metadata?.storageKey) return;
+        try {
+            const { blob } = await operation.wait(renderColorGradedBlob({
+                url: node.metadata?.content || "",
+                storageKey: node.metadata?.storageKey,
+            }, grade));
+            const image = await operation.wait(uploadImage(blob));
+            const size = fitNodeSize(image.width, image.height, node.width, node.height);
+            const childId = nanoid();
+            const child: CanvasNodeData = {
+                id: childId,
+                type: CanvasNodeType.Image,
+                title: `${node.title || "图片"} · 调色`,
+                position: { x: node.position.x + node.width + 96, y: node.position.y },
+                width: size.width,
+                height: size.height,
+                metadata: mediaResultMetadata("derived", {
+                    ...imageMetadata(image),
+                    prompt: node.metadata?.prompt,
+                    generatedFromNodeId: node.id,
+                }),
+            };
+            const connection = { id: nanoid(), fromNodeId: node.id, toNodeId: childId };
+            setNodes((current) => [...current, child]);
+            setConnections((current) => [...current, connection]);
+            pageUi.getState().setSelectedNodeIds(new Set([childId]));
+            pageUi.getState().setSelectedConnectionId(null);
+            pageUi.getState().setDialogNodeId(null);
+            setColorGradeNodeId(null);
+            clearLiveColorGradePreview(node.id);
+            await operation.wait(persistMediaNodes([child], [connection], {}));
+            message.success("调色图片已保存为新节点");
+        } catch (error) {
+            if (!operation.isCurrent()) return;
+            message.error(error instanceof Error ? `调色保存失败：${error.message}` : "调色保存失败，请重试");
+        }
+    }, [beginMediaOperation, message, pageUi, persistMediaNodes, setConnections, setNodes]);
+
+    const createColorGradeNodeFromImage = useCallback((node: CanvasNodeData, grade: CanvasColorGrade) => {
+        if (!node.metadata?.content && !node.metadata?.storageKey) return;
+        const spec = NODE_DEFAULT_SIZE[CanvasNodeType.ColorGrade];
+        const centerX = node.position.x + node.width + 96 + spec.width / 2;
+        const centerY = node.position.y + node.height / 2;
+        const gradeNode: CanvasNodeData = {
+            ...createCanvasNode(CanvasNodeType.ColorGrade, { x: centerX, y: centerY }, { colorGrade: grade }),
+            title: `${node.title || "图片"} · 调色节点`,
+        };
+        const connection = { id: nanoid(), fromNodeId: node.id, toNodeId: gradeNode.id };
+        setNodes((current) => [...current, gradeNode]);
+        setConnections((current) => [...current, connection]);
+        pageUi.getState().setSelectedNodeIds(new Set([gradeNode.id]));
+        pageUi.getState().setSelectedConnectionId(null);
+        pageUi.getState().setDialogNodeId(null);
+        setColorGradeNodeId(null);
+        clearLiveColorGradePreview(node.id);
+    }, [pageUi, setConnections, setNodes]);
+
     const splitImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
@@ -276,18 +349,14 @@ export function useCanvasImageTools({
         try {
             if (!node.metadata?.content) return;
             const baseGenerationConfig = buildGenerationConfig(effectiveConfig, node, "image");
-            const requestedModel = resolveImageEditModel(payload.generationConfig?.model || payload.generationConfig?.imageModel || baseGenerationConfig.model);
-            const maskConfig = withPlatformImageEditModel({
-                ...effectiveConfig,
-                ...baseGenerationConfig,
-                imageModel: effectiveConfig.imageModel || baseGenerationConfig.imageModel,
-                imageModels: effectiveConfig.imageModels,
-                models: effectiveConfig.models,
-                model: requestedModel,
-            });
-            const selectedModel = resolveMaskEditModel(maskConfig, maskConfig.model);
+            const selectedModel = payload.generationConfig?.model || payload.generationConfig?.imageModel || baseGenerationConfig.model;
             const modelDefaults = defaultImageParamsForModel(baseGenerationConfig, selectedModel);
             const selectedImageProfile = modelCapabilityConfigFor(baseGenerationConfig, selectedModel).image;
+            const compatibilityError = imageToolCompatibilityError(baseGenerationConfig, selectedModel, 1);
+            if (compatibilityError) {
+                message.error(compatibilityError);
+                return;
+            }
             if (!selectedImageProfile?.references.maskSupported) {
                 message.error("当前图片模型不支持局部重绘蒙版，请选择支持蒙版编辑的模型");
                 return;
@@ -372,7 +441,7 @@ export function useCanvasImageTools({
                             projectId, nodeId: targetId, mode: "image", prompt: effectivePrompt,
                             config: { ...generationConfig, count: "1" }, referenceImages: [source],
                             mask,
-                            signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "mask", ...styleMetadata },
+                            signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "mask", requestedImageSize: generationConfig.size, ...styleMetadata },
                             onTaskCreated: (task) => operation.run(() => bindGenerationTask(targetId, task)),
                         }));
                         const image = result.images?.find((item) => item?.dataUrl);
@@ -465,7 +534,12 @@ export function useCanvasImageTools({
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
         if (!node.metadata?.content) return;
-        const generationConfig = { ...withPlatformImageEditModel(buildGenerationConfig(effectiveConfig, node, "image")), count: "1" };
+        const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1" };
+        const compatibilityError = imageToolCompatibilityError(generationConfig, generationConfig.model, 1);
+        if (compatibilityError) {
+            message.error(compatibilityError);
+            return;
+        }
         if (!isAiConfigReady(generationConfig, generationConfig.model)) {
             navigateToSettings({ continueCreation: true });
             return;
@@ -496,7 +570,7 @@ export function useCanvasImageTools({
         pageUi.getState().setDialogNodeId(childId);
         const controller = startGenerationRequest(childId, node.id, childId);
         try {
-            const result = await operation.wait(runBackendCanvasGenerationTask({ projectId, nodeId: childId, mode: "image", prompt: effectivePrompt, config: generationConfig, referenceImages: [source], signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "angle", ...styleMetadata }, onTaskCreated: (task) => operation.run(() => bindGenerationTask(childId, task)) }));
+            const result = await operation.wait(runBackendCanvasGenerationTask({ projectId, nodeId: childId, mode: "image", prompt: effectivePrompt, config: generationConfig, referenceImages: [source], signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "angle", requestedImageSize: generationConfig.size, ...styleMetadata }, onTaskCreated: (task) => operation.run(() => bindGenerationTask(childId, task)) }));
             const image = result.images?.[0];
             if (!image?.dataUrl) throw new Error("后端任务没有返回图片");
             const uploaded = await operation.wait(uploadImage(image.dataUrl));
@@ -521,7 +595,7 @@ export function useCanvasImageTools({
 
     const generateLightingNode = useCallback((node: CanvasNodeData, options: CanvasImageLightingOptions, prompt: string) => {
         if (!node.metadata?.content) return;
-        const generationConfig = { ...withPlatformImageEditModel(buildGenerationConfig(effectiveConfig, node, "image")), count: "1" };
+        const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1" };
         const childId = nanoid();
         const imageSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
         const title = buildLightingLabel(options);
@@ -544,9 +618,14 @@ export function useCanvasImageTools({
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return;
         if (!node.metadata?.content) return;
-        const baseConfig = withPlatformImageEditModel(buildGenerationConfig(effectiveConfig, node, "image"));
+        const baseConfig = buildGenerationConfig(effectiveConfig, node, "image");
         const providerSize = emotionGenerationSize(payload.editRegion);
         const generationConfig = { ...baseConfig, count: "1", size: providerSize, quality: !baseConfig.quality || baseConfig.quality === "auto" ? "high" : baseConfig.quality };
+        const compatibilityError = imageToolCompatibilityError(generationConfig, generationConfig.model, 2);
+        if (compatibilityError) {
+            message.error(compatibilityError);
+            return;
+        }
         if (!isAiConfigReady(generationConfig, generationConfig.model)) { navigateToSettings({ continueCreation: true }); return; }
         if (resolveModelRequestConfig(generationConfig, generationConfig.model).interfaceType !== "openai-image") {
             message.error("表情编辑需要支持多参考图编辑的 OpenAI Images 渠道");
@@ -572,7 +651,7 @@ export function useCanvasImageTools({
             prompt: providerPrompt,
             config: generationConfig,
             mask,
-            metadata: { sourceNodeId: node.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: emotionEdit, ...styleMetadata },
+            metadata: { sourceNodeId: node.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: emotionEdit, requestedImageSize: `${payload.imageWidth}x${payload.imageHeight}`, ...styleMetadata },
         }, { referenceImages: [editReference, characterReference], referenceVideos: [], referenceAudios: [] }));
         if (!confirmed) return;
         if (editPlan.notice) message.info(editPlan.notice);
@@ -585,7 +664,7 @@ export function useCanvasImageTools({
         pageUi.getState().setDialogNodeId(childId);
         const controller = startGenerationRequest(childId, node.id, childId);
         try {
-            const result = await operation.wait(runBackendCanvasGenerationTask({ projectId, nodeId: childId, mode: "image", prompt: providerPrompt, config: generationConfig, referenceImages: [editReference, characterReference], mask, signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: emotionEdit, ...styleMetadata }, onTaskCreated: (task) => operation.run(() => bindGenerationTask(childId, task)) }));
+            const result = await operation.wait(runBackendCanvasGenerationTask({ projectId, nodeId: childId, mode: "image", prompt: providerPrompt, config: generationConfig, referenceImages: [editReference, characterReference], mask, signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: emotionEdit, requestedImageSize: `${payload.imageWidth}x${payload.imageHeight}`, ...styleMetadata }, onTaskCreated: (task) => operation.run(() => bindGenerationTask(childId, task)) }));
             const image = result.images?.[0];
             if (!image?.dataUrl) throw new Error("后端任务没有返回图片");
             const sourceDataUrl = await operation.wait(resolveImageUrl(node.metadata.storageKey, node.metadata.content, { cacheMiss: true }));
@@ -612,10 +691,11 @@ export function useCanvasImageTools({
     }, [beginMediaOperation, pageUi, bindGenerationTask, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, persistMediaNodes, projectId, resolveImageEditStyle, confirmImageToolQuote, setConnections, setNodes, setRunningNodeId, startGenerationRequest]);
 
     return {
-        clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
+        clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId, colorGradeNodeId,
         createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
+        saveColorGradedImageNode, createColorGradeNodeFromImage,
         generateAngleNode, generateLightingNode, maskEditImageNode, maskEditNodeId, saveAnnotatedImageNode,
-        setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
+        setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId, setColorGradeNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,
     };
 }

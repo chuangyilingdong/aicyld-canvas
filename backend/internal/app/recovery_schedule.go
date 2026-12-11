@@ -63,31 +63,31 @@ func (s *Service) generationRecoveryScans(now time.Time) []*recoveryScan {
 	base := generationDeliveryRecoveryInterval
 	return []*recoveryScan{
 		{
-			name: "image", interval: base, timeout: 20 * time.Second, next: now,
+			name: "assistant_continuation", interval: 15 * time.Second, timeout: 20 * time.Second, next: now,
+			run: func(ctx context.Context) error {
+				s.recoverAssistantContinuations(ctx)
+				return nil
+			},
+		},
+		{
+			name: "image", interval: base, timeout: 20 * time.Second, next: now.Add(base / 4),
 			run: func(ctx context.Context) error { return s.mediaAttempts().RecoverFailedImages(ctx, 0) },
 		},
 		{
-			name: "video", interval: base, timeout: 35 * time.Second, next: now.Add(base / 4),
+			name: "video", interval: base, timeout: 35 * time.Second, next: now.Add(base / 2),
 			run: func(ctx context.Context) error { return s.recoverFailedVideos(ctx, 0) },
 		},
 		{
-			name: "delivery", interval: base, timeout: 25 * time.Second, next: now.Add(base / 2),
+			name: "delivery", interval: base, timeout: 25 * time.Second, next: now.Add(3 * base / 4),
 			run: func(context.Context) error { return s.RecoverIncompleteGenerationDeliveries(0) },
 		},
 		{
-			name: "smart_film", interval: base, timeout: 30 * time.Second, next: now.Add(3 * base / 4),
+			name: "smart_film", interval: base, timeout: 30 * time.Second, next: now.Add(base - time.Second),
 			run: func(ctx context.Context) error {
 				if s.smartFilmWorker == nil {
 					return nil
 				}
 				return s.smartFilmWorker.ProcessOnce(ctx)
-			},
-		},
-		{
-			name: "assistant_continuation", interval: 15 * time.Second, timeout: 20 * time.Second, next: now.Add(base - time.Second),
-			run: func(ctx context.Context) error {
-				s.recoverAssistantContinuations(ctx)
-				return nil
 			},
 		},
 	}

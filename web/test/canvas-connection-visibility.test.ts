@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { resolveRenderedCanvasConnections } from "../src/lib/canvas/canvas-connection-policy";
+
 const root = resolve(import.meta.dir, "..");
 
 describe("LibTV canvas connection visibility", () => {
@@ -10,7 +12,21 @@ describe("LibTV canvas connection visibility", () => {
         const prefs = readFileSync(resolve(root, "src/pages/canvas/use-canvas-preferences.ts"), "utf8");
         expect(prefs).toContain('scopedLocalStorage.getItem("canvas:show-connections") !== "0"');
         expect(prefs).toContain('scopedLocalStorage.setItem("canvas:show-connections", visible ? "1" : "0")');
-        expect(project).toContain("const renderedConnections = showConnections ? displayConnections : [];");
+        expect(project).toContain("const renderedConnections = resolveRenderedCanvasConnections(displayConnections, showConnections, selectedNodeIds, selectedConnectionId, agentFollow.activeEdgeIds);");
+    });
+
+    test("hidden connections stay available for the selected node", () => {
+        const first = { id: "a" } as never;
+        const second = { id: "b" } as never;
+        const third = { id: "c" } as never;
+        const fourth = { id: "d" } as never;
+        const connections = [
+            { connection: { id: "one", fromNodeId: "a", toNodeId: "x" }, from: first, to: second },
+            { connection: { id: "two", fromNodeId: "c", toNodeId: "y" }, from: third, to: fourth },
+        ] as never;
+        expect(resolveRenderedCanvasConnections(connections, true, new Set(), null)).toBe(connections);
+        expect(resolveRenderedCanvasConnections(connections, false, new Set(), null)).toEqual([]);
+        expect(resolveRenderedCanvasConnections(connections, false, new Set(["a"]), null).map((item) => item.connection.id)).toEqual(["one"]);
     });
 
     test("exposes the toggle in the appearance controls", () => {

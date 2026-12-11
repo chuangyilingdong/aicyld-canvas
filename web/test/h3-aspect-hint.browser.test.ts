@@ -62,10 +62,13 @@ async function assertLocked(page: Page, frame = "首帧", savedSize = "9:16") {
 }
 
 async function assertCharacterWarning(page: Page) {
-    await page.getByRole("button", { name: /高级设置：.*16:9/ }).click();
+    const trigger = page.getByRole("button", { name: /高级设置：.*16:9/ });
+    await trigger.click();
     const panel = page.locator(".canvas-image-settings-popover");
     await panel.getByText("角色卡带参考图时，不能与指定的首尾帧同时使用。请移除角色卡，或取消首尾帧指定后再生成。", { exact: true }).waitFor();
     expect(await panel.getByRole("button", { name: "9:16", exact: true }).isVisible()).toBe(true);
+    await trigger.click();
+    await panel.waitFor({ state: "hidden" });
 }
 
 test("actual prompt panel updates keyframe hints, reconnects and changes H3 modes", async () => {
@@ -98,7 +101,8 @@ test("actual prompt panel updates keyframe hints, reconnects and changes H3 mode
         await page.getByRole("button", { name: "minimax-h3-max-turbo", exact: true }).click();
         await page.getByRole("button", { name: "仅角色卡", exact: true }).click();
         await page.getByRole("button", { name: /高级设置：.*9:16/ }).click();
-        await page.getByText("首尾帧生成时，比例随实际参考图；多素材参考生成使用所选比例。", { exact: true }).waitFor();
+        const referencePanel = page.locator(".canvas-image-settings-popover");
+        await referencePanel.getByRole("button", { name: "16:9", exact: true }).waitFor();
         expect(errors).toEqual([]);
     } finally { await page.close(); }
 }, 30000);
@@ -146,7 +150,6 @@ test("Styles keyframes lock ratios and unresolved character views leave them edi
         await page.getByRole("button", { name: "加入角色卡", exact: true }).click();
         await page.getByRole("button", { name: /高级设置：.*9:16/ }).click();
         const panel = page.locator(".canvas-image-settings-popover");
-        await panel.getByText("首尾帧生成时，比例随实际参考图；多素材参考生成使用所选比例。", { exact: true }).waitFor();
         await panel.getByRole("button", { name: "16:9", exact: true }).click();
         expect(await page.getByTestId("saved-size").textContent()).toBe("16:9");
         await page.getByRole("button", { name: "断开图片", exact: true }).click();

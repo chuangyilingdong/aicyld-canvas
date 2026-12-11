@@ -55,12 +55,15 @@ func ProtocolRequestFromInput(input Input) protocol.GenerationRequest {
 		Watermark:     ParseBool(input.Config.VideoWatermark, false),
 		Operation:     firstNonEmpty(metadataString(input.Metadata, "videoEditOperation"), metadataString(input.Metadata, "videoOperation")),
 		Extra: map[string]any{
-			"videoSeconds": input.Config.VideoSeconds,
-			"audioVoice":   strings.TrimSpace(input.Config.AudioVoice),
-			"audioFormat":  defaultString(input.Config.AudioFormat, "mp3"),
-			"audioSpeed":   defaultString(input.Config.AudioSpeed, "1"),
-			"audioLyrics":  input.Config.AudioLyrics,
-			"count":        input.Config.Count,
+			"videoSeconds":    input.Config.VideoSeconds,
+			"audioVoice":      strings.TrimSpace(input.Config.AudioVoice),
+			"audioFormat":     defaultString(input.Config.AudioFormat, "mp3"),
+			"audioSampleRate": firstNonEmpty(strings.TrimSpace(input.Config.AudioSampleRate), metadataString(input.Metadata, "audioSampleRate")),
+			"audioSpeed":      defaultString(input.Config.AudioSpeed, "1"),
+			"audioPitch":      defaultString(input.Config.AudioPitch, "0"),
+			"audioVolume":     defaultString(input.Config.AudioVolume, "1"),
+			"audioLyrics":     input.Config.AudioLyrics,
+			"count":           input.Config.Count,
 		},
 	}
 	if input.Upscale != nil && input.Upscale.Factor > 0 {

@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronDown, CircleUserRound, Crosshair, ImageIcon, Images, Plus, Search, X } from "lucide-react";
 
@@ -42,6 +43,7 @@ function clampTrayHeight(height: number) {
 }
 
 type TrayAsset = Extract<Asset, { kind: "image" | "video" | "audio" | "text" }>;
+type TrayListItem = { kind: "asset"; asset: TrayAsset } | { kind: "node"; node: CanvasNodeData };
 
 type CanvasAssetTrayProps = {
     libraryAssets: TrayAsset[];
@@ -64,6 +66,7 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
     const [keyword, setKeyword] = useState("");
     const [trayHeight, setTrayHeight] = useState(() => clampTrayHeight(TRAY_DEFAULT_HEIGHT));
     const panelRef = useRef<HTMLElement>(null);
+    const listRef = useRef<HTMLDivElement>(null);
     const resizeRef = useRef<ResizeSession | null>(null);
     const resizeCleanupRef = useRef<(() => void) | null>(null);
     const resizeHandleRef = useRef<{ element: HTMLButtonElement; pointerId: number } | null>(null);
@@ -76,6 +79,15 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
         return [canvasImageTitle(node), node.metadata?.workflowTitle || "", node.metadata?.prompt || ""].join(" ").toLowerCase().includes(query);
     }), [canvasImages, query]);
     const safeTrayHeight = clampTrayHeight(trayHeight);
+    const listItems = useMemo<TrayListItem[]>(() => tab === "library"
+        ? filteredAssets.map((asset) => ({ kind: "asset", asset }))
+        : filteredNodes.map((node) => ({ kind: "node", node })), [filteredAssets, filteredNodes, tab]);
+    const virtualizer = useVirtualizer({
+        count: listItems.length,
+        getScrollElement: () => listRef.current,
+        estimateSize: () => 54,
+        overscan: 8,
+    });
 
     useEffect(() => {
         const updateDockLabels = () => setDesktopDockLabels(window.innerWidth >= 1024);
@@ -176,6 +188,10 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
         };
     }, [open]);
 
+    useEffect(() => {
+        if (open && listRef.current) listRef.current.scrollTop = 0;
+    }, [keyword, open, tab]);
+
     const dockItems: FloatingDockEntry[] = [
         {
             id: "asset-tray-toggle",
@@ -225,25 +241,30 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
                             {keyword ? <button type="button" className="grid size-6 shrink-0 place-items-center rounded-full opacity-55 hover:opacity-100" onClick={() => setKeyword("")} aria-label="清空搜索"><X className="size-3" /></button> : null}
                         </label>
 
-                        <div className="thin-scrollbar mt-2.5 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
-                            {showLibrary && tab === "library" ? (
-                                filteredAssets.length ? (
-                                    <div className="space-y-1.5">
-                                        {filteredAssets.map((asset) => (
-                                            <AssetTrayRow key={asset.id} title={asset.title} imageUrl="" asset={asset} insertable draggable={asset.kind === "image"} motionEnabled={motionEnabled} onDragStart={asset.kind === "image" ? (event) => startAssetDrag(event, asset) : undefined} onClick={() => onInsertAsset(asset)} icon={<Plus className="size-3.5" />} />
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <TrayEmpty text="没有匹配的资产" theme={theme} />
-                                )
-                            ) : filteredNodes.length ? (
-                                <div className="space-y-1.5">
-                        {filteredNodes.map((node) => (
-                            <AssetTrayRow key={node.id} title={canvasImageTitle(node)} imageUrl={node.metadata?.content || node.metadata?.previewContent || ""} storageKey={node.metadata?.storageKey} active={activeNodeId === node.id} motionEnabled={motionEnabled} onClick={() => onFocusCanvasImage(node.id)} icon={<Crosshair className="size-3.5" />} />
-                                    ))}
-                                </div>
+                        <div ref={listRef} className="thin-scrollbar mt-2.5 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
+                            {!listItems.length ? (
+                                <TrayEmpty text={showLibrary && tab === "library" ? "没有匹配的资产" : "当前画布没有匹配图片"} theme={theme} />
                             ) : (
-                                <TrayEmpty text="当前画布没有匹配图片" theme={theme} />
+                                <div style={{ height: virtualizer.getTotalSize(), position: "relative", width: "100%" }}>
+                                    {virtualizer.getVirtualItems().map((virtualRow) => {
+                                        const item = listItems[virtualRow.index];
+                                        if (!item) return null;
+                                        const asset = item.kind === "asset" ? item.asset : null;
+                                        const node = item.kind === "node" ? item.node : null;
+                                        return (
+                                            <div
+                                                key={item.kind === "asset" ? `asset:${item.asset.id}` : `node:${item.node.id}`}
+                                                style={{ position: "absolute", left: 0, top: 0, width: "100%", height: 54, paddingBottom: 6, transform: `translateY(${virtualRow.start}px)` }}
+                                            >
+                                                {asset ? (
+                                                    <AssetTrayRow title={asset.title} imageUrl="" asset={asset} insertable draggable={asset.kind === "image"} motionEnabled={motionEnabled} onDragStart={asset.kind === "image" ? (event) => startAssetDrag(event, asset) : undefined} onClick={() => onInsertAsset(asset)} icon={<Plus className="size-3.5" />} />
+                                                ) : node ? (
+                                                    <AssetTrayRow title={canvasImageTitle(node)} imageUrl={node.metadata?.content || node.metadata?.previewContent || ""} storageKey={node.metadata?.storageKey} active={activeNodeId === node.id} motionEnabled={motionEnabled} onClick={() => onFocusCanvasImage(node.id)} icon={<Crosshair className="size-3.5" />} />
+                                                ) : null}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             )}
                         </div>
 

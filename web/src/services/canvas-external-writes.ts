@@ -43,6 +43,27 @@ export type ExternalCanvasWriteUndoResult = {
     write?: ExternalCanvasWrite;
 };
 
+export type CanvasAgentActivityPhase = "inspect" | "write" | "propose";
+
+export type CanvasAgentActivity = {
+    id: string;
+    canvasId: string;
+    op: string;
+    phase: CanvasAgentActivityPhase;
+    callerKind: string;
+    clientLabel: string;
+    turnId?: string;
+    revision?: number;
+    summary: string;
+    focusNodeIds?: string[];
+    createdNodeIds?: string[];
+    updatedNodeIds?: string[];
+    deletedNodeIds?: string[];
+    createdEdgeIds?: string[];
+    timelineUpdated?: boolean;
+    issuedAt?: string;
+};
+
 export type CanvasUiCommand = {
     id: string;
     canvasId: string;
@@ -109,9 +130,29 @@ export function subscribeCanvasUiCommand(canvasId: string, listener: (command: C
     };
 }
 
+const canvasAgentActivityListeners = new Set<(canvasId: string, activity: CanvasAgentActivity) => void>();
+
+export function notifyCanvasAgentActivity(canvasId: string, activity: CanvasAgentActivity) {
+    if (!canvasId || !activity || activity.canvasId !== canvasId) return;
+    for (const listener of canvasAgentActivityListeners) listener(canvasId, activity);
+}
+
+export function subscribeCanvasAgentActivity(canvasId: string, listener: (activity: CanvasAgentActivity) => void): () => void {
+    const wrapped = (notifiedCanvasId: string, activity: CanvasAgentActivity) => {
+        if (notifiedCanvasId === canvasId) listener(activity);
+    };
+    canvasAgentActivityListeners.add(wrapped);
+    const unsubscribeStream = subscribeCanvasStream(canvasId, {});
+    return () => {
+        canvasAgentActivityListeners.delete(wrapped);
+        unsubscribeStream();
+    };
+}
+
 type CanvasStreamHandlers = {
     onUpdate?: () => void;
     onUiCommand?: (command: CanvasUiCommand) => void;
+    onAgentActivity?: (activity: CanvasAgentActivity) => void;
 };
 
 type CanvasStreamGroup = {
@@ -127,12 +168,15 @@ function subscribeCanvasStream(projectId: string, handlers: CanvasStreamHandlers
     let group = canvasStreamGroups.get(projectId);
     if (!group) {
         const listeners = new Set<CanvasStreamHandlers>();
-        const dispatch = (event: { update?: true; command?: CanvasUiCommand }) => {
+        const dispatch = (event: { update?: true; command?: CanvasUiCommand; activity?: CanvasAgentActivity }) => {
             if (event.update) {
                 for (const listener of listeners) listener.onUpdate?.();
             }
             if (event.command) {
                 notifyCanvasUiCommand(projectId, event.command);
+            }
+            if (event.activity) {
+                notifyCanvasAgentActivity(projectId, event.activity);
             }
         };
         group = { listeners, close: openCanvasEventsStream(projectId, dispatch) };
@@ -158,7 +202,7 @@ export function subscribeCanvasEventsStream(projectId: string, onUpdate: () => v
     return subscribeCanvasStream(projectId, { onUpdate });
 }
 
-function openCanvasEventsStream(projectId: string, dispatch: (event: { update?: true; command?: CanvasUiCommand }) => void): () => void {
+function openCanvasEventsStream(projectId: string, dispatch: (event: { update?: true; command?: CanvasUiCommand; activity?: CanvasAgentActivity }) => void): () => void {
     const desktopToken = apiClient.defaults.headers.common["X-Desktop-Token"];
     const hasDesktopToken = typeof desktopToken === "string" && desktopToken.trim().length > 0;
     const base = (apiBaseURL || "/api").replace(/\/+$/, "");
@@ -171,11 +215,17 @@ function openCanvasEventsStream(projectId: string, dispatch: (event: { update?: 
             const command = parseCanvasUiCommand((event as MessageEvent<string>).data);
             if (command) dispatch({ command });
         };
+        const handleAgentActivity = (event: Event) => {
+            const activity = parseCanvasAgentActivity((event as MessageEvent<string>).data);
+            if (activity) dispatch({ activity });
+        };
         source.addEventListener("canvas.updated", handleUpdate);
         source.addEventListener("canvas.ui_command", handleUiCommand as EventListener);
+        source.addEventListener("canvas.agent_activity", handleAgentActivity as EventListener);
         return () => {
             source.removeEventListener("canvas.updated", handleUpdate);
             source.removeEventListener("canvas.ui_command", handleUiCommand as EventListener);
+            source.removeEventListener("canvas.agent_activity", handleAgentActivity as EventListener);
             source.close();
         };
     }
@@ -243,7 +293,7 @@ function openCanvasEventsStream(projectId: string, dispatch: (event: { update?: 
     };
 }
 
-function dispatchCanvasEventFrame(frame: string, dispatch: (event: { update?: true; command?: CanvasUiCommand }) => void) {
+function dispatchCanvasEventFrame(frame: string, dispatch: (event: { update?: true; command?: CanvasUiCommand; activity?: CanvasAgentActivity }) => void) {
     let eventName = "message";
     const dataLines: string[] = [];
     for (const line of frame.split("\n")) {
@@ -257,6 +307,11 @@ function dispatchCanvasEventFrame(frame: string, dispatch: (event: { update?: tr
     if (eventName === "canvas.ui_command") {
         const command = parseCanvasUiCommand(dataLines.join("\n"));
         if (command) dispatch({ command });
+        return;
+    }
+    if (eventName === "canvas.agent_activity") {
+        const activity = parseCanvasAgentActivity(dataLines.join("\n"));
+        if (activity) dispatch({ activity });
     }
 }
 
@@ -265,6 +320,17 @@ function parseCanvasUiCommand(raw: string): CanvasUiCommand | null {
     try {
         const parsed = JSON.parse(raw) as CanvasUiCommand;
         if (!parsed || typeof parsed.canvasId !== "string" || typeof parsed.action !== "string") return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function parseCanvasAgentActivity(raw: string): CanvasAgentActivity | null {
+    if (!raw) return null;
+    try {
+        const parsed = JSON.parse(raw) as CanvasAgentActivity;
+        if (!parsed || typeof parsed.canvasId !== "string" || typeof parsed.op !== "string") return null;
         return parsed;
     } catch {
         return null;

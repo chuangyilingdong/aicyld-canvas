@@ -1,6 +1,7 @@
 package modelcatalog
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -124,5 +125,68 @@ func TestDuplicateSystemChannelModels(t *testing.T) {
 	}
 	if len(variants) != 1 || variants[0].ChannelModelID != copies[0].ID {
 		t.Fatalf("variants = %#v", variants)
+	}
+}
+
+func TestPrepareChannelModelSavePreservesAudioCapabilityConfig(t *testing.T) {
+	enabled := true
+	config := &ModelCapabilityConfig{
+		Version: 1,
+		Audio: &AudioCapabilityConfig{
+			PromptRequired: true,
+			References: AudioReferenceConfig{
+				PromptMaxChars:               5000,
+				MinVideos:                    1,
+				MaxVideos:                    1,
+				MinVideoDurationSeconds:      4,
+				MaxVideoDurationSeconds:      360,
+				MinAudios:                    1,
+				MaxAudios:                    1,
+				MinAudioDurationSeconds:      2,
+				MaxAudioDurationSeconds:      360,
+			},
+		},
+	}
+	item, _, err := PrepareChannelModelSave("ch1", "", ChannelModelRequest{
+		ModelKey: "voice-over", DisplayName: "视频配音", Capability: "audio",
+		Protocol: string(model.ChannelInterfaceRunningHubStandardAudio), CapabilityConfig: config, Enabled: &enabled,
+	}, "voice-over", "bytedance/doubao-seed-audio-1.5/video-voice-over", "audio", model.ChannelInterfaceRunningHubStandardAudio, nil, testIDGen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.CapabilityConfigJSON == "" || item.CapabilityConfigJSON == "null" {
+		t.Fatal("audio capability config was cleared")
+	}
+	decoded, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
+	if err != nil || decoded == nil || decoded.Audio == nil {
+		t.Fatalf("decoded audio config = %#v err=%v", decoded, err)
+	}
+	if decoded.Audio.References.MaxVideos != 1 || decoded.Audio.References.MaxAudios != 1 || decoded.Audio.References.MaxVideoDurationSeconds != 360 {
+		t.Fatalf("audio references = %#v", decoded.Audio.References)
+	}
+}
+
+func TestSanitizeChannelModelPublishesAudioReferenceConstraints(t *testing.T) {
+	raw, err := json.Marshal(&ModelCapabilityConfig{Version: 1, Audio: &AudioCapabilityConfig{
+		PromptRequired: true,
+		References: AudioReferenceConfig{MinVideos: 1, MaxVideos: 1, MinAudios: 1, MaxAudios: 1, MaxVideoDurationSeconds: 360, MaxAudioDurationSeconds: 360},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelItem, err := SanitizeChannelModel(&model.ChannelModel{
+		ID: "voice-over", ChannelID: "ch1", ModelKey: "voice-over", DisplayName: "视频配音",
+		Capability: "audio", Protocol: model.ChannelInterfaceRunningHubStandardAudio, Enabled: true, CapabilityConfigJSON: string(raw),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, ok := modelItem.CapabilityConfig["audio"].(map[string]any)
+	if !ok {
+		t.Fatalf("audio config missing: %#v", modelItem.CapabilityConfig)
+	}
+	refs, ok := audio["references"].(map[string]any)
+	if !ok || refs["maxVideos"] != float64(1) || refs["maxAudios"] != float64(1) {
+		t.Fatalf("audio references missing: %#v", audio)
 	}
 }

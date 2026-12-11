@@ -124,7 +124,7 @@ describe("canvas timeline persistence", () => {
         const save = source.slice(source.indexOf("const handleSave ="), source.indexOf("const runExport ="));
         expect(save.indexOf("if (exportControllerRef.current) return")).toBeLessThan(save.indexOf("runTimelineDialogSaveAttempt"));
         expect(source).toContain("if (!finalizingExportRef.current) exportControllerRef.current?.abort()");
-        expect(source.match(/finalizingExportRef.current = true;\s+setFinalizingExport\(true\)/g)).toHaveLength(2);
+        expect(source.match(/finalizingExportRef.current = true;\s+setFinalizingExport\(true\)/g)).toHaveLength(3);
         expect(source).toContain("finalizingExportRef.current = false;");
     });
 });

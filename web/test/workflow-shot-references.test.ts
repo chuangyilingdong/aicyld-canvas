@@ -168,16 +168,16 @@ describe("workflow shot asset references", () => {
 
     test("blocks the primary product from being generated without a product reference", () => {
         const context = buildShotAssetReferenceContext(detail(), "shot-1");
-        const candidate = {
-            id: "candidate-product",
-            projectId: "project-1",
-            name: "机甲狂鲨",
-            category: "prop",
-            status: "pending_confirmation",
-        } as ProjectAssetCandidate;
 
-        expect(missingPrimaryProductReferences("画面出现机甲狂鲨", "机甲狂鲨海底急救赛", context.mentionReferences, [candidate])).toEqual(["机甲狂鲨"]);
-        expect(missingPrimaryProductReferences("画面出现机甲狂鲨", "机甲狂鲨海底急救赛", [{ category: "prop" }], [candidate])).toEqual([]);
+        expect(missingPrimaryProductReferences("画面出现机甲狂鲨", "机甲狂鲨", context.mentionReferences)).toEqual(["机甲狂鲨"]);
+        expect(missingPrimaryProductReferences("画面出现机甲狂鲨", "机甲狂鲨", [{ category: "prop" }])).toEqual([]);
+    });
+
+    test("does not treat auxiliary props in the project name as the primary product", () => {
+        const references = [{ category: "character" }] as const;
+
+        expect(missingPrimaryProductReferences("风暴峡谷中，越野车保险杠卡进岩缝，林璇在岩壁后挥手", "风暴机甲蛛多视图", [...references])).toEqual([]);
+        expect(missingPrimaryProductReferences("风暴机甲蛛多视图贴着岩壁通过", "风暴机甲蛛多视图", [...references])).toEqual(["风暴机甲蛛多视图"]);
     });
 
     test("automatically adds mapped input product images and uses the semantic alias", () => {
@@ -214,7 +214,7 @@ describe("workflow shot asset references", () => {
         expect(productName).toBe("机甲狂鲨");
         expect(context.mentionReferences.find((reference) => reference.assetId === "asset-product")?.title).toBe("机甲狂鲨");
         expect(context.referenceImages.map((image) => image.id)).toContain("asset-product");
-        expect(missingPrimaryProductReferences("机甲狂鲨从海沟冲出", "机甲狂鲨海底急救赛", context.mentionReferences, [candidate])).toEqual([]);
+        expect(missingPrimaryProductReferences("机甲狂鲨从海沟冲出", productName, context.mentionReferences)).toEqual([]);
     });
 });
 

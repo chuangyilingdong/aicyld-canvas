@@ -3,13 +3,33 @@ import { getNodeAcceptedInputKinds, getNodeGenerationMode, getNodeInputKind, get
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { RUNNINGHUB_DOUBAO_AUDIO_ENDPOINTS, runningHubDoubaoEndpoint } from "@/lib/runninghub-doubao-audio";
 import type { AiConfig } from "@/stores/use-config-store";
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasDisplayConnection, type CanvasNodeData } from "@/types/canvas";
 
 type ConnectionCandidate = Pick<CanvasConnection, "fromNodeId" | "toNodeId">;
 type CanvasConnectionPolicyOptions = {
     // 仅跳过参考素材数量上限，媒体类型不兼容仍然拒绝。
     ignoreCapacity?: boolean;
 };
+
+export function resolveRenderedCanvasConnections(
+    displayConnections: CanvasDisplayConnection[],
+    showConnections: boolean,
+    selectedNodeIds: ReadonlySet<string>,
+    selectedConnectionId: string | null,
+    spotlightConnectionIds?: ReadonlySet<string>,
+): CanvasDisplayConnection[] {
+    if (showConnections) return displayConnections;
+    const hasSpotlight = Boolean(spotlightConnectionIds && spotlightConnectionIds.size > 0);
+    if (selectedNodeIds.size === 0 && !selectedConnectionId && !hasSpotlight) return [];
+    return displayConnections.filter(({ connection, from, to }) => (
+        connection.id === selectedConnectionId
+        || Boolean(spotlightConnectionIds?.has(connection.id))
+        || selectedNodeIds.has(connection.fromNodeId)
+        || selectedNodeIds.has(connection.toNodeId)
+        || selectedNodeIds.has(from.id)
+        || selectedNodeIds.has(to.id)
+    ));
+}
 
 export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[], connections: CanvasConnection[], candidate: ConnectionCandidate, options: CanvasConnectionPolicyOptions = {}) {
     const target = nodes.find((node) => node.id === candidate.toNodeId);

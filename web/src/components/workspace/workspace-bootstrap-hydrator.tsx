@@ -5,14 +5,15 @@ import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader"
 import { WorkspaceErrorState } from "@/components/layout/workspace-state";
 import { appPathname } from "@/lib/app-routing";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
-import { applyUserSession, localWorkspaceConfig } from "@/lib/user-session";
+import { applyUserSession } from "@/lib/user-session";
 import { getWorkspaceBootstrap, type WorkspaceBootstrapPayload } from "@/services/api/workspace";
 import { isSignInRequiredError } from "@/services/api/request";
-import { applyPlatformFeatureModels } from "@/lib/canvas/feature-models";
-import { isHostedBuild, isLocalWorkspaceMode } from "@/services/workspace-mode";
-import { commitModelConfig, flushModelConfig, hydrateModelConfig } from "@/services/model-config-repository";
-import { normalizeConfigSnapshot, useConfigStore } from "@/stores/use-config-store";
+import { isHostedBuild } from "@/services/workspace-mode";
+import { commitModelConfig, flushModelConfig } from "@/services/model-config-repository";
+import { hydrateLocalModelConfig } from "@/services/local-model-config-hydrator";
+import { useConfigStore } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { prepareAssistantModelPreference, useWorkspacePreferencesStore } from "@/stores/use-workspace-preferences-store";
 
 export function WorkspaceBootstrapHydrator({ children }: { children: ReactNode }) {
     const hydrated = useUserStore((state) => state.hydrated);
@@ -31,6 +32,7 @@ export function WorkspaceBootstrapHydrator({ children }: { children: ReactNode }
             createLocalWorkspace: createLocalWorkspacePayload,
             applySession: applyUserSession,
             restoreModelConfig: hydrateLocalModelConfig,
+            restoreWorkspacePreferences: hydrateWorkspacePreferences,
         })
             .then(() => {
                 if (cancelled) return;
@@ -79,11 +81,13 @@ export async function initializeWorkspaceState<T>({
     createLocalWorkspace,
     applySession,
     restoreModelConfig,
+    restoreWorkspacePreferences,
 }: {
     loadWorkspace: () => Promise<T>;
     createLocalWorkspace: () => T;
     applySession: (payload: T) => Promise<void>;
     restoreModelConfig: () => Promise<void>;
+    restoreWorkspacePreferences: () => Promise<void>;
 }) {
     try {
         try {
@@ -99,6 +103,7 @@ export async function initializeWorkspaceState<T>({
         // Browser persistence may be corrupt or unavailable; that must never
         // prevent configured channels and credentials from being restored.
         await restoreModelConfig();
+        await restoreWorkspacePreferences();
     }
 }
 
@@ -106,16 +111,13 @@ export function shouldSaveLocalModelConfig({ subscriptionReady, modelConfigReady
     return subscriptionReady && modelConfigReady && channelCount > 0;
 }
 
-async function hydrateLocalModelConfig() {
-    const result = await hydrateModelConfig();
-    const normalized = normalizeConfigSnapshot({ config: result.config }).config;
-    const normalizedConfig = applyPlatformFeatureModels(isLocalWorkspaceMode() ? localWorkspaceConfig(normalized) : normalized);
-    useConfigStore.getState().replaceConfig(normalizedConfig);
-    if (isLocalWorkspaceMode() && shouldPersistHydratedModelConfig(result.health)) await commitModelConfig(normalizedConfig);
-}
-
 export function shouldPersistHydratedModelConfig(health: string) {
     return health === "migrated" || health === "recovered";
+}
+
+async function hydrateWorkspacePreferences() {
+    prepareAssistantModelPreference(useConfigStore.getState().config.assistantModel);
+    await useWorkspacePreferencesStore.getState().hydrate();
 }
 
 function createLocalWorkspacePayload(): WorkspaceBootstrapPayload {

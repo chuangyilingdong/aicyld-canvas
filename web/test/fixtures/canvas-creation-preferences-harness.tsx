@@ -17,6 +17,7 @@ channel.modelProfiles = channel.models.map((model) => {
     capabilityConfig.image!.size = { parameter: "size", values: ["1:1", "16:9"], default: "1:1", allowCustom: false };
     capabilityConfig.video!.ratios = model.endsWith("-a") ? ["16:9", "9:16"] : ["9:16"];
     capabilityConfig.video!.defaultRatio = "9:16";
+    capabilityConfig.video!.generateAudio = { supported: true, default: true };
     capabilityConfig.video!.duration = { selection: "enum", values: [5, 10], default: 5 };
     return { model, displayName: model, capability: mode, protocol: mode === "image" ? "openai-image" : "openai-videos", capabilityConfig };
 });

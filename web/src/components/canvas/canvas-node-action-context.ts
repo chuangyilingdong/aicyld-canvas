@@ -33,6 +33,9 @@ export type CanvasNodeActionContextValue = {
     sendAnnotationToAssistant?: (node: CanvasNodeData, dataUrl: string) => Promise<void> | void;
     startUpscaleBatch?: (node: CanvasNodeData) => Promise<void>;
     recoverUpscaleResult?: (node: CanvasNodeData) => Promise<void>;
+    focusNode?: (nodeId: string) => void;
+    editGenerationInput?: (node: CanvasNodeData) => void;
+    canEditGenerationInput?: (node: CanvasNodeData) => boolean;
 };
 
 export const CanvasNodeActionContext = createContext<CanvasNodeActionContextValue>({});

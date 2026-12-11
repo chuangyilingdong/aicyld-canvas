@@ -381,3 +381,26 @@ func TestRepairWanEditRequiresTenSecondSourceAndOutput(t *testing.T) {
 		t.Fatalf("wan edit repaired contract = %#v", video)
 	}
 }
+
+func TestRepairSeedanceMultiAllowsFourSecondSourceAndImageTarget(t *testing.T) {
+	repaired := repairKnownProfile(ModelProfile{
+		Model:            "rh-seedance-2.5-multi",
+		Capability:       "video",
+		Protocol:         "runninghub-standard-video",
+		ProviderModelKey: "bytedance/seedance-2.5-token/multimodal-video",
+		CapabilityConfig: json.RawMessage(`{"version":1,"video":{"references":{"minVideoDurationSeconds":10},"operations":["reference_to_video"],"operationReferences":{"inpaint":{"maxImages":0,"maxVideos":1}}}}`),
+	})
+	var root map[string]any
+	if err := json.Unmarshal(repaired.CapabilityConfig, &root); err != nil {
+		t.Fatal(err)
+	}
+	video := objectValue(root["video"])
+	references := objectValue(video["references"])
+	if integerValue(references["minVideoDurationSeconds"]) != 4 {
+		t.Fatalf("minimum source video duration = %v", references["minVideoDurationSeconds"])
+	}
+	inpaint := objectValue(objectValue(video["operationReferences"])["inpaint"])
+	if integerValue(inpaint["maxImages"]) != 1 || integerValue(inpaint["maxVideos"]) != 1 {
+		t.Fatalf("inpaint references = %#v", inpaint)
+	}
+}

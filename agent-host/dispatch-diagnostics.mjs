@@ -59,7 +59,8 @@ export function createDispatchDiagnostics(file, launchId, { maxBytes = 1024 * 10
         reason: OUTCOME_REASONS.has(entry.reason) ? entry.reason : undefined,
         rawStopReason: sanitizeRawStopReason(entry.rawStopReason),
         httpStatus: Number.isInteger(entry.httpStatus) && entry.httpStatus >= 100 && entry.httpStatus <= 599 ? entry.httpStatus : undefined,
-        durationMs: Number.isSafeInteger(entry.durationMs) && entry.durationMs >= 0 ? entry.durationMs : undefined };
+        durationMs: Number.isSafeInteger(entry.durationMs) && entry.durationMs >= 0 ? entry.durationMs : undefined,
+        firstByteMs: Number.isSafeInteger(entry.firstByteMs) && entry.firstByteMs > 0 ? entry.firstByteMs : undefined };
       const line = JSON.stringify(value) + '\n';
       let size = 0;
       try { size = fs.statSync(file).size; } catch (error) { if (error.code !== 'ENOENT') throw error; }

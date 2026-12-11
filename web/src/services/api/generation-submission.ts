@@ -3,9 +3,13 @@ import type { CreateTaskInput, GenerationTask } from "./task-center";
 
 export class GenerationSubmissionUnknownError extends Error {
     readonly code = "submission_uncertain";
+    readonly requestId?: string;
+    readonly traceId?: string;
     constructor(readonly operationId: string, cause: unknown) {
         super("提交结果尚未确认，请继续查询原任务，暂勿重新生成", { cause });
         this.name = "GenerationSubmissionUnknownError";
+        this.requestId = cause instanceof ApiError ? cause.requestId : undefined;
+        this.traceId = cause instanceof ApiError ? cause.traceId : undefined;
     }
 }
 

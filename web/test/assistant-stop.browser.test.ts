@@ -30,7 +30,7 @@ beforeAll(async () => {
     } }] });
     if (!build.success) throw new Error(build.logs.join("\n"));
     const js = await build.outputs.find(output => output.path.endsWith(".js"))!.text();
-    const ok = (data: unknown) => Response.json({ code: 0, data });
+    const ok = (data: unknown) => Response.json({ code: 0, data }, { headers: { "Cache-Control": "no-store" } });
     server = Bun.serve({ port: 0, async fetch(req) {
         const pathname = new URL(req.url).pathname;
         if (pathname === "/harness.js") return new Response(js, { headers: { "content-type": "application/javascript" } });
@@ -57,8 +57,11 @@ beforeAll(async () => {
             if (holdObserverHistory) return new Promise<Response>(resolve => { heldObserverHistory.push(resolve); });
             return ok({ sessionId: "s1", turns: [], active: observerActive });
         }
-        if (observerMode && pathname.endsWith("/assistant/chat")) {
+        if (observerMode && pathname.endsWith("/assistant/turns") && req.method === "POST") {
             chatRequests++; observerChatStarted = true;
+            return ok({ turnId: "t-observer", sessionId: "s1", status: "running" });
+        }
+        if (observerMode && pathname.includes("/assistant/turns/") && pathname.endsWith("/stream")) {
             return new Response([
                 JSON.stringify({ type: "session", sessionId: "s1", turnId: "t-observer" }),
                 JSON.stringify({ type: "text_delta", delta: "已开始。" }),
@@ -77,10 +80,13 @@ beforeAll(async () => {
             cancelled = true; cancelRequests++; cancelBodies.push(await req.json());
             return ok(earlyStop ? { accepted: true, state: "pending" } : { accepted: true });
         }
-        if (pathname.endsWith("/assistant/chat")) {
+        if (pathname.endsWith("/assistant/turns") && req.method === "POST") {
             chatRequests++; chatBodies.push(await req.json());
-            if (earlyStop) return new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "application/x-ndjson" } });
             if (rejectChat) return Response.json({ code: 413, reason: "body_too_large" }, { status: 413, headers: { "X-Beeftv-Turn-Admission": "rejected" } });
+            return ok({ turnId: "t1", sessionId: "s1", status: "running" });
+        }
+        if (pathname.includes("/assistant/turns/") && pathname.endsWith("/stream")) {
+            if (earlyStop) return new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "application/x-ndjson" } });
             return new Response(new ReadableStream({ start(controller) {
                 controller.enqueue(new TextEncoder().encode(JSON.stringify({ type: "text_delta", delta: "两个草案已创建。" }) + "\n"));
             } }), { headers: { "content-type": "application/x-ndjson" } });
@@ -211,7 +217,8 @@ test("Stop after sending but before the assistant got the message names that req
 
 test("same canvas ID cannot carry history, active task, or delayed supplements across account epochs", async () => {
     scopeTest = true;
-    const page = await browser.newPage(); await page.goto(server.url.toString() + "?scope-test");
+    const page = await browser.newPage();
+    await page.goto(server.url.toString() + "?scope-test");
     await page.getByTestId("history").filter({ hasText: "历史A" }).waitFor();
     expect(await page.getByTestId("pending").innerText()).toBe("任务A");
     await page.getByRole("button", { name: "补充", exact: true }).click();

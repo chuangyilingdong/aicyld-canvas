@@ -7,10 +7,17 @@ import (
 	"time"
 
 	"infinite-canvas/backend/internal/app"
+	"infinite-canvas/backend/internal/billing"
+	"infinite-canvas/backend/internal/operations"
 	localtask "infinite-canvas/backend/internal/task"
 
 	"github.com/gin-gonic/gin"
 )
+
+type taskQuoteResponse struct {
+	*billing.BillingQuote
+	PromptWarnings []operations.PromptPrecheckWarning `json:"promptWarnings,omitempty"`
+}
 
 func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...bool) {
 	registerMediaUpscaleRoutes(r, svc)
@@ -65,13 +72,13 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		quote, err := svc.QuoteLocalTask(user.ID, req)
+		quote, promptWarnings, err := svc.QuoteLocalTaskWithPromptWarnings(user.ID, req)
 		if err != nil {
 			log.Printf("task quote rejected: user=%s project=%s type=%s model=%s: %v", user.ID, req.ProjectID, req.Type, req.Model, err)
 			failService(c, err)
 			return
 		}
-		ok(c, quote)
+		ok(c, taskQuoteResponse{BillingQuote: quote, PromptWarnings: promptWarnings})
 	})
 	r.GET("/billing/balance", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

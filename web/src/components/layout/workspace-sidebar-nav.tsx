@@ -18,6 +18,7 @@ import { getDesktopAppBinding } from "@/services/desktop-runtime";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
 import { canOpenLocalStorageSettings } from "@/services/workspace-mode";
 import { OnboardingEntry } from "@/components/onboarding/first-creation-guide";
+import { WorkspaceActiveProjects } from "@/components/layout/workspace-active-projects";
 
 export type WorkspaceNavItem = {
     id: string;
@@ -299,6 +300,7 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                 {groups.map((group, index) => (
                     <NavGroup key={index} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} collapsed={collapsed} />
                 ))}
+                <WorkspaceActiveProjects collapsed={collapsed} onNavigate={onNavigate} />
             </div>
             </LayoutGroup>
 

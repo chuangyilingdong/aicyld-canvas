@@ -1,12 +1,11 @@
 import { App, Button, InputNumber, Modal, Popover, Select } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, FileText, ImagePlus, Link2, LoaderCircle, Maximize2, Music2, SlidersHorizontal, Video, WandSparkles, X, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ArrowUp, Boxes, Camera, ChevronDown, Link2, LoaderCircle, Maximize2, SlidersHorizontal, WandSparkles, X, Zap, Volume2, VolumeX } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
-import { isDoubaoAudioVoiceOver } from "@/lib/audio-generation";
 import { modelCapabilityConfigFor, videoReferencesForOperation } from "@/lib/model-capabilities";
-import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { buildGenerationConfig as buildNodeConfig, buildCanvasGenerationRequirements } from "@/lib/canvas/canvas-generation-config";
 import { PROMPT_EDITOR_VIEWPORT_MARGIN } from "@/lib/canvas/canvas-prompt-editor-size";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -31,13 +30,13 @@ import { buildCanvasGenerationQuoteInput, quoteReferencesFromCanvasReferences } 
 import { buildGenerationQuotePlan, totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote-plan";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
 import { CanvasImageFormatPicker, CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
-import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
+import { CanvasAudioSettingsPopover } from "./canvas-audio-settings-popover";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasPromptFontControl } from "./canvas-prompt-font-control";
 import { DEFAULT_PROMPT_FONT_SIZE, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { isNodeRegenerateBlocked } from "@/lib/task-outcome";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
-import { videoSettingsConstraints } from "@/lib/video-settings-constraints";
+import { resolveCanvasVideoSettingsConstraints } from "@/lib/video-settings-constraints";
 import { CanvasVideoPromptTools } from "./canvas-video-prompt-tools";
 import { CanvasH3Controls, CanvasH3UnsupportedFrames } from "./canvas-h3-controls";
 import { CanvasH3ReferenceOrder } from "./canvas-h3-reference-order";
@@ -46,6 +45,9 @@ import { CanvasPresetPicker, type CanvasPromptPreset } from "./canvas-preset-pic
 import { CanvasPortraitTexturePopover } from "./canvas-portrait-texture-popover";
 import { CanvasPromptOptimizerDrawer } from "./canvas-prompt-optimizer-drawer";
 import { CanvasNodeType, type CanvasConnection, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoEditOperation, type CanvasWorkspaceMode } from "@/types/canvas";
+import { imagePreferencePatch, videoConfigPatch, videoPreferencePatch } from "@/lib/canvas/canvas-generation-preference-patch";
+import { GenerationModeIcon, audioConfigPatch, defaultGenerationMode, modeDisplayName, promptPlaceholder } from "./canvas-node-prompt-helpers";
+import { canvasVideoGenerationOperations } from "@/lib/canvas/video-creative-tools";
 import { autoMentionCanvasResourceReferences, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getCanvasNodePromptSelection, insertCanvasResourceMentionAtSelection, setCanvasNodePromptSelection, useCanvasPickConnectStore } from "@/lib/canvas/canvas-text-mention";
 import { resolveVideoReferenceModeState, stripPromptFirstFrameClauses, togglePromptFirstFrameMention, videoReferenceModeWarning } from "@/lib/canvas/video-reference-mode";
@@ -74,13 +76,7 @@ const canvasVideoModeOptions: Array<{ label: string; value: CanvasVideoEditOpera
     { label: "图生视频", value: "image_to_video" },
     { label: "首尾帧", value: "first_last_frame" },
     { label: "全能参考", value: "reference_to_video" },
-    { label: "视频续写", value: "extend" },
-    { label: "局部修改", value: "inpaint" },
-    { label: "元素替换", value: "replace_element" },
-    { label: "运镜调整", value: "camera_motion" },
-    { label: "风格迁移", value: "style_transfer" },
     { label: "音频生视频", value: "audio_to_video" },
-    { label: "版本对比", value: "compare_versions" },
 ];
 
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
@@ -122,7 +118,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const promptOptimizerInstallation = usePluginStore((state) => state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID));
     const promptOptimizerEnabled = usePluginStore((state) => state.pluginStates[PROMPT_OPTIMIZER_PLUGIN_ID]?.effectiveEnabled ?? Boolean(state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID)?.enabled));
     const simpleMode = workspaceMode === "simple";
-    const mode = defaultMode(node.type);
+    const mode = defaultGenerationMode(node.type);
     const autoLinkLabel = mode === "image" || mode === "video" || mode === "audio" ? "AutoLink" : "引用";
     const hasTextContent = node.type === CanvasNodeType.Text && Boolean(node.metadata?.content?.trim());
     const hasImageContent = node.type === CanvasNodeType.Image && Boolean(node.metadata?.content);
@@ -152,6 +148,8 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const missingSubmissionIdentity = ["submitting", "unknown"].includes(node.metadata?.generationSubmissionState || "") && !node.metadata?.taskId && !node.metadata?.taskClientOperationId?.trim();
     const needsRecoverySection = missingSubmissionIdentity || (!isRunning && isNodeRegenerateBlocked(node.metadata));
     const activeReferences = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill"), [resolvedMentionReferences]);
+    const videoFrameOptions = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind === "image").map((item) => ({ nodeId: item.nodeId, label: item.label, title: item.title, previewUrl: item.previewUrl })), [resolvedMentionReferences]);
+    const connectedImageNodeIds = useMemo(() => new Set(videoFrameOptions.map((item) => item.nodeId)), [videoFrameOptions]);
     const requirements = buildCanvasGenerationRequirements(globalConfig, node, mode, {
         textCount: (prompt.trim() ? 1 : 0) + activeReferences.filter((item) => item.kind === "text").length,
         imageCount: activeReferences.filter((item) => item.kind === "image").length,
@@ -182,7 +180,6 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         : undefined;
     const promptRequired = mode !== "video" || isVideoPromptRequired(config, config.model, effectiveVideoOperation || "");
     const activeReferenceCount = activeReferences.length;
-    const videoFrameOptions = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind === "image").map((item) => ({ nodeId: item.nodeId, label: item.label, title: item.title, previewUrl: item.previewUrl })), [resolvedMentionReferences]);
     const h3Model = isH3Model(config.model);
     const h3Max = isH3MaxModel(config.model);
     const videoProfile = mode === "video" ? modelCapabilityConfigFor(config, config.model).video : undefined;
@@ -197,13 +194,14 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         ? (h3Model ? !isH3Style(config.model) : videoFamilyOperations.includes("image_to_video") || videoFamilyOperations.includes("first_last_frame"))
         : false;
     const videoModeState = useMemo(() => {
-        if (mode !== "video" || simpleMode || !["image_to_video", "first_last_frame", "reference_to_video"].includes(effectiveVideoOperation || "")) return undefined;
+        if (mode !== "video" || simpleMode || !["image_to_video", "first_last_frame", "reference_to_video", "inpaint"].includes(effectiveVideoOperation || "")) return undefined;
         return resolveVideoReferenceModeState({
             metadata: node.metadata,
             references: resolvedMentionReferences,
             endFrameSupported,
             referenceVideoSupported,
             framesSupported: referenceFramesSupported,
+            editSupported: videoFamilyOperations.includes("inpaint"),
             h3Model,
             h3Style: isH3Style(config.model),
             prompt,
@@ -211,7 +209,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     }, [config.model, effectiveVideoOperation, endFrameSupported, h3Model, mode, node.metadata, prompt, referenceFramesSupported, referenceVideoSupported, resolvedMentionReferences, simpleMode]);
     const videoModeWarning = useMemo(() => {
         if (!videoModeState || !videoProfile) return "";
-        const operation = videoModeState.mode === "all" ? "reference_to_video" : "image_to_video";
+        const operation = videoModeState.mode === "all" ? "reference_to_video" : videoModeState.mode === "edit" ? "inpaint" : "image_to_video";
         const limits = videoReferencesForOperation(videoProfile, operation);
         return videoReferenceModeWarning(videoModeState.mode, resolvedMentionReferences, {
             minImages: limits.minImages,
@@ -222,6 +220,13 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     }, [resolvedMentionReferences, videoModeState, videoProfile]);
     const videoOperationError = effectiveVideoOperation ? videoOperationInputError(videoInputSummary, effectiveVideoOperation) : "";
     const videoSubmissionError = videoModeWarning || (videoModeState ? "" : videoOperationError);
+    const videoConstraintsOperation = videoModeState?.mode === "all"
+        ? "reference_to_video"
+        : videoModeState?.mode === "edit"
+            ? "inpaint"
+            : videoModeState?.mode === "frames"
+                ? "image_to_video"
+                : effectiveVideoOperation;
     // 当前模式缺少必要素材时先做本地校验，不能把无效请求送去 RunningHub 报价；
     // 否则上游会返回 imageUrls/videoUrls/audioUrls 必填之类的模糊错误。
     const visibleVideoSubmissionError = submitAttempted || Boolean(videoSubmissionError) ? videoSubmissionError : "";
@@ -390,14 +395,11 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
             if (submitBlockedReason) message.warning(submitBlockedReason);
             return false;
         }
-        if (referenceCheck.issues.length) {
-            setReferenceAction({ type: "locate", token: referenceCheck.issues[0].token, key: Date.now() });
-            return false;
-        }
+        const currentIssue = referenceCheck.validateNow()[0];
+        if (currentIssue) return setReferenceAction({ type: "locate", token: currentIssue.token, key: Date.now() }), false;
         onGenerate(node.id, mode, text);
         return true;
     };
-
     const submitExpandedPrompt = () => {
         if (submit()) {
             setExpandedPresetOpen(false);
@@ -405,7 +407,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         }
     };
 
-    const handleSelectVideoReferenceMode = (nextMode: "frames" | "all") => {
+    const handleSelectVideoReferenceMode = (nextMode: "frames" | "all" | "edit") => {
         if (nextMode === "frames" && videoModeState?.promptFirstFrameNodeId) {
             updatePrompt(stripPromptFirstFrameClauses(prompt));
         }
@@ -631,7 +633,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                                         className="canvas-node-composer-mode-select !h-7 !w-[104px] shrink-0 [&_.ant-select-selector]:!h-7 [&_.ant-select-selection-item]:!text-[var(--fs-tiny)] [&_.ant-select-selection-item]:!leading-7"
                                         value={displayVideoOperation(effectiveVideoOperation || resolveVideoOperation(videoInputSummary, node.metadata?.videoEditOperation))}
                                         options={canvasVideoModeOptions
-                                            .filter((option) => declaredOperations.includes(option.value))
+                                            .filter((option) => canvasVideoGenerationOperations.includes(option.value) && declaredOperations.includes(option.value))
                                             .map((option) => {
                                                 return {
                                                     ...option,
@@ -656,6 +658,26 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                     )}
                 </div>
                 <div className="canvas-node-composer-actions ml-auto flex min-w-0 items-center gap-1">
+                    {mode === "video" && modelCapabilityConfigFor(config, config.model).video?.generateAudio.supported ? (
+                        <Tooltip title={config.videoGenerateAudio === "true" ? "当前生成有声视频（点击切换为静音）" : "当前生成静音视频（点击开启生成声音）"}>
+                            <button
+                                type="button"
+                                className={`canvas-node-composer-audio-toggle inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[var(--fs-tiny)] font-normal transition-colors${config.videoGenerateAudio === "true" ? " is-active" : ""}`}
+                                style={{ backgroundColor: config.videoGenerateAudio === "true" ? theme.toolbar.activeBg : "transparent", color: config.videoGenerateAudio === "true" ? theme.toolbar.activeText : theme.node.muted }}
+                                aria-pressed={config.videoGenerateAudio === "true"}
+                                aria-label={config.videoGenerateAudio === "true" ? "生成声音：已开启，点击关闭" : "生成声音：已关闭，点击开启"}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onClick={() => {
+                                    const next = config.videoGenerateAudio === "true" ? "false" : "true";
+                                    onConfigChange(node.id, { generateAudio: next });
+                                    if (config.model) rememberVideoSettings({ model: config.model, ratio: node.metadata?.size ?? config.size, seconds: node.metadata?.seconds ?? config.videoSeconds, videoQuality: node.metadata?.vquality ?? config.vquality, generateAudio: next, watermark: node.metadata?.watermark ?? config.videoWatermark });
+                                }}
+                            >
+                                {config.videoGenerateAudio === "true" ? <Volume2 className="size-3.5 shrink-0" aria-hidden="true" /> : <VolumeX className="size-3.5 shrink-0" aria-hidden="true" />}
+                                <span>{config.videoGenerateAudio === "true" ? "有声" : "静音"}</span>
+                            </button>
+                        </Tooltip>
+                    ) : null}
                     <ReferenceToolsPopover
                         canAutoMention={canAutoMention}
                         autoLinkEnabled={autoLinkEnabled}
@@ -719,44 +741,20 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                             />
                             <CanvasVideoSettingsPopover
                                 config={config}
-                                taskConstraints={videoSettingsConstraints(config, {
-                                    imageCount: requirements.input?.imageCount,
-                                    characterCount: requirements.input?.characterCount,
-                                    videoCount: requirements.input?.videoCount,
-                                    audioCount: requirements.input?.audioCount,
-                                }, node.metadata)}
+                                taskConstraints={resolveCanvasVideoSettingsConstraints({
+                                    config,
+                                    node,
+                                    input: requirements.input,
+                                    preferredOperation: videoConstraintsOperation,
+                                    connectedImageNodeIds,
+                                })}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => {
                                     rememberVideoSettings(videoPreferencePatch(key, value));
                                     onConfigChange(node.id, videoConfigPatch(key, value));
                                 }}
                             >
-                                {h3Model ? <><CanvasH3Controls model={config.model} value={node.metadata?.videoH3Options} onChange={(videoH3Options) => onConfigChange(node.id, { videoH3Options })} /><CanvasH3UnsupportedFrames model={config.model} metadata={node.metadata} onChange={(patch) => onConfigChange(node.id, patch)} /></> : (requirements.input?.videoCount || 0) > 0 && (modelCapabilityConfigFor(config, config.model).video?.operations.includes("extend") || modelCapabilityConfigFor(config, config.model).video?.operations.includes("inpaint")) ? (
-                                    <div className="space-y-1.5 border-t pt-2.5" style={{ borderColor: theme.toolbar.border }}>
-                                        <div className="text-[var(--fs-tiny)] font-semibold" style={{ color: theme.node.muted }}>参考视频模式</div>
-                                        <div className="grid grid-cols-3 gap-1.5">
-                                            {([
-                                                { value: undefined, label: "参考生成" },
-                                                { value: "extend", label: "视频续写" },
-                                                { value: "inpaint", label: "视频局部修改" },
-                                            ] as const).map((item) => {
-                                                const active = (node.metadata?.videoEditOperation || undefined) === item.value;
-                                                return (
-                                                    <button
-                                                        key={item.label}
-                                                        type="button"
-                                                        className="h-8 cursor-pointer rounded-md px-1.5 text-[var(--fs-label)] font-medium transition-colors"
-                                                        style={{ background: active ? theme.toolbar.activeBg : theme.toolbar.itemHover, color: theme.node.text }}
-                                                        onMouseDown={(event) => event.stopPropagation()}
-                                                        onClick={() => onConfigChange(node.id, { videoEditOperation: item.value, size: item.value ? "adaptive" : node.metadata?.size })}
-                                                    >
-                                                        {item.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ) : null}
+                                {h3Model ? <><CanvasH3Controls model={config.model} value={node.metadata?.videoH3Options} onChange={(videoH3Options) => onConfigChange(node.id, { videoH3Options })} /><CanvasH3UnsupportedFrames model={config.model} metadata={node.metadata} onChange={(patch) => onConfigChange(node.id, patch)} /></> : null}
                             </CanvasVideoSettingsPopover>
                         </>
                     ) : mode === "audio" ? (
@@ -993,69 +991,4 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     );
 }
 
-function GenerationModeIcon({ mode }: { mode: CanvasNodeGenerationMode }) {
-    if (mode === "image") return <ImagePlus className="size-3" />;
-    if (mode === "video") return <Video className="size-3" />;
-    if (mode === "audio") return <Music2 className="size-3" />;
-    return <FileText className="size-3" />;
-}
-
-function modeDisplayName(mode: CanvasNodeGenerationMode) {
-    if (mode === "image") return "图片";
-    if (mode === "video") return "视频";
-    if (mode === "audio") return "音频";
-    return "文本";
-}
-
-function defaultMode(type: CanvasNodeData["type"]): CanvasNodeGenerationMode {
-    return type === CanvasNodeType.Text || type === CanvasNodeType.Skill ? "text" : type === CanvasNodeType.Video ? "video" : type === CanvasNodeType.Audio ? "audio" : "image";
-}
-
 export { buildNodeConfig };
-
-function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: boolean, hasTextContent: boolean, model = "") {
-    if (mode === "video") return "描述你想要生成的画面内容，可用 @ 引用图片、视频、音频或角色";
-    if (mode === "audio" && isDoubaoAudioVoiceOver(model)) return "填写完整朗读台词（例如：完整台词：“……”），并说明目标时长与氛围";
-    if (mode === "audio") return "描述你想要的音频效果，可用 @ 引用音频";
-    if (mode === "image") return hasImageContent ? "输入新提示词，重新生成当前图片" : "描述要生成的图片内容";
-    return hasTextContent ? "请输入你想要将本段文本修改成什么" : "请输入你想要生成的文本内容";
-}
-
-function imagePreferencePatch(key: keyof AiConfig, value: string) {
-    if (key === "size") return { ratio: value };
-    if (key === "quality") return { quality: value };
-    if (key === "count") return { count: String(Number(value) || 1) };
-    if (key === "transparentBackground") return { transparentBackground: value };
-    return {};
-}
-
-function videoPreferencePatch(key: keyof AiConfig, value: string) {
-    if (key === "size") return { ratio: value };
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "vquality") return { videoQuality: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoDraft") return { draft: value };
-    return {};
-}
-
-function videoConfigPatch(key: keyof AiConfig, value: string) {
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoDraft") return { draft: value };
-    if (key === "videoReturnLastFrame") return { returnLastFrame: value };
-    if (key === "videoArkPrivateAssetUpload") return { arkPrivateAssetUpload: value };
-    return { [key]: value };
-}
-
-function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
-    if (key === "audioVoice") return { audioVoice: value };
-    if (key === "audioFormat") return { audioFormat: value };
-    if (key === "audioSpeed") return { audioSpeed: value };
-    if (key === "audioPitch") return { audioPitch: value };
-    if (key === "audioVolume") return { audioVolume: value };
-    if (key === "audioInstructions") return { audioInstructions: value };
-    if (key === "audioLyrics") return { audioLyrics: value };
-    return { audioDurationSeconds: value };
-}

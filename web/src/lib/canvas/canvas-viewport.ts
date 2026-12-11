@@ -67,3 +67,47 @@ export function interpolateViewport(from: ViewportTransform, to: ViewportTransfo
         k: from.k + (to.k - from.k) * t,
     };
 }
+
+/**
+ * Director fly-to interpolation in world-center + log-scale space. Long
+ * cross-canvas flights dip slightly outward so node topology passes through
+ * the viewport instead of sliding in a straight line.
+ */
+export function interpolateViewportFlyTo(
+    from: ViewportTransform,
+    to: ViewportTransform,
+    progress: number,
+    viewportSize: CanvasViewportSize,
+    options: { arc?: boolean } = {},
+): ViewportTransform {
+    const clamped = Math.min(1, Math.max(0, progress));
+    if (clamped <= 0) return from;
+    if (clamped >= 1) return to;
+
+    const eased = clamped < 0.5 ? 4 * clamped * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
+    const width = Math.max(1, viewportSize.width);
+    const height = Math.max(1, viewportSize.height);
+    const fromK = Math.max(0.05, from.k);
+    const toK = Math.max(0.05, to.k);
+    const fromCenterX = (width / 2 - from.x) / fromK;
+    const fromCenterY = (height / 2 - from.y) / fromK;
+    const toCenterX = (width / 2 - to.x) / toK;
+    const toCenterY = (height / 2 - to.y) / toK;
+    const centerX = fromCenterX + (toCenterX - fromCenterX) * eased;
+    const centerY = fromCenterY + (toCenterY - fromCenterY) * eased;
+    const logK = Math.log(fromK) + (Math.log(toK) - Math.log(fromK)) * eased;
+    let k = Math.exp(logK);
+
+    if (options.arc) {
+        const minK = Math.min(fromK, toK);
+        const travelScreenPx = Math.hypot((toCenterX - fromCenterX) * minK, (toCenterY - fromCenterY) * minK);
+        const thresholdPx = Math.min(width, height) * 0.36;
+        if (travelScreenPx > thresholdPx) {
+            const normalized = (travelScreenPx - thresholdPx) / Math.max(width, height);
+            const dip = Math.min(0.36, normalized * 0.28);
+            k = Math.max(0.05, k * Math.exp(-dip * Math.sin(Math.PI * eased)));
+        }
+    }
+
+    return { x: width / 2 - centerX * k, y: height / 2 - centerY * k, k };
+}

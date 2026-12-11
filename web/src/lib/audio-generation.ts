@@ -346,6 +346,11 @@ export function resolveAudioSpeechSettings(
     };
 }
 
+export function audioSampleRateLabel(value: string | number) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return "";
+    return `${num / 1000} kHz`;
+}
 export function audioSettingsSummary(config: { model?: string; audioVoice?: string; audioFormat?: string; audioSpeed?: string; audioPitch?: string; audioVolume?: string; audioLyrics?: string; audioDurationSeconds?: string }) {
     const model = config.model || "";
     const profile = audioSpeechProfile(model);

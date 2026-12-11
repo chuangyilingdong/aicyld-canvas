@@ -54,7 +54,8 @@ func TestDesktopAssistantCredentialsAreSeparated(t *testing.T) {
 	if w := request("GET", "/ops", "", "", "", true); w.Code != 200 {
 		t.Fatalf("registered client needs no shell secret: %d %s", w.Code, w.Body.String())
 	}
-	for _, item := range []struct{ method, path string }{{"POST", "/ops/canvas.node.update"}, {"POST", "/ops/clients"}, {"POST", "/assistant/ui-session"}, {"POST", "/assistant/chat"}, {"PUT", "/canvas-projects/test"}} {
+	for _, item := range []struct{ method, path string }{{"POST", "/ops/canvas.node.update"}, {"POST", "/ops/clients"}, {"POST", "/assistant/ui-session"}, {"POST", "/assistant/turns"},
+		{"POST", "/assistant/chat"}, {"PUT", "/canvas-projects/test"}} {
 		if w := request(item.method, item.path, "", "", "", true); w.Code != 403 {
 			t.Fatalf("external client escaped capability at %s: %d", item.path, w.Code)
 		}
@@ -62,7 +63,7 @@ func TestDesktopAssistantCredentialsAreSeparated(t *testing.T) {
 	if w := request("POST", "/assistant/ui-session", "wails://wails", rt.LaunchToken(), rt.UIBootstrapToken(), true); w.Code != 403 {
 		t.Fatal("client header exchanged for UI identity")
 	}
-	w := request("OPTIONS", "/assistant/chat", "wails://wails", "", "", false)
+	w := request("OPTIONS", "/assistant/turns", "wails://wails", "", "", false)
 	if !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "X-Beeftv-Ui-Session") {
 		t.Fatal("native stream preflight omits UI session header")
 	}

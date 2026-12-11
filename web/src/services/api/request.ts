@@ -22,11 +22,12 @@ export class ApiError extends Error {
     readonly reason?: string;
     readonly details?: Record<string, unknown>;
     readonly requestId?: string;
+    readonly traceId?: string;
     readonly retryable: boolean;
     readonly retryAfterMs?: number;
     readonly cause?: unknown;
 
-    constructor(message: string, options: { status?: number; code?: number; reason?: string; details?: Record<string, unknown>; requestId?: string; retryable?: boolean; retryAfterMs?: number; cause?: unknown } = {}) {
+    constructor(message: string, options: { status?: number; code?: number; reason?: string; details?: Record<string, unknown>; requestId?: string; traceId?: string; retryable?: boolean; retryAfterMs?: number; cause?: unknown } = {}) {
         super(message);
         this.name = "ApiError";
         this.status = options.status;
@@ -34,6 +35,7 @@ export class ApiError extends Error {
         this.reason = options.reason;
         this.details = options.details;
         this.requestId = options.requestId;
+        this.traceId = options.traceId;
         this.retryable = options.reason === "local_credential_failed" || options.reason === "local_disk_full" ? false : options.retryable ?? isRetryableStatus(options.status ?? options.code);
         this.retryAfterMs = options.retryAfterMs;
         this.cause = options.cause;

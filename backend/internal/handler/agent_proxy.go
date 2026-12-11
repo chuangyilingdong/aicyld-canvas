@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"bufio"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -19,11 +17,12 @@ import (
 
 	"infinite-canvas/backend/internal/agentops"
 	"infinite-canvas/backend/internal/app"
+	"infinite-canvas/backend/internal/assistantrouting"
 	"infinite-canvas/backend/internal/assistantruntime"
-	"infinite-canvas/backend/internal/assistantturns"
 	"infinite-canvas/backend/internal/operations"
 	"infinite-canvas/backend/internal/skills"
 	httptransport "infinite-canvas/backend/internal/transport/http"
+	"infinite-canvas/backend/internal/workspacesettings"
 )
 
 // agentProxyMaxBody 限制转发体积；解析失败或超限都按真实失败返回。
@@ -98,8 +97,11 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 		return true
 	}
 
-	// 助手行为设置改变脚本确认方式，写入必须与助手入口共用同一套身份与只读校验。
-	RegisterAssistantSettingsRoutes(r, svc, guard)
+	// 设置与模型网关共享同一份存储实例，避免并发写入时各自缓存 revision。
+	workspacePreferences := workspacesettings.NewStore(svc.DataDir())
+	modelRoutes := assistantrouting.NewStore(svc.Database())
+	RegisterAssistantSettingsRoutes(r, svc, workspacePreferences, guard)
+	RegisterAssistantModelGatewayRoutes(r, svc, workspacePreferences, modelRoutes)
 
 	// hostOpsURL 用请求自身的 Host 推导操作层基址：桌面形态监听随机端口，猜端口会指向别处。
 	hostOpsURL := func(c *gin.Context) string { return "http://" + c.Request.Host + "/api" }
@@ -299,6 +301,8 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 	registerAssistantSkillContextRoutes(r, svc, guard, hostJSON)
 	registerAssistantContinuationRoutes(r, svc, guard)
 	registerAssistantSkillScriptRoutes(r, svc, host, guard, requireOwnedCanvas)
+	registerAssistantToolApprovalRoutes(r, svc, host, guard)
+	registerAssistantActiveSummaryRoute(r, svc, host, guard)
 	r.GET("/assistant/sessions", func(c *gin.Context) {
 		if !guard(c, false) {
 			return
@@ -535,206 +539,18 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 		ok(c, result)
 	})
 
-	r.POST("/assistant/chat", func(c *gin.Context) {
-		// Only failures before BeginAssistantTurn prove no business turn was admitted.
-		c.Header("X-Beeftv-Turn-Admission", "rejected")
-		if !guard(c, true) {
-			return
-		}
-		if host == nil || host.Endpoint() == "" {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"code": http.StatusServiceUnavailable, "reason": "host_unreachable",
-				"msg": "内置创作助手宿主未运行"})
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(c.Request.Body, agentProxyMaxBody+1))
-		if err != nil {
-			fail(c, http.StatusBadRequest, app.BadAuthRequest("请求体读取失败"))
-			return
-		}
-		if int64(len(body)) > agentProxyMaxBody {
-			fail(c, http.StatusRequestEntityTooLarge, app.BadAuthRequest("请求体超过限制"))
-			return
-		}
-		var payload struct {
-			PermissionMode  string                    `json:"permissionMode"`
-			CanvasID        string                    `json:"canvasId"`
-			Message         string                    `json:"message"`
-			SelectedNodeIDs []string                  `json:"selectedNodeIds"`
-			SessionID       string                    `json:"sessionId"`
-			RequestID       *string                   `json:"requestId"`
-			References      []assistantReference      `json:"references"`
-			Attachments     []app.AssistantAttachment `json:"attachments"`
-			Skills          []skills.Pin              `json:"skills"`
-		}
-		if err := json.Unmarshal(body, &payload); err != nil || strings.TrimSpace(payload.CanvasID) == "" || (strings.TrimSpace(payload.Message) == "" && len(payload.Attachments) == 0) {
-			fail(c, http.StatusBadRequest, app.BadAuthRequest("canvasId 与 message 必填"))
-			return
-		}
-		// requestId 只是这次发送的停止与重发键，由宿主按会话去重；回合身份与授权仍由下面生成的 turnId 决定。
-		if payload.RequestID != nil && !assistantRequestIDPattern.MatchString(*payload.RequestID) {
-			fail(c, http.StatusBadRequest, app.BadAuthRequest("requestId 无效"))
-			return
-		}
-		canvasRaw, allowed := requireOwnedCanvas(c, payload.CanvasID)
-		if !allowed {
-			return
-		}
-		// Automatic continuation turns are started only by the backend worker.
-		// A client-supplied continuationId is never read here.
-		if !stopAssistantContinuationsForIntent(c, svc, host, payload.CanvasID, payload.SessionID) {
-			return
-		}
-		if !assistantturns.ValidMode(payload.PermissionMode) {
-			fail(c, http.StatusBadRequest, app.BadAuthRequest("助手权限无效"))
-			return
-		}
-		if err := svc.ValidateAssistantAttachments(c.GetString("agentUserId"), payload.CanvasID, payload.Attachments); err != nil {
-			fail(c, http.StatusBadRequest, app.BadAuthRequest(err.Error()))
-			return
-		}
-		for _, attachment := range payload.Attachments {
-			if attachment.AssetID != "" {
-				payload.References = append(payload.References, assistantReference{Kind: "asset", ID: attachment.AssetID})
-			}
-		}
-		// 额外素材/画布引用必须由界面明确请求：这里校验归属，校验不过就整轮拒绝，
-		// 不把「模型说可以读」当成授权。
-		references, refErr := normalizeAssistantReferences(svc, c.GetString("agentUserId"), payload.References)
-		if refErr != nil {
-			fail(c, http.StatusBadRequest, app.BadAuthRequest(refErr.Error()))
-			return
-		}
-		// 选中对象必须真的属于该画布，否则拒绝（不能借选中绕过 scope）。
-		if len(payload.SelectedNodeIDs) > 0 {
-			var canvasDoc struct {
-				Nodes []struct {
-					ID string `json:"id"`
-				} `json:"nodes"`
-			}
-			if err := json.Unmarshal(canvasRaw, &canvasDoc); err != nil {
-				fail(c, http.StatusInternalServerError, app.BadAuthRequest("画布内容无法解析"))
-				return
-			}
-			owned := make(map[string]bool, len(canvasDoc.Nodes))
-			for _, node := range canvasDoc.Nodes {
-				owned[node.ID] = true
-			}
-			for _, id := range payload.SelectedNodeIDs {
-				if !owned[id] {
-					fail(c, http.StatusBadRequest, app.BadAuthRequest("选中的对象不属于当前画布: "+id))
-					return
-				}
-			}
-		}
-		// 轮前快照在转发之前就落盘：宿主没有画布持久化通道，这个前提只能由后端建立，
-		// 否则撤销会拿不到「这轮开始之前」的文档。范围也只在这里验证并持久化：
-		// 之后的操作入口按这条记录读授权，宿主与模型都无法自报。
-		turnID := newTurnID()
-		pins, pinErr := svc.ValidateAgentSkills(c.GetString("agentUserId"), payload.Skills)
-		if pinErr != nil {
-			failService(c, pinErr)
-			return
-		}
-		input := assistantTurnInput(payload.SelectedNodeIDs, references)
-		input.PermissionMode = assistantturns.Mode(payload.PermissionMode)
-		input.SkillPins = pins
-		c.Header("X-Beeftv-Turn-Admission", "unknown")
-		revisionBefore, snapshotErr := svc.BeginAssistantTurn(c.GetString("agentUserId"), payload.CanvasID, turnID, input)
-		if snapshotErr != nil {
-			// No request has reached the host, even if saving the turn snapshot
-			// failed ambiguously. There can be no model or operation to recover.
-			c.Header("X-Beeftv-Turn-Admission", "rejected")
-			failService(c, snapshotErr)
-			return
-		}
-		c.Header("X-Beeftv-Turn-Admission", "admitted")
-		// 回合状态由自己的回执结算，和浏览器流是两件事：无论下面走哪条返回路径
-		// （宿主不可达、宿主拒绝、浏览器中途断开、正常结束），都已经落地的操作都要可追溯。
-		settle := false
-		defer func() {
-			if settle {
-				settleAssistantTurn(turnID, svc)
-			}
-		}()
-		forwarded, err := withTurnEnvelope(body, turnID, revisionBefore, references)
-		if err == nil {
-			var trusted map[string]any
-			_ = json.Unmarshal(forwarded, &trusted)
-			trusted["permissionMode"] = input.PermissionMode
-			// Display identity comes only from the backend worker's claimed receipt;
-			// never forward a client key ignored by struct decoding.
-			delete(trusted, "continuationId")
-			forwarded, err = json.Marshal(trusted)
-		}
-		if err != nil {
-			settle = true
-			fail(c, http.StatusBadRequest, app.BadAuthRequest("请求体不是合法 JSON"))
-			return
-		}
-		// 上游请求与浏览器连接解耦：用户中途关页面/点停止不能让已经落地的写入丢掉回合归属。
-		upstream, err := host.NewChildRequest(context.WithoutCancel(c.Request.Context()), http.MethodPost, "/chat",
-			strings.NewReader(string(forwarded)))
-		if err != nil {
-			settle = true
-			c.JSON(http.StatusServiceUnavailable, gin.H{"code": http.StatusServiceUnavailable, "reason": "host_unreachable",
-				"msg": "内置创作助手宿主未运行"})
-			return
-		}
-		upstream.Header.Set("Content-Type", "application/json")
-		resp, err := client.Do(upstream)
-		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"code": http.StatusServiceUnavailable, "reason": "host_unreachable",
-				"msg": "内置创作助手宿主未运行"})
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode/100 != 2 {
-			settle = true
-			// 宿主拒绝这次对话时没有流可转：按统一失败信封回，reason 保持宿主给的机器可读原因。
-			payload, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
-			var rejection struct {
-				Reason string `json:"reason"`
-			}
-			_ = json.Unmarshal(payload, &rejection)
-			reason := strings.TrimSpace(rejection.Reason)
-			// The host can prove it rejected the body before reading a turn or
-			// executing any operation. Preserve uncertainty for other failures.
-			if resp.StatusCode == http.StatusRequestEntityTooLarge && reason == "body_too_large" {
-				c.Header("X-Beeftv-Turn-Admission", "rejected")
-			}
-			if reason == "" {
-				reason = "host_unreachable"
-			}
-			c.JSON(resp.StatusCode, gin.H{"code": resp.StatusCode, "reason": reason, "msg": "内置创作助手宿主拒绝了这次对话"})
-			return
-		}
-		c.Status(resp.StatusCode)
-		c.Header("Content-Type", resp.Header.Get("Content-Type"))
-		c.Writer.WriteHeaderNow()
-		// 按行转发 NDJSON：写不回浏览器只停止转发，不停止读取与回合结算。
-		reader := bufio.NewReaderSize(resp.Body, 32<<10)
-		clientGone := false
-		for {
-			line, readErr := reader.ReadBytes('\n')
-			// EOF is an observer failure, not proof that the durable task ended.
-			// A matching terminal receipt or the host-only completion endpoint settles.
-			if assistantTerminalLine(line, turnID) {
-				settle = true
-			}
-			line = assistantOutputsLine(line, svc, c.GetString("agentUserId"), payload.CanvasID, turnID)
-			if len(line) > 0 && !clientGone {
-				if _, writeErr := c.Writer.Write(line); writeErr != nil {
-					clientGone = true
-				} else {
-					c.Writer.Flush()
-				}
-			}
-			if readErr != nil {
-				return
-			}
-		}
-	})
-
+	turnProxy := &assistantTurnProxy{
+		service:              svc,
+		host:                 host,
+		guard:                guard,
+		ownedCanvas:          requireOwnedCanvas,
+		workspacePreferences: workspacePreferences,
+		modelRoutes:          modelRoutes,
+		client:               client,
+	}
+	r.POST("/assistant/turns", turnProxy.Submit)
+	r.GET("/assistant/turns/:turnId/stream", turnProxy.Stream)
+	r.POST("/assistant/chat", turnProxy.Chat)
 	r.POST("/assistant/cancel", func(c *gin.Context) {
 		if !guard(c, true) {
 			return
@@ -831,7 +647,7 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 			failService(c, pinErr)
 			return
 		}
-		if len(refs) > 0 || len(pins) > 0 {
+		if len(refs) > 0 || len(pins) > 0 || len(payload.Attachments) > 0 {
 			if missingAssistantHost(c, host) {
 				return
 			}
@@ -857,7 +673,7 @@ func RegisterAgentProxyRoutes(r gin.IRouter, svc *app.Service, clients *agentops
 				fail(c, http.StatusConflict, app.BadAuthRequest("这一轮已经结束，请发送新消息"))
 				return
 			}
-			input := assistantTurnInput(nil, refs)
+			input := assistantTurnInputWithAttachments(nil, refs, payload.Attachments)
 			input.SkillPins = pins
 			if err := svc.AssistantTurns().Extend(c.GetString("agentUserId"), payload.CanvasID, active.TurnID, input); err != nil {
 				failService(c, err)

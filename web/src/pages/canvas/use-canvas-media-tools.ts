@@ -32,6 +32,7 @@ import type { StartCanvasUploadStatus } from "./use-canvas-upload";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 import { useCanvasVideoTools, type UseCanvasVideoToolsOptions } from "./use-canvas-video-tools";
 import { useCanvasImageTools, type UseCanvasImageToolsOptions } from "./use-canvas-image-tools";
+import { useCanvasSeedAudioTools } from "./use-canvas-seed-audio-tools";
 
 export { useCanvasVideoTools, type UseCanvasVideoToolsOptions };
 export { useCanvasImageTools, type UseCanvasImageToolsOptions };
@@ -70,6 +71,7 @@ export function useCanvasMediaTools({
     const { message, modal } = App.useApp();
     const [panoramaConfigNodeId, setPanoramaConfigNodeId] = useState<string | null>(null);
     const [subtitleEraseNodeId, setSubtitleEraseNodeId] = useState<string | null>(null);
+    const [audioModeNodeId, setAudioModeNodeId] = useState<string | null>(null);
     const projectIdRef = useRef(projectId);
     const depthObserversRef = useRef(new Set<AbortController>());
     projectIdRef.current = projectId;
@@ -79,6 +81,7 @@ export function useCanvasMediaTools({
     useEffect(() => {
         setPanoramaConfigNodeId(null);
         setSubtitleEraseNodeId(null);
+        setAudioModeNodeId(null);
     }, [projectId]);
 
     useEffect(() => () => {
@@ -413,6 +416,20 @@ export function useCanvasMediaTools({
         modal,
     });
 
+    const { clearDeletedSeedAudioNodes, ...seedAudioTools } = useCanvasSeedAudioTools({
+        projectId,
+        projectIdRef,
+        nodesRef,
+        connectionsRef,
+        setNodes,
+        setConnections,
+        startGenerationRequest,
+        finishGenerationRequest,
+        bindGenerationTask,
+        persistMediaNodes,
+        message,
+    });
+
     const { clearDeletedImageNodes, ...imageTools } = useCanvasImageTools({
         pageUi,
         projectId,
@@ -434,9 +451,11 @@ export function useCanvasMediaTools({
         const clear = (current: string | null) => (current && removedIds.has(current) ? null : current);
         clearDeletedImageNodes(removedIds);
         clearDeletedVideoNodes(removedIds);
+        clearDeletedSeedAudioNodes(removedIds);
         setPanoramaConfigNodeId(clear);
         setSubtitleEraseNodeId(clear);
-    }, [clearDeletedImageNodes, clearDeletedVideoNodes]);
+        setAudioModeNodeId(clear);
+    }, [clearDeletedImageNodes, clearDeletedSeedAudioNodes, clearDeletedVideoNodes]);
 
     return {
         clearDeletedNodes,
@@ -448,6 +467,9 @@ export function useCanvasMediaTools({
         recoverVideoSubtitleErase,
         subtitleEraseNodeId,
         setSubtitleEraseNodeId,
+        openAudioMode: (node: CanvasNodeData) => setAudioModeNodeId(node.id),
+        audioModeNodeId,
+        setAudioModeNodeId,
         openPanoramaConfig,
         createPanoramaViewerWithConfig,
         addPanoramaCaptureNode,
@@ -455,5 +477,6 @@ export function useCanvasMediaTools({
         setPanoramaConfigNodeId,
         ...imageTools,
         ...videoTools,
+        ...seedAudioTools,
     };
 }

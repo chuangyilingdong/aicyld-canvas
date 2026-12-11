@@ -48,7 +48,8 @@ beforeAll(async () => {
         if (path.endsWith("/assistant/status")) return ok({ available: true, model: { id: saved.assistantModel.split("::")[1], channelId: "beefapi" } });
         if (path.endsWith("/assistant/history")) return ok({ sessionId: "s1", turns: [] });
         if (path.endsWith("/assistant/sessions")) return ok({ sessionId: "s1", sessions: [] });
-        if (path.endsWith("/assistant/chat")) { submitted.push(saved.assistantModel); return new Response(JSON.stringify({ type: "turn_end", turnId: "t1", reply: "synthetic", toolCalls: [], proposals: [] }) + "\n"); }
+        if (path.endsWith("/assistant/turns") && req.method === "POST") { submitted.push(saved.assistantModel); return ok({ turnId: "t1", sessionId: "s1", status: "running" }); }
+        if (path.includes("/assistant/turns/") && path.endsWith("/stream")) return new Response(JSON.stringify({ type: "turn_end", turnId: "t1", reply: "synthetic", toolCalls: [], proposals: [] }) + "\n", { headers: { "content-type": "application/x-ndjson" } });
         if (path.startsWith("/api/")) return ok({});
         return new Response('<html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/harness.css"><div id="root"></div><script type="module" src="/harness.js"></script></html>', { headers: { "Content-Type": "text/html" } });
     } });
@@ -116,7 +117,7 @@ test("picker keyboard selection persists, respects busy and fits both themes at 
     await page.goto(server.url.toString());
     const picker = page.getByRole("combobox", { name: "助手模型" });
     await picker.focus(); await picker.press("ArrowDown");
-    expect(await page.locator('.ant-select-item-option-content').allTextContents()).toEqual(["gpt-6-astra", "claude-opus-5-5", "deepseek-v4.1-flash", "glm-5.3"]);
+    expect(await page.locator('.ant-select-item-option-content').allTextContents()).toEqual(["gpt-6-astra", "claude-opus-5-5", "DeepSeek V4.1 Flash", "glm-5.3"]);
     await picker.press("ArrowUp"); await picker.press("Enter");
     await page.waitForTimeout(100);
     expect(saved.assistantModel).toBe("beefapi::gpt-6-astra");

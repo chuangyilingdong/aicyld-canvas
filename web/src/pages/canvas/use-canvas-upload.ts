@@ -30,9 +30,9 @@ import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type Positi
 import type { TimelineDirectMedia } from "@/types/timeline";
 import type { CanvasUploadStatus } from "./canvas-project-feedback";
 import { runOwnedCanvasCreatedNodes, useCanvasOwnerLifetime } from "./canvas-owner-epoch";
+import { runCanvasUploadsWithConcurrency } from "./canvas-upload-concurrency";
 import { createOwnedCanvasUploadGuard, persistOwnedCanvasUploadNode, shouldSuppressOwnedCanvasCallback } from "./canvas-upload-ownership";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
-
 type UseCanvasUploadOptions = {
     pageUi: CanvasPageUiStoreHook;
     canvasId: string;
@@ -499,18 +499,17 @@ export function useCanvasUpload({
         const center = uploadTarget?.position || getCanvasCenter();
         const columns = Math.min(BATCH_UPLOAD_COLUMNS, supportedFiles.length);
         const originX = center.x - ((columns - 1) * BATCH_UPLOAD_COLUMN_GAP) / 2;
-        const createdIds: string[] = [];
-        for (let index = 0; index < supportedFiles.length; index += 1) {
-            if (!current()) return false;
-            const file = supportedFiles[index];
+        const createdIdsByIndex: Array<string | null> = new Array(supportedFiles.length).fill(null);
+        await runCanvasUploadsWithConcurrency(supportedFiles, async (file, index) => {
+            if (!current()) return;
             const position = {
                 x: originX + (index % columns) * BATCH_UPLOAD_COLUMN_GAP,
                 y: center.y + Math.floor(index / columns) * BATCH_UPLOAD_ROW_GAP,
             };
-            const createdId = await createFileNode(file, position);
-            if (!current()) return false;
-            if (createdId) createdIds.push(createdId);
-        }
+            createdIdsByIndex[index] = (await createFileNode(file, position)) || null;
+        });
+        if (!current()) return false;
+        const createdIds = createdIdsByIndex.filter((id): id is string => Boolean(id));
         if (!createdIds.length || !current()) return false;
         let linkedReferenceCount = 0;
         if (uploadTarget?.referenceToNodeId) {
@@ -585,13 +584,13 @@ export function useCanvasUpload({
             message.warning("请选择视频、MP3 或 WAV 文件");
             return [];
         }
-        const created: TimelineDirectMedia[] = [];
-        for (const file of supportedFiles) {
-            if (!guard.alive()) return [];
+        const createdByIndex: Array<TimelineDirectMedia | null> = new Array(supportedFiles.length).fill(null);
+        await runCanvasUploadsWithConcurrency(supportedFiles, async (file, index) => {
+            if (!guard.alive()) return;
             try {
                 if (isAudioFile(file)) {
                     const audio = await uploadMediaFile(file, "audio");
-                    if (!guard.alive()) return [];
+                    if (!guard.alive()) return;
                     const media: TimelineDirectMedia = {
                         id: `audio-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                         kind: "audio",
@@ -603,11 +602,11 @@ export function useCanvasUpload({
                         mimeType: audio.mimeType,
                     };
                     media.assetId = await persistTimelineMedia(media, guard.signal);
-                    if (!guard.alive()) return [];
-                    created.push(media);
+                    if (!guard.alive()) return;
+                    createdByIndex[index] = media;
                 } else {
                     const video = await uploadMediaFile(file, "video");
-                    if (!guard.alive()) return [];
+                    if (!guard.alive()) return;
                     const media: TimelineDirectMedia = {
                         id: `video-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                         kind: "video",
@@ -621,15 +620,16 @@ export function useCanvasUpload({
                         mimeType: video.mimeType,
                     };
                     media.assetId = await persistTimelineMedia(media, guard.signal);
-                    if (!guard.alive()) return [];
-                    created.push(media);
+                    if (!guard.alive()) return;
+                    createdByIndex[index] = media;
                 }
             } catch (error) {
-                if (guard.suppress(error)) return [];
+                if (guard.suppress(error)) return;
                 message.error(error instanceof Error ? `素材上传失败：${error.message}` : "素材上传失败");
             }
-        }
+        });
         if (!guard.alive()) return [];
+        const created = createdByIndex.filter((media): media is TimelineDirectMedia => Boolean(media));
         if (created.length) message.success(`已上传 ${created.length} 个素材到时间线`);
         return created;
     }, [canvasId, lifetime, message, mountedRef, persistTimelineMedia]);

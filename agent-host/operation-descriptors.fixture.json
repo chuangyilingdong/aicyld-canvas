@@ -374,6 +374,10 @@
           "maxItems": 24,
           "description": "本批生成的节点（每批≤24，超出分批提案）；nodeIds 只列已就绪首批"
         },
+        "regenerate": {
+          "type": "boolean",
+          "description": "true 表示原地重做已有结束结果"
+        },
         "note": {
           "type": "string"
         }
@@ -1938,6 +1942,87 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.video.add_label",
+    "category": "media",
+    "summary": "给画布视频节点免费添加本地合规标识角标（如「AI生成」「AI创作」「AI辅助制作」），并自动在画布上创建新的就绪视频节点（不修改原视频）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nodeId": {
+          "description": "源视频节点 ID",
+          "type": "string"
+        },
+        "opacity": {
+          "description": "透明度（0.2–1.0），默认 0.78",
+          "maximum": 1,
+          "minimum": 0.2,
+          "type": "number"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "position": {
+          "description": "角标位置，默认 top-right",
+          "enum": [
+            "top-left",
+            "top-right",
+            "bottom-left",
+            "bottom-right"
+          ],
+          "type": "string"
+        },
+        "scale": {
+          "description": "字号档位：sm（默认）、md、lg",
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "type": "string"
+        },
+        "style": {
+          "description": "角标样式：pill 半透明胶囊（默认）、minimal 轻描边文字",
+          "enum": [
+            "pill",
+            "minimal"
+          ],
+          "type": "string"
+        },
+        "text": {
+          "description": "合规标识文案，默认「AI生成」（常用：AI生成、AI创作、AI辅助制作）",
+          "maxLength": 40,
+          "type": "string"
+        },
+        "title": {
+          "description": "可选自定义新视频节点标题",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeId",
+        "expectedRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
     "id": "canvas.video.extract_frames",
     "category": "media",
     "summary": "从画布视频节点免费抽帧（首帧、尾帧或指定时间点画面），并自动在画布上创建就绪图片节点（供首尾帧或反向接镜使用）",
@@ -2160,6 +2245,90 @@
     ],
     "replay": "safe",
     "submitsGeneration": true
+  },
+  {
+    "id": "canvas.video.split_shots",
+    "category": "media",
+    "summary": "程序化自动拆镜（免费本地 FFmpeg）：按自动去抖切点或显式 cutsMs 把画布视频拆成独立分镜子视频、代表关键帧与结构化分镜表节点（适合爆款复刻拆片、路线 B 动作迁移参考与路线 C 局部换装换人）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "createKeyframes": {
+          "description": "是否为每镜提取一张代表关键帧图片节点放上画布（默认 true）",
+          "type": "boolean"
+        },
+        "createStoryboard": {
+          "description": "是否自动生成已填好时长、时间码与分镜素材绑定的结构化分镜表节点（默认 true）",
+          "type": "boolean"
+        },
+        "createVideoClips": {
+          "description": "是否把每镜切成独立可播放 MP4 视频节点放上画布（默认 true，供动作迁移/局部替换直接引用）",
+          "type": "boolean"
+        },
+        "cutsMs": {
+          "description": "可选，显式毫秒切点数组（例如 [5000,10000,15000]）；省略则自动运行本地 FFmpeg 切点检测并去抖合并闪白噪点",
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 19,
+          "minItems": 1,
+          "type": "array"
+        },
+        "expectedRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxShots": {
+          "description": "最多拆分镜头数（2–20，默认 12），超出时自动合并最短相邻镜头",
+          "maximum": 20,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "minShotMs": {
+          "description": "最短单镜毫秒数（500–10000，默认 1500），自动合并闪白/雷电引起的连续误切点",
+          "maximum": 10000,
+          "minimum": 500,
+          "type": "integer"
+        },
+        "nodeId": {
+          "description": "源视频节点 ID",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "sceneThreshold": {
+          "description": "自动切点敏感度阈值（0.1–0.9，默认 0.30；动作快切可调低至 0.25）",
+          "maximum": 0.9,
+          "minimum": 0.1,
+          "type": "number"
+        },
+        "storyboardTitle": {
+          "description": "可选分镜表标题，默认「\u003c源视频名\u003e · 自动拆镜分镜表」",
+          "maxLength": 80,
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeId",
+        "expectedRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
   },
   {
     "id": "conversation.message.attach",
@@ -2409,7 +2578,7 @@
   {
     "id": "media.review",
     "category": "media",
-    "summary": "用独立多模态审片模型检查指定区间（可能收费，最多15秒）",
+    "summary": "独立多模态审片（可能收费，≤15秒；video 模式优先合看画面与内嵌音轨，若模型未读到音轨或需专门听台词/音效/配乐可对同区间补调 mode=audio）",
     "readOnly": true,
     "scope": "canvas",
     "params": {

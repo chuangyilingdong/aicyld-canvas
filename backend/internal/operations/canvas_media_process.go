@@ -135,7 +135,8 @@ func opCanvasMediaUpscale(ctx *Context, raw json.RawMessage) (any, error) {
 	if args.ExpectedRevision == nil {
 		return nil, InvalidArg("missing_expected_revision", "正式提交必须提供 expectedRevision")
 	}
-	release, settle, err := authorizePaidMediaProcess(ctx, args.CanvasID, model.MandateKindMediaUpscale, quotePoints(quote), quoteCNY(quote))
+	targetDigest := mediaUpscaleTargetDigest(args.CanvasID, args.NodeID, resourceID, request)
+	release, settle, err := authorizePaidMediaProcess(ctx, args.CanvasID, args.NodeID, "canvas.media.upscale", model.MandateKindMediaUpscale, quotePoints(quote), quoteCNY(quote), targetDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,8 @@ func opCanvasVideoSmartErase(ctx *Context, raw json.RawMessage) (any, error) {
 		return nil, InvalidArg("missing_expected_revision", "正式提交必须提供 expectedRevision")
 	}
 	eraseKind := model.MandateKindMediaErase
-	release, settle, err := authorizePaidMediaProcess(ctx, args.CanvasID, eraseKind, quotePoints(quote), quoteCNY(quote))
+	targetDigest := videoSmartEraseTargetDigest(args.CanvasID, args.NodeID, resourceID, request)
+	release, settle, err := authorizePaidMediaProcess(ctx, args.CanvasID, args.NodeID, "canvas.video.smart_erase", eraseKind, quotePoints(quote), quoteCNY(quote), targetDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -307,8 +309,39 @@ func quotePoints(quote map[string]any) int {
 	return 0
 }
 
-func authorizePaidMediaProcess(ctx *Context, canvasID, kind string, quotedPoints int, quotedCNY float64) (func(), func(string) error, error) {
+func mediaUpscaleTargetDigest(canvasID, nodeID, resourceID string, req topaz.Request) string {
+	return ComputeApprovalTargetDigest("canvas.media.upscale", canvasID, []string{nodeID}, map[string]any{
+		"resourceId": resourceID, "mode": req.Mode, "model": req.Model, "scale": req.Scale,
+		"targetShortEdge": req.TargetShortEdge, "outputFormat": req.OutputFormat,
+		"enhancementStrength": req.EnhancementStrength,
+	})
+}
+
+func videoSmartEraseTargetDigest(canvasID, nodeID, resourceID string, req generation.SubtitleEraseRequest) string {
+	params := map[string]any{
+		"resourceId": resourceID, "eraseType": req.EraseType, "eraseMethod": req.EraseMethod,
+		"subtitleModel": req.SubtitleModel, "watermarkModel": req.WatermarkModel, "privacyModel": req.PrivacyModel,
+		"privacyTargets": req.PrivacyTargets, "ocrExtract": req.OCRExtract, "subtitleLang": req.SubtitleLang,
+		"subtitleFormat": req.SubtitleFormat, "translate": req.Translate, "translateDstLang": req.TranslateDstLang,
+	}
+	if req.Region != nil {
+		params["region"] = req.Region
+	}
+	return ComputeApprovalTargetDigest("canvas.video.smart_erase", canvasID, []string{nodeID}, params)
+}
+
+func authorizePaidMediaProcess(ctx *Context, canvasID, sourceNodeID, opName, kind string, quotedPoints int, quotedCNY float64, targetDigest string) (func(), func(string) error, error) {
 	if ctx.Caller.Kind == CallerAssistant && ctx.Caller.EffectiveApprovalMode() == ApprovalModeAsk {
+		if approval, consumeErr := ConsumeApprovedToolApprovalForCallInTx(
+			ctx.DB(), ctx.UserID, canvasID, ctx.TurnID, strings.TrimSpace(ctx.OperationID), opName,
+			[]string{strings.TrimSpace(sourceNodeID)}, targetDigest,
+		); consumeErr != nil {
+			return nil, nil, consumeErr
+		} else if approval != nil {
+			// A single-call approval is itself the paid authorization. Do not
+			// require an unrelated production budget pack after it is consumed.
+			return nil, nil, nil
+		}
 		service := mandate.New(ctx.DB())
 		reservation, err := service.Reserve(ctx.Context, ctx.UserID, canvasID, "", kind, quotedPoints, ctx.OperationID)
 		if err != nil {

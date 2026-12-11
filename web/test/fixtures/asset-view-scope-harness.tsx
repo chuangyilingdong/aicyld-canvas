@@ -78,7 +78,7 @@ function Harness() {
                 remoteLibrary
                 items={[]}
                 mediaKinds={["image", "video", "audio", "text"]}
-                categoryLabels={{ all: "全部素材", image: "图片" }}
+                categoryLabels={{ all: "全部素材", image: "图片", character: "角色", material: "素材" }}
                 eyebrow="账号世代夹具"
                 title="素材选择"
                 confirmLabel={() => "确认选用"}

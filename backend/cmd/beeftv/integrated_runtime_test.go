@@ -37,7 +37,10 @@ func TestCLIAndMCPAgainstIsolatedIntegratedRuntime(t *testing.T) {
 	start := func() {
 		t.Helper()
 		var err error
-		runtime, err = bootstrap.Open(context.Background(), bootstrap.Config{Profile: bootstrap.ProfileServer, DataDir: dataDir, ListenAddr: "127.0.0.1:0", AutoMigrate: true, ShutdownTimeout: 5 * time.Second})
+		// This acceptance test exercises CLI and MCP transport against a shared
+		// SQLite workspace. Background recovery scans compete for its single
+		// connection and are unrelated to the protocol behavior under test.
+		runtime, err = bootstrap.Open(context.Background(), bootstrap.Config{Profile: bootstrap.ProfileServer, DataDir: dataDir, ListenAddr: "127.0.0.1:0", AutoMigrate: true, DisableWorkers: true, ShutdownTimeout: 5 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

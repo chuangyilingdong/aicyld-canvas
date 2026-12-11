@@ -14,6 +14,7 @@ import { useCanvasGenerationQuote } from "@/hooks/use-canvas-generation-quote";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData, type CanvasWorkspaceMode, type ViewportTransform } from "@/types/canvas";
+import { canvasVideoCreativeToolOptions, type CanvasVideoCreativeOperation } from "@/lib/canvas/video-creative-tools";
 import { buildImageToolbarTools } from "./canvas-image-toolbar-tools";
 import { CanvasGridSplitPicker } from "./canvas-grid-split-picker";
 import { resolveMediaNodeSettingsTools, resolveVideoToolbarSections, type ToolbarTool } from "./canvas-video-toolbar-tools";
@@ -30,6 +31,7 @@ type CanvasNodeToolbarProps = {
     onIncreaseFont: (node: CanvasNodeData) => void;
     onToggleDialog: (node: CanvasNodeData) => void;
     onAnnotate: (node: CanvasNodeData) => void;
+    onColorGrade?: (node: CanvasNodeData) => void;
     onGenerateImage: (node: CanvasNodeData) => void;
     onUpload: (node: CanvasNodeData) => void;
     onDownload: (node: CanvasNodeData) => void;
@@ -42,19 +44,25 @@ type CanvasNodeToolbarProps = {
     onUpscale: (node: CanvasNodeData) => void;
     onSuperResolve: (node: CanvasNodeData) => void;
     onDraftToFinal?: (node: CanvasNodeData) => void;
-    onVideoEditOperation?: (node: CanvasNodeData, operation: "extend" | "inpaint") => void;
+    onVideoEditOperation?: (node: CanvasNodeData, operation: CanvasVideoCreativeOperation) => void;
     onAngle: (node: CanvasNodeData) => void;
     onLighting: (node: CanvasNodeData) => void;
     onPanorama: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onExtractVideoFrames: (node: CanvasNodeData, preset?: "current" | "first" | "last") => void;
     onExtractAudioFromVideo: (node: CanvasNodeData) => void;
+    onSplitVideoShots?: (node: CanvasNodeData) => void;
     onTrimVideoSegments: (node: CanvasNodeData) => void;
     onSubtitleErase: (node: CanvasNodeData) => void;
+    onAudioProcessing?: (node: CanvasNodeData) => void;
+    onStemSeparation?: (node: CanvasNodeData) => void;
+    onVideoDubbing?: (node: CanvasNodeData) => void;
+    onVideoTranslation?: (node: CanvasNodeData) => void;
     onSubtitles: (node: CanvasNodeData) => void;
     onTimeline: (node: CanvasNodeData) => void;
     extractingVideoFrames: boolean;
     extractingAudio: boolean;
+    splittingVideoShots?: boolean;
     trimmingVideo: boolean;
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
@@ -76,6 +84,7 @@ export function CanvasNodeToolbar({
     onIncreaseFont,
     onToggleDialog,
     onAnnotate,
+    onColorGrade,
     onGenerateImage,
     onUpload,
     onDownload,
@@ -95,12 +104,18 @@ export function CanvasNodeToolbar({
     onViewImage,
     onExtractVideoFrames,
     onExtractAudioFromVideo,
+    onSplitVideoShots,
     onTrimVideoSegments,
     onSubtitleErase,
+    onAudioProcessing,
+    onStemSeparation,
+    onVideoDubbing,
+    onVideoTranslation,
     onSubtitles,
     onTimeline,
     extractingVideoFrames,
     extractingAudio,
+    splittingVideoShots = false,
     trimmingVideo,
     onReversePrompt,
     onRetry,
@@ -227,6 +242,7 @@ export function CanvasNodeToolbar({
         onUpload,
         onToggleFreeResize,
         onAnnotate,
+        onColorGrade,
         onMaskEdit,
         onEmotion,
         onPortraitTexture,
@@ -266,9 +282,14 @@ export function CanvasNodeToolbar({
         onNodeViewImage: onViewImage,
         onNodeExtractVideoFrames: onExtractVideoFrames,
         onNodeExtractAudioFromVideo: onExtractAudioFromVideo,
+        onNodeSplitVideoShots: onSplitVideoShots,
         onNodeTrimVideoSegments: onTrimVideoSegments,
         onNodeCropVideo: onCrop,
         onNodeSubtitleErase: onSubtitleErase,
+        onNodeAudioProcessing: onAudioProcessing ?? (() => {}),
+        onNodeStemSeparation: onStemSeparation ?? (() => {}),
+        onNodeVideoDubbing: onVideoDubbing ?? (() => {}),
+        onNodeVideoTranslation: onVideoTranslation ?? (() => {}),
         onNodeReversePrompt: onReversePrompt,
         onNodeToggleFreeResize: onToggleFreeResize,
         onNodeSubtitles: onSubtitles,
@@ -290,6 +311,7 @@ export function CanvasNodeToolbar({
         nodeMetadata: node.metadata,
         extractingVideoFrames,
         extractingAudio,
+        splittingVideoShots,
         trimmingVideo,
         mergingVideos: false,
         addPanelOpen: false,
@@ -332,7 +354,7 @@ export function CanvasNodeToolbar({
     const processTools = compact
         ? [...inGroup("portrait"), ...inGroup("viewpoint"), ...inGroup("lighting"), ...inGroup("panorama"), ...inGroup("process"), ...(isImage ? allTools.filter((tool) => tool.id === "reversePrompt") : [])]
         : isImage
-          ? [...inGroup("process").filter((tool) => tool.id === "crop" || tool.id === "split" || tool.id === "annotation"), ...allTools.filter((tool) => tool.id === "reversePrompt")]
+          ? [...inGroup("process").filter((tool) => tool.id === "crop" || tool.id === "split" || tool.id === "annotation" || tool.id === "colorGrade"), ...allTools.filter((tool) => tool.id === "reversePrompt")]
           : inGroup("process");
     const workspaceTools = narrow ? [] : inGroup("workspace");
     const utilityTools = inGroup("utility");
@@ -421,11 +443,8 @@ export function CanvasNodeToolbar({
                                 icon={<WandSparkles className="size-3.5" />}
                                 iconOnly={narrow}
                                 tools={[
-                                    ...(onVideoEditOperation ? [
-                                        { id: "video-extend", label: "视频续写", icon: null, group: "process" as const, order: 1, onClick: () => onVideoEditOperation(node, "extend") },
-                                        { id: "video-inpaint", label: "视频局部修改", icon: null, group: "process" as const, order: 2, onClick: () => onVideoEditOperation(node, "inpaint") },
-                                    ] : []),
-                                    { id: "video-reverse-prompt", label: "反推提示词", icon: null, group: "process" as const, order: 3, onClick: () => onReversePrompt(node) },
+                                    ...(onVideoEditOperation ? canvasVideoCreativeToolOptions.map((tool, index) => ({ id: `video-${tool.value}`, label: tool.label, icon: null, group: "process" as const, order: index + 1, onClick: () => onVideoEditOperation(node, tool.value) })) : []),
+                                    { id: "video-reverse-prompt", label: "反推提示词", icon: null, group: "process" as const, order: canvasVideoCreativeToolOptions.length + 1, onClick: () => onReversePrompt(node) },
                                 ]}
                                 openMenuId={openMenuId}
                                 onOpenChange={handleMenuOpenChange}
@@ -689,4 +708,3 @@ function NodeDockMenuButton({
         </Dropdown>
     );
 }
-

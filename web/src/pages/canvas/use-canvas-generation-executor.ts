@@ -18,7 +18,8 @@ import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution
 import { imagePromptLengthError } from "@/lib/canvas/image-prompt-limits";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
-import { modelCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
+import { configuredModelDisplayName, defaultImageParamsForModel, hasDeclaredModelCapability, mergedImageCapabilityConfig, modelCompatibilityError, modelGroupReferenceLimits, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
+import { canvasFeatureModel, isImageEditModel, planImageReferenceModelRoute } from "@/lib/canvas/feature-models";
 import { resolveTextMediaModel } from "@/lib/media-review-model";
 import { referencedAssetIdsInPrompt } from "@/lib/canvas/canvas-resource-references";
 import type { Skill } from "@/services/api/skills";
@@ -27,7 +28,8 @@ import { loadWorkspaceAssetsForUse } from "@/services/workspace-asset-read";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
 import { buildCanvasGenerationQuoteInput } from "@/lib/canvas/canvas-generation-quote-input";
 import { buildGenerationQuotePlan, totalGenerationQuotePoints } from "@/lib/canvas/canvas-generation-quote-plan";
-import { quoteGenerationTask } from "@/services/api/task-billing";
+import { quoteGenerationTask, type GenerationPromptWarning } from "@/services/api/task-billing";
+import { canApplyCanvasPromptWarningSuggestion } from "@/lib/canvas/canvas-prompt-warning-actions";
 import { findGenerationTaskByOperation, queryGenerationTask, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig, resolveModelRequestConfig } from "@/stores/use-config-store";
 import { seedanceReferenceRatioWarning } from "@/lib/seedance-channel-warning";
@@ -63,6 +65,8 @@ type UseCanvasGenerationExecutorOptions = {
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
     bindGenerationTask: (targetNodeId: string, task: GenerationTask) => void;
     applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask, allowDifferentNode?: boolean) => Promise<void>;
+    locateCanvasNode?: (nodeId: string) => void;
+    applyPromptWarningSuggestion?: (warning: GenerationPromptWarning) => boolean | Promise<boolean>;
 };
 
 const NODE_STATUS_IDLE = "idle" as const;
@@ -82,6 +86,7 @@ export type CanvasNodeGenerationOptions = {
     onTaskUpdate?: (task: GenerationTask) => void;
     onSubmissionPlan?: (manifest: import("@/services/api/assistant-continuation").AssistantSubmissionManifest) => Promise<void>;
     skipDuplicateConfirmation?: boolean;
+    rememberVideoDefaults?: boolean;
 };
 
 export function useCanvasGenerationExecutor({
@@ -99,6 +104,8 @@ export function useCanvasGenerationExecutor({
     finishGenerationRequest,
     bindGenerationTask,
     applyGenerationTaskResult,
+    locateCanvasNode: optionalLocateCanvasNode,
+    applyPromptWarningSuggestion,
 }: UseCanvasGenerationExecutorOptions) {
     const { message, modal } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
@@ -262,6 +269,9 @@ export function useCanvasGenerationExecutor({
                         }
                         const hasLiveBatchChildren =
                             sourceNode?.type === CanvasNodeType.Image && (sourceNode.metadata?.batchChildIds || []).some((childId) => inputNodes.some((node) => node.id === childId && node.metadata?.batchRootId === sourceNode.id));
+                        const videoBatchCount = mode === "video" && options?.rememberVideoDefaults && !options.retryContext
+                            ? Math.max(1, Math.min(15, Math.floor(Number(generationConfig.count) || 1)))
+                            : 1;
                         const hasStaleImageBatchState =
                             mode === "image" && sourceNode?.type === CanvasNodeType.Image && !sourceNode.metadata?.content && Boolean(sourceNode.metadata?.isBatchRoot || sourceNode.metadata?.batchChildIds?.length) && !hasLiveBatchChildren;
                         if (hasStaleImageBatchState) {
@@ -336,7 +346,6 @@ export function useCanvasGenerationExecutor({
                             selectedModel = generationConfig.model;
                             const referenceLimits = usesWorkflowProvider ? undefined : modelGroupReferenceLimits(inputConfig, generationConfig.model, mode, requirements);
                             rawGenerationContext = await waitForCanvasPreparation(() => hydrateNodeGenerationContext(baseContext, projectId, domainProjectId, mode, mode === "video" && Boolean(referenceLimits?.maxAudios), !promptOnly, referenceLimits), controller.signal);
-                            console.error("E2E_CONTEXT", JSON.stringify({ projectId, liveConnections: liveConnections.length, baseVideos: baseContext.referenceVideos.length, hydratedVideos: rawGenerationContext.referenceVideos.length, connections: liveConnections }));
                             const hydratedRequirements = generationModelRequirements(mode, rawGenerationContext, sourceNode, generationConfig);
                             if (hydratedRequirements?.input) {
                                 const { imageCount = 0, videoCount = 0, audioCount = 0, characterCount = 0 } = hydratedRequirements.input;
@@ -386,6 +395,72 @@ export function useCanvasGenerationExecutor({
                         }
                         const generationContext = { ...rawGenerationContext, prompt: effectivePrompt };
                         if (!usesWorkflowProvider) {
+                            if (mode === "image") {
+                                const imageModel = generationConfig.model || generationConfig.imageModel;
+                                const imageProfile = mergedImageCapabilityConfig(inputConfig, imageModel);
+                                const fallbackModel = canvasFeatureModel("image.edit");
+                                const fallbackProfile = fallbackModel ? mergedImageCapabilityConfig(inputConfig, fallbackModel) : undefined;
+                                const imageCapabilityDeclared = hasDeclaredModelCapability(inputConfig, imageModel, "image");
+                                const fallbackCapabilityDeclared = fallbackModel ? hasDeclaredModelCapability(inputConfig, fallbackModel, "image") : false;
+                                const referenceRoute = planImageReferenceModelRoute({
+                                    model: imageModel,
+                                    referenceCount: generationContext.referenceImages.length,
+                                    maxImages: imageProfile.references.maxImages,
+                                    editModel: isImageEditModel(imageModel),
+                                    capabilityDeclared: imageCapabilityDeclared,
+                                    fallbackModel,
+                                    fallbackMaxImages: fallbackProfile?.references.maxImages,
+                                    fallbackEditModel: isImageEditModel(fallbackModel),
+                                    fallbackCapabilityDeclared,
+                                });
+                                if (referenceRoute.kind === "blocked") {
+                                    reportError(new Error(referenceRoute.message));
+                                    return;
+                                }
+                                if (referenceRoute.kind === "switch") {
+                                    if (!modal?.confirm) {
+                                        reportError(new Error(referenceRoute.message));
+                                        return;
+                                    }
+                                    stage = "parameters";
+                                    diagnostic("generation_model_switch_waiting", "warning", `${referenceRoute.fromModel} -> ${referenceRoute.model}`);
+                                    const targetName = configuredModelDisplayName(inputConfig, referenceRoute.model);
+                                    const accepted = await confirmCanvasGeneration((callbacks) => modal.confirm({
+                                        title: "需要切换图片模型",
+                                        content: `${referenceRoute.message} 将切换到「${targetName}」，并按新模型重新计算积分；确认后才会提交。`,
+                                        okText: "切换并重新报价",
+                                        cancelText: "取消",
+                                        centered: true,
+                                        ...callbacks,
+                                    }), controller.signal);
+                                    if (!accepted) {
+                                        diagnostic("generation_model_switch_cancelled");
+                                        return;
+                                    }
+                                    const nextImageParams = defaultImageParamsForModel(inputConfig, referenceRoute.model);
+                                    generationConfig = {
+                                        ...generationConfig,
+                                        ...nextImageParams,
+                                        model: referenceRoute.model,
+                                        imageModel: referenceRoute.model,
+                                    };
+                                    selectedModel = referenceRoute.model;
+                                    setNodes((current) => current.map((item) => item.id === nodeId
+                                        ? {
+                                            ...item,
+                                            metadata: {
+                                                ...item.metadata,
+                                                model: referenceRoute.model,
+                                                size: generationConfig.size,
+                                                quality: generationConfig.quality,
+                                                transparentBackground: generationConfig.transparentBackground,
+                                                imageOutputFormat: generationConfig.imageOutputFormat,
+                                            },
+                                        }
+                                        : item));
+                                    diagnostic("generation_model_switched", "warning", `${referenceRoute.fromModel} -> ${referenceRoute.model}`);
+                                }
+                            }
                             let compatibilityError = modelCompatibilityError(
                                 inputConfig,
                                 generationConfig.model,
@@ -506,7 +581,7 @@ export function useCanvasGenerationExecutor({
                             const quoteMessageKey = `canvas-billing-quote-${nodeId}`;
                             message.loading({ key: quoteMessageKey, content: "正在计算本次生成所需积分", duration: 0 });
                             try {
-                                const quotePlan = buildGenerationQuotePlan(mode, generationConfig);
+                                const quotePlan = buildGenerationQuotePlan(mode, videoBatchCount > 1 ? { ...generationConfig, count: String(videoBatchCount) } : generationConfig);
                                 const quoteInput = buildCanvasGenerationQuoteInput({
                                     projectId,
                                     mode,
@@ -523,6 +598,8 @@ export function useCanvasGenerationExecutor({
                                 }, generationContext);
                                 const quote = await quoteGenerationTask(quoteInput);
                                 message.destroy(quoteMessageKey);
+                                const quoteWarnings = quote.promptWarnings || [];
+                                pageUi.getState().recordPromptWarnings(nodeId, quoteWarnings);
                                 const confirmed = await confirmCanvasBillingQuote(modal, quotePlan.taskCount > 1 ? {
                                     ...quote,
                                     points: totalGenerationQuotePoints(quote.points, quotePlan.taskCount),
@@ -534,6 +611,19 @@ export function useCanvasGenerationExecutor({
                                 } : quote, {
                                     signal: controller.signal,
                                     description: "提交后先预扣积分；任务失败、取消或确认未发出上游请求时，会按规则退回预扣积分。",
+                                    warningActionAvailability: (warning) => {
+                                        const warningNode = warning.nodeId ? nodesRef.current.find((node) => node.id === warning.nodeId) : undefined;
+                                        return {
+                                            locate: Boolean(warning.nodeId && optionalLocateCanvasNode),
+                                            apply: Boolean(applyPromptWarningSuggestion && canApplyCanvasPromptWarningSuggestion(warning, warningNode, effectiveConfig)),
+                                        };
+                                    },
+                                    onLocateWarning: (warning) => {
+                                        if (warning.nodeId) optionalLocateCanvasNode?.(warning.nodeId);
+                                    },
+                                    onApplyWarning: async (warning) => {
+                                        if (applyPromptWarningSuggestion) await applyPromptWarningSuggestion(warning);
+                                    },
                                 });
                                 if (!confirmed) {
                                     diagnostic("generation_confirmation_cancelled");
@@ -612,6 +702,7 @@ export function useCanvasGenerationExecutor({
                             prompt,
                             effectivePrompt,
                             generationConfig,
+                            videoBatchCount,
                             generationContext,
                             controller,
                             editingTextNode,
@@ -738,6 +829,7 @@ export function useCanvasGenerationExecutor({
         [
             addedSkills,
             applyGenerationTaskResult,
+            applyPromptWarningSuggestion,
             bindGenerationTask,
             confirmDuplicateSubmission,
             domainProjectId,
@@ -747,6 +839,7 @@ export function useCanvasGenerationExecutor({
             message,
             modal,
             nodesRef,
+            optionalLocateCanvasNode,
             connectionsRef,
             projectId,
             setConnections,

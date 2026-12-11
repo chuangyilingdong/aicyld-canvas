@@ -50,8 +50,8 @@ export function ModelDefaultGrid({ config, onChange, onOpenChannels }: { config:
     const rootRef = useRef<HTMLDivElement>(null);
     useEffect(() => (rootRef.current ? watchModelPickerBlockers(rootRef.current) : undefined), []);
     const buildStartedAt = performance.now();
-    const assistantModel = normalizeAssistantModel(config, config.assistantModel);
-    const assistantOptions = assistantModelOptions(config);
+    const assistantModel = normalizeAssistantModel(config, config.assistantModel, { gatewayOnly: !localMode });
+    const assistantOptions = assistantModelOptions(config, { gatewayOnly: !localMode });
     const mediaReviewModel = normalizeMediaReviewModel(config, config.mediaReviewModel);
     const mediaReviewOptions = mediaReviewModelOptions(config);
     return (
@@ -73,7 +73,10 @@ export function ModelDefaultGrid({ config, onChange, onOpenChannels }: { config:
                     const channel = isBuiltinBeefAPIChannel(modelChannel) ? "灵动TV" : modelChannel.name || "未命名渠道";
                     return { value: model, label, searchLabel: `${label} ${channel}`, channel };
                 });
-                if (isAssistant) options.unshift({ value: "", label: "跟随默认文本模型", searchLabel: "跟随默认文本模型", channel: "" });
+                if (isAssistant) {
+                    const defaultLabel = localMode ? "跟随默认文本模型" : "跟随平台默认助手模型";
+                    options.unshift({ value: "", label: defaultLabel, searchLabel: defaultLabel, channel: "" });
+                }
                 if (isMediaReview) options.unshift({ value: "", label: "不使用独立多模态模型", searchLabel: "不使用独立多模态模型", channel: "" });
                 const unavailable = isAssistant || isMediaReview ? Boolean(config[row.modelKey] && !selected) : Boolean(selected && !options.some((option) => option.value === selected));
                 const value = unavailable ? undefined : (isAssistant || isMediaReview) && !config[row.modelKey] ? "" : options.some((option) => option.value === selected) ? selected : undefined;

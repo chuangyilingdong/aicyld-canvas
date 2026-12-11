@@ -116,7 +116,9 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-beeftv-windows-release.ps1
       - name: Package native installer
         shell: bash
-        run: python scripts/package-desktop-installer.py --platform '${{ matrix.platform }}'
+        run: |
+          version="$(tr -d '[:space:]' < VERSION | sed 's/-.*//')"
+          python scripts/package-desktop-installer.py --version "$version" --platform '${{ matrix.platform }}'
       - name: Validate Windows updater archive
         if: runner.os == 'Windows'
         working-directory: backend
@@ -128,7 +130,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(tr -d '[:space:]' < VERSION)"
+          version="$(tr -d '[:space:]' < VERSION | sed 's/-.*//')"
           platform='${{ matrix.platform }}'
           payload='backend/cmd/desktop/build/bin'
           suffix='-setup.exe'

@@ -181,3 +181,78 @@ func TestDeleteMissingFolder(t *testing.T) {
 		t.Fatal("raw record-not-found leaked")
 	}
 }
+
+func TestAssetFolderHierarchySupportsTwoLevelsAndParentFiltering(t *testing.T) {
+	lib, db := newLibraryFixture(t)
+	root, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "角色"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "主角", ParentID: root.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child.ParentID != root.ID {
+		t.Fatalf("child parent = %q, want %q", child.ParentID, root.ID)
+	}
+	if _, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "更深一层", ParentID: child.ID}); err == nil || !strings.Contains(err.Error(), "最多支持两级") {
+		t.Fatalf("expected third-level folder rejection, got %v", err)
+	}
+
+	// Sibling uniqueness is scoped to the parent, so a child may reuse the root name.
+	if _, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "角色", ParentID: root.ID}); err != nil {
+		t.Fatalf("child folder reusing root name should be allowed: %v", err)
+	}
+
+	now := time.Now().UTC()
+	item := model.Asset{
+		ID: "asset-child-folder", UserID: "owner", FolderID: child.ID, Kind: "image", Category: model.AssetCategoryMaterial,
+		Status: model.AssetVersionStatusConfirmed, Title: "主角定妆",
+		PayloadJSON: `{"id":"asset-child-folder","kind":"image","title":"主角定妆","coverUrl":"","tags":[],"data":{"dataUrl":"https://example.com/a.png","width":1,"height":1,"bytes":1,"mimeType":"image/png"}}`,
+		CreatedAt:   now, UpdatedAt: now,
+	}
+	if err := db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	rootID := root.ID
+	page, err := lib.UserAssetsPage("owner", 1, 40, UserAssetPageFilter{FolderID: &rootID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Assets) != 1 {
+		t.Fatalf("parent folder page = %+v", page)
+	}
+
+	if err := lib.DeleteAssetFolder("owner", root.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.repo.AssetFolderForUser("owner", child.ID); err == nil {
+		t.Fatal("child folder survived parent deletion")
+	}
+	stored, err := lib.repo.AssetForUser("owner", item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.FolderID != "" || strings.Contains(stored.PayloadJSON, child.ID) {
+		t.Fatalf("asset still points at deleted child folder: %#v", stored)
+	}
+}
+
+func TestUpdateAssetFolderRejectsMovingParentWithChildren(t *testing.T) {
+	lib, _ := newLibraryFixture(t)
+	first, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "第一组"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "第二组"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.CreateAssetFolder("owner", CreateAssetFolderRequest{Name: "子目录", ParentID: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	parentID := second.ID
+	if _, err := lib.UpdateAssetFolder("owner", first.ID, UpdateAssetFolderRequest{Name: first.Name, ParentID: &parentID}); err == nil || !strings.Contains(err.Error(), "包含子分类") {
+		t.Fatalf("expected parent-with-children move rejection, got %v", err)
+	}
+}

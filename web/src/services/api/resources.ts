@@ -33,6 +33,164 @@ export type AccountFileStorageUsage = {
     totalBytes: number;
 };
 
+export type ExtractedVideoFrameItem = {
+    timeMs: number;
+    resource: RemoteResource;
+};
+
+export type ExtractedVideoFrameFailure = {
+    timeMs: number;
+    reason: string;
+};
+
+export type ExtractResourceVideoFramesRequest = {
+    preset?: "first" | "last";
+    timesMs?: number[];
+};
+
+export type ExtractResourceVideoFramesResponse = {
+    frames: ExtractedVideoFrameItem[];
+    failures?: ExtractedVideoFrameFailure[];
+    durationMs?: number;
+};
+
+export type SeparateResourceVideoAudioResponse = {
+    audio: RemoteResource;
+    mutedVideo: RemoteResource;
+    durationMs?: number;
+};
+
+export type DerivedResourceVideoResponse = {
+    video: RemoteResource;
+    durationMs?: number;
+};
+
+export type CropResourceVideoRequest = {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+};
+
+export type TrimResourceVideoRange = {
+    startMs: number;
+    endMs: number;
+};
+
+export type TrimResourceVideoRequest = {
+    ranges: TrimResourceVideoRange[];
+};
+
+export type TrimResourceVideoResponse = {
+    videos: RemoteResource[];
+    durationMs?: number;
+};
+
+export type MergeResourceVideosRequest = {
+    resourceIds: string[];
+};
+
+const VIDEO_DERIVE_REQUEST_TIMEOUT_MS = 120_000;
+const VIDEO_EDIT_REQUEST_TIMEOUT_MS = 330_000;
+
+export async function extractResourceVideoFrames(
+    id: string,
+    payload: ExtractResourceVideoFramesRequest,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<ExtractResourceVideoFramesResponse>(
+        `/resources/${encodeURIComponent(id)}/frames`,
+        payload,
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_DERIVE_REQUEST_TIMEOUT_MS,
+        },
+    );
+    for (const item of data.frames || []) {
+        if (item?.resource?.id) rememberResource(item.resource);
+    }
+    return data;
+}
+
+export async function separateResourceVideoAudio(
+    id: string,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<SeparateResourceVideoAudioResponse>(
+        `/resources/${encodeURIComponent(id)}/separate-audio`,
+        {},
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_DERIVE_REQUEST_TIMEOUT_MS,
+        },
+    );
+    if (data.audio?.id) rememberResource(data.audio);
+    if (data.mutedVideo?.id) rememberResource(data.mutedVideo);
+    return data;
+}
+
+export async function cropResourceVideo(
+    id: string,
+    payload: CropResourceVideoRequest,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<DerivedResourceVideoResponse>(
+        `/resources/${encodeURIComponent(id)}/crop`,
+        payload,
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_EDIT_REQUEST_TIMEOUT_MS,
+        },
+    );
+    if (data.video?.id) rememberResource(data.video);
+    return data;
+}
+
+export async function trimResourceVideo(
+    id: string,
+    payload: TrimResourceVideoRequest,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<TrimResourceVideoResponse>(
+        `/resources/${encodeURIComponent(id)}/trim`,
+        payload,
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_EDIT_REQUEST_TIMEOUT_MS,
+        },
+    );
+    for (const video of data.videos || []) {
+        if (video?.id) rememberResource(video);
+    }
+    return data;
+}
+
+export async function mergeResourceVideos(
+    payload: MergeResourceVideosRequest,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<DerivedResourceVideoResponse>(
+        "/resources/merge",
+        payload,
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_EDIT_REQUEST_TIMEOUT_MS,
+        },
+    );
+    if (data.video?.id) rememberResource(data.video);
+    return data;
+}
+
 export async function prepareResourcePlayback(id: string, config?: HttpRequestConfig) {
     const data = await http.post<{ resource: RemoteResource }>(`/resources/${encodeURIComponent(id)}/playback`, {}, config);
     return data.resource;
@@ -173,6 +331,12 @@ export function ownedResourceIdFromMediaRef(storageKey?: string, url?: string) {
     return resourceIdFromTrustedLocalFileUrl(url);
 }
 
+export function ownedResourceStorageKey(storageKey?: string, url?: string) {
+    const explicit = storageKey?.trim() || "";
+    if (explicit) return explicit;
+    const fromUrl = ownedResourceIdFromMediaRef(undefined, url);
+    return fromUrl ? `resource:${fromUrl}` : "";
+}
 function resourceIdFromResourceFilePath(path: string) {
     const match = path.match(RESOURCE_FILE_PATH);
     if (!match) return "";
@@ -511,6 +675,15 @@ export async function getResourcePlaybackBlob(storageKey: string, config?: HttpR
 }
 
 export async function getResourceBlob(storageKey: string, config?: HttpRequestConfig) {
+    return getResourceBlobWithQuery(storageKey, "proxy=1", config);
+}
+
+export async function getResourceThumbnailBlob(storageKey: string, width: number, config?: HttpRequestConfig) {
+    const normalizedWidth = Math.max(64, Math.min(1280, Math.round(width)));
+    return getResourceBlobWithQuery(storageKey, `proxy=1&thumbnail=${normalizedWidth}`, config);
+}
+
+async function getResourceBlobWithQuery(storageKey: string, query: string, config?: HttpRequestConfig) {
     const id = resourceIdFromStorageKey(storageKey);
     if (!id) return null;
     // Do not use a bare fetch here. Desktop mode protects resource routes with
@@ -522,7 +695,7 @@ export async function getResourceBlob(storageKey: string, config?: HttpRequestCo
         const response = await http.raw<Blob>({
             ...config,
             method: "get",
-            url: `/resources/${encodeURIComponent(id)}/file?proxy=1`,
+            url: `/resources/${encodeURIComponent(id)}/file?${query}`,
             responseType: "blob",
             // Images may be much larger than JSON responses; keep the shared
             // authenticated media path independent of the 4 s JSON timeout.

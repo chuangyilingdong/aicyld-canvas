@@ -431,7 +431,7 @@ describe("rebaseCanvasDocumentThreeWay node timestamps", () => {
         expect(rebased.project.nodes[0]?.metadata?.taskProgress).toBe(45);
     });
 
-    test("canvasGenerationTaskNodes preserves array reference when running poll only changes updatedAt", () => {
+    test("canvasGenerationTaskNodes preserves the array when running poll telemetry changes", () => {
         const initialTask: GenerationTask = {
             id: "task-poll-1",
             type: "canvas_video",
@@ -444,6 +444,14 @@ describe("rebaseCanvasDocumentThreeWay node timestamps", () => {
             updatedAt: "2026-01-01T00:00:02.000Z",
         };
         const boundNodes = canvasGenerationTaskNodes([node("v1", "镜头1")], "v1", initialTask);
+        expect(boundNodes[0]?.metadata).toMatchObject({
+            taskId: "task-poll-1",
+            taskProgress: undefined,
+            taskStage: undefined,
+            taskUpdatedAt: undefined,
+            taskStatus: undefined,
+        });
+
         const pollTickNodes = canvasGenerationTaskNodes(boundNodes, "v1", {
             ...initialTask,
             updatedAt: "2026-01-01T00:00:04.000Z",
@@ -454,9 +462,11 @@ describe("rebaseCanvasDocumentThreeWay node timestamps", () => {
         const progressedNodes = canvasGenerationTaskNodes(boundNodes, "v1", {
             ...initialTask,
             progress: 60,
+            stage: "rendering",
             updatedAt: "2026-01-01T00:00:06.000Z",
         });
-        expect(progressedNodes).not.toBe(boundNodes);
-        expect(progressedNodes[0]?.metadata?.taskProgress).toBe(60);
+        expect(progressedNodes).toBe(boundNodes);
+        expect(progressedNodes[0]?.metadata?.taskProgress).toBeUndefined();
+        expect(progressedNodes[0]?.metadata?.taskStage).toBeUndefined();
     });
 });

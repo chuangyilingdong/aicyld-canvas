@@ -9,9 +9,10 @@ export type VideoReferenceCandidate = {
 };
 
 export type VideoReferenceModeState = {
-    mode: "frames" | "all";
+    mode: "frames" | "all" | "edit";
     canSelectFrames: boolean;
     canSelectAll: boolean;
+    canSelectEdit: boolean;
     framesDisabledReason?: string;
     allDisabledReason?: string;
     endFrameSupported: boolean;
@@ -19,6 +20,39 @@ export type VideoReferenceModeState = {
     endFrameNodeId?: string;
     promptFirstFrameNodeId?: string;
 };
+
+export function resolveConnectedExplicitVideoFrames(
+    metadata: Pick<CanvasNodeMetadata, "videoStartFrameNodeId" | "videoEndFrameNodeId" | "videoMiddleFrameNodeId"> | undefined,
+    connectedImageNodeIds?: ReadonlySet<string> | readonly string[],
+): {
+    videoStartFrameNodeId?: string;
+    videoEndFrameNodeId?: string;
+    videoMiddleFrameNodeId?: string;
+} {
+    const connected = connectedImageNodeIds
+        ? connectedImageNodeIds instanceof Set
+            ? connectedImageNodeIds
+            : new Set(connectedImageNodeIds)
+        : undefined;
+    const active = (id?: string) => {
+        const trimmed = id?.trim();
+        if (!trimmed) return undefined;
+        return !connected || connected.has(trimmed) ? trimmed : undefined;
+    };
+    return {
+        videoStartFrameNodeId: active(metadata?.videoStartFrameNodeId),
+        videoEndFrameNodeId: active(metadata?.videoEndFrameNodeId),
+        videoMiddleFrameNodeId: active(metadata?.videoMiddleFrameNodeId),
+    };
+}
+
+export function hasConnectedExplicitVideoFrame(
+    metadata: Pick<CanvasNodeMetadata, "videoStartFrameNodeId" | "videoEndFrameNodeId" | "videoMiddleFrameNodeId"> | undefined,
+    connectedImageNodeIds?: ReadonlySet<string> | readonly string[],
+): boolean {
+    const frames = resolveConnectedExplicitVideoFrames(metadata, connectedImageNodeIds);
+    return Boolean(frames.videoStartFrameNodeId || frames.videoEndFrameNodeId || frames.videoMiddleFrameNodeId);
+}
 
 const PROMPT_FIRST_FRAME_CLAUSE =
     /(?:^|[，,。；;\n\s])(?:以\s*)?(?:@\[node:([^\]]+)\]|@(图片\d+))\s*(?:[:：]?\s*)?作为(?:本镜头(?:的)?|起始)?首帧(?:画面)?/u;
@@ -74,7 +108,7 @@ export type VideoReferenceModeLimits = {
 
 // 用户选择不改写；素材不兼容时返回可展示的具体原因，由调用方阻止提交。
 export function videoReferenceModeWarning(
-    mode: "frames" | "all",
+    mode: "frames" | "all" | "edit",
     references: VideoReferenceCandidate[],
     limits: VideoReferenceModeLimits,
 ): string {
@@ -82,8 +116,9 @@ export function videoReferenceModeWarning(
     const visual = active.filter((item) => item.kind === "image" || item.kind === "character").length;
     const videos = active.filter((item) => item.kind === "video").length;
     const audios = active.filter((item) => item.kind === "audio").length;
-    const modeLabel = mode === "frames" ? "首尾帧模式" : "全能参考模式";
+    const modeLabel = mode === "frames" ? "首尾帧模式" : mode === "edit" ? "视频编辑模式" : "全能参考模式";
     if (mode === "all" && visual + videos + audios === 0) return "全能参考模式至少需要连接 1 个图片、视频或音频素材。";
+    if (mode === "edit" && videos === 0) return "视频编辑模式至少需要连接 1 个源视频。";
     const issues: string[] = [];
     if (visual < (limits.minImages || 0)) issues.push(`至少需要 ${limits.minImages} 张图片/角色`);
     if (visual > limits.maxImages) issues.push(`最多支持 ${limits.maxImages} 张图片/角色（当前 ${visual} 个）`);
@@ -99,6 +134,7 @@ export function resolveVideoReferenceModeState({
     endFrameSupported = true,
     referenceVideoSupported = true,
     framesSupported = true,
+    editSupported = false,
     h3Model = false,
     h3Style = false,
     maxFrameAudios,
@@ -109,6 +145,7 @@ export function resolveVideoReferenceModeState({
     endFrameSupported?: boolean;
     referenceVideoSupported?: boolean;
     framesSupported?: boolean;
+    editSupported?: boolean;
     h3Model?: boolean;
     h3Style?: boolean;
     maxFrameAudios?: number;
@@ -131,6 +168,7 @@ export function resolveVideoReferenceModeState({
     const shouldAutoSelectAll = hasReference && !frameReferencesCompatible && referenceVideoSupported;
     const canSelectFrames = framesSupported && (frameReferencesCompatible || !hasReference);
     const canSelectAll = !h3Style && referenceVideoSupported;
+    const canSelectEdit = editSupported && videoCount === 1 && audioCount === 0 && visualCount <= 1;
     const framesDisabledReason = canSelectFrames
         ? undefined
         : characterCount > 0
@@ -150,23 +188,26 @@ export function resolveVideoReferenceModeState({
         : metadata?.videoEditOperation === "image_to_video" || metadata?.videoEditOperation === "first_last_frame"
           ? "frames"
           : undefined;
-    const mode: "frames" | "all" = shouldAutoSelectAll
-        ? "all"
+    // edit 只由视频二创子节点显式声明，普通节点接入视频时不再自动进入编辑。
+    const explicitEdit = metadata?.videoEditOperation === "inpaint";
+    const mode: "frames" | "all" | "edit" = explicitEdit && canSelectEdit
+        ? "edit"
         : selectedMode === "all" && canSelectAll
-        ? "all"
-        : selectedMode === "frames" && canSelectFrames
-          ? "frames"
-          : canSelectFrames
+          ? "all"
+          : selectedMode === "frames" && canSelectFrames
             ? "frames"
-            : canSelectAll
-              ? "all"
-              : "frames";
+            : canSelectFrames
+              ? "frames"
+              : canSelectAll
+                ? "all"
+                : "frames";
 
-    if (mode === "all") {
+    if (mode === "all" || mode === "edit") {
         return {
             mode,
             canSelectFrames,
             canSelectAll,
+            canSelectEdit,
             framesDisabledReason,
             allDisabledReason,
             endFrameSupported,
@@ -192,6 +233,7 @@ export function resolveVideoReferenceModeState({
         mode,
         canSelectFrames,
         canSelectAll,
+        canSelectEdit,
         framesDisabledReason,
         allDisabledReason,
         endFrameSupported,

@@ -1,4 +1,4 @@
-import { ensureAgentUiSession } from "@/services/api/agent-assistant";
+import { withAgentUiSessionRetry } from "@/services/api/agent-assistant";
 import { http } from "@/services/api/request";
 import { taskDiagnosticHeaders } from "@/services/diagnostics/client-diagnostics";
 
@@ -51,11 +51,13 @@ export async function executeWorkspaceOperation<T>(
     signal?: AbortSignal,
     headers?: Record<string, string>,
 ) {
-    const requestHeaders = { ...(headers ?? {}) };
     if (import.meta.env.VITE_CANVAS_HOSTED === "1") {
-        requestHeaders["X-Beeftv-Ui-Session"] = await ensureAgentUiSession();
+        return withAgentUiSessionRetry((sessionConfig) => http.post<WorkspaceOperationResult<T>>(`/ops/${encodeURIComponent(op)}`, body, {
+            signal,
+            headers: { ...(headers ?? {}), ...sessionConfig.headers },
+        }));
     }
-    return http.post<WorkspaceOperationResult<T>>(`/ops/${encodeURIComponent(op)}`, body, { signal, headers: requestHeaders });
+    return http.post<WorkspaceOperationResult<T>>(`/ops/${encodeURIComponent(op)}`, body, { signal, headers });
 }
 
 export async function commitCanvasDocument(input: {
@@ -224,5 +226,57 @@ export async function bindCanvasTaskOutput(input: {
         },
         input.signal,
         taskDiagnosticHeaders(input.taskId, input.traceId),
+    );
+}
+
+export type CanvasVideoSplitShotsResult = {
+    canvasId: string;
+    sourceNodeId: string;
+    durationMs: number;
+    detectionMode: string;
+    rawCutCount: number;
+    cutsMs: number[];
+    shotCount: number;
+    createdNodeIds: string[];
+    storyboardNodeId?: string;
+    revision: number;
+    local: boolean;
+    charged: boolean;
+};
+
+export async function splitCanvasVideoShots(input: {
+    operationId: string;
+    canvasId: string;
+    nodeId: string;
+    expectedRevision: number;
+    cutsMs?: number[];
+    sceneThreshold?: number;
+    minShotMs?: number;
+    maxShots?: number;
+    createVideoClips?: boolean;
+    createKeyframes?: boolean;
+    createStoryboard?: boolean;
+    storyboardTitle?: string;
+    signal?: AbortSignal;
+}) {
+    return executeWorkspaceOperation<CanvasVideoSplitShotsResult>(
+        "canvas.video.split_shots",
+        {
+            opId: input.operationId,
+            params: {
+                canvasId: input.canvasId,
+                nodeId: input.nodeId,
+                expectedRevision: input.expectedRevision,
+                ...(input.cutsMs?.length ? { cutsMs: input.cutsMs } : {}),
+                ...(input.sceneThreshold !== undefined ? { sceneThreshold: input.sceneThreshold } : {}),
+                ...(input.minShotMs !== undefined ? { minShotMs: input.minShotMs } : {}),
+                ...(input.maxShots !== undefined ? { maxShots: input.maxShots } : {}),
+                ...(input.createVideoClips !== undefined ? { createVideoClips: input.createVideoClips } : {}),
+                ...(input.createKeyframes !== undefined ? { createKeyframes: input.createKeyframes } : {}),
+                ...(input.createStoryboard !== undefined ? { createStoryboard: input.createStoryboard } : {}),
+                ...(input.storyboardTitle ? { storyboardTitle: input.storyboardTitle } : {}),
+            },
+        },
+        input.signal,
     );
 }

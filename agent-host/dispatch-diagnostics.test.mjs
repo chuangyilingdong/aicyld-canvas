@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { classifyModelFetchError, classifyModelHttpStatus, createDispatchDiagnostics, MODEL_OUTCOME_REASONS } from './dispatch-diagnostics.mjs';
 import { fetchModelWithProgressIdle } from './model-stream-idle.mjs';
+import { classifyModelFailureReason, normalizeModelTransportError, recordModelResponseDiagnostics } from './model-transport-error.mjs';
 
 test('dispatch evidence survives reopen with exact identities and no request payload', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'dispatch-evidence-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -48,6 +49,8 @@ test('model outcome classification and ledger keep only allowlisted machine code
   assert.equal(classifyModelFetchError(new Error('Anthropic stream ended before message_stop')), 'stream_ended_without_finish_reason');
   assert.equal(classifyModelFetchError(new Error('OpenAI Responses stream ended before a terminal response event')), 'stream_ended_without_finish_reason');
   assert.equal(classifyModelFetchError(Object.assign(new Error('aborted'), { name: 'AbortError' })), 'aborted');
+  assert.equal(classifyModelFailureReason('model_not_configured'), 'model_not_configured');
+  assert.equal(classifyModelFailureReason('assistant_model_changed'), 'model_not_configured');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outcome-evidence-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -55,10 +58,10 @@ test('model outcome classification and ledger keep only allowlisted machine code
   const recorder = createDispatchDiagnostics(file, 'launch-1');
   assert.equal(recorder.record({
     turnId: '1122334455667788', canvasId: 'canvas-1', sessionId: 'durable:11111111-2222-3333-4444-555555555555',
-    model: 'deepseek-v4.1-flash', status: 'error', httpStatus: 429, reason: 'http_429', rawStopReason: 'content_filter', durationMs: 321,
+    model: 'deepseek-v4.1-flash', status: 'error', httpStatus: 429, reason: 'http_429', rawStopReason: 'content_filter', durationMs: 321, firstByteMs: 123,
   }), true);
   assert.equal(recorder.record({
-    turnId: '1122334455667788', status: 'PRIVATE_STATUS', reason: 'PRIVATE_RAW_BODY', rawStopReason: 'PRIVATE_STOP_BODY', httpStatus: 9999, durationMs: -5,
+    turnId: '1122334455667788', status: 'PRIVATE_STATUS', reason: 'PRIVATE_RAW_BODY', rawStopReason: 'PRIVATE_STOP_BODY', httpStatus: 9999, durationMs: -5, firstByteMs: -1,
   }), true);
   assert.equal(recorder.record({
     turnId: '1122334455667788', status: 'error', reason: 'partial_output_stream_interrupted', rawStopReason: 'aborted',
@@ -69,11 +72,13 @@ test('model outcome classification and ledger keep only allowlisted machine code
   assert.equal(rows[0].rawStopReason, 'content_filter');
   assert.equal(rows[0].httpStatus, 429);
   assert.equal(rows[0].durationMs, 321);
+  assert.equal(rows[0].firstByteMs, 123);
   assert.equal(rows[1].status, undefined);
   assert.equal(rows[1].reason, undefined);
   assert.equal(rows[1].rawStopReason, undefined);
   assert.equal(rows[1].httpStatus, undefined);
   assert.equal(rows[1].durationMs, undefined);
+  assert.equal(rows[1].firstByteMs, undefined);
   assert.equal(rows[2].reason, 'partial_output_stream_interrupted');
   assert.equal(rows[2].rawStopReason, 'aborted');
   assert.equal(/PRIVATE_/.test(JSON.stringify(rows)), false);
@@ -86,18 +91,21 @@ test('SSE stream stall and premature EOF settle outcome as error rather than htt
 
   // 1. Mid-stream idle timeout after HTTP 200 headers
   const stalled = [];
+  const firstProgress = [];
   const stallRes = await fetchModelWithProgressIdle('https://model.invalid/v1/chat/completions', reqOpts, {
     timeoutMs: 30,
     fetch: async () => new Response(new ReadableStream({
       start(ctrl) { ctrl.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n')); },
     }), { status: 200, headers: { 'content-type': 'text/event-stream' } }),
     onSettled: info => stalled.push(info),
+    onFirstProgress: () => firstProgress.push(Date.now()),
   });
   assert.equal(stalled.length, 0, 'must not settle on 200 headers before SSE body finishes');
   await assert.rejects(async () => {
     const reader = stallRes.body.getReader();
     while (!(await reader.read()).done) { /* drain until timeout */ }
   }, /idle timeout/i);
+  assert.equal(firstProgress.length, 1, 'first meaningful SSE progress must be reported exactly once');
   assert.equal(stalled.length, 1);
   assert.equal(stalled[0].ok, false);
   assert.equal(classifyModelFetchError(stalled[0].error), 'stream_idle_timeout');
@@ -178,8 +186,28 @@ test('MODEL_OUTCOME_REASONS loads from the single-source allowlist', () => {
     'partial_output_stream_interrupted', 'stream_ended_without_finish_reason',
     'model_content_filtered', 'model_output_truncated',
     'upstream_eof_before_first_byte', 'provider_rate_limited',
-    'provider_unavailable', 'provider_quota_exhausted', 'model_network_error',
+    'provider_unavailable', 'provider_quota_exhausted', 'model_network_error', 'model_not_configured',
   ]) {
     assert.ok(MODEL_OUTCOME_REASONS.includes(code), `missing allowlisted code: ${code}`);
   }
+});
+
+test('model response failure keeps the active dispatch index for exact turn diagnosis', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'response-dispatch-link-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'agent-requests.jsonl');
+  const recorder = createDispatchDiagnostics(file, 'launch-1');
+  const message = { role: 'assistant', model: 'gpt-upstream', stopReason: 'error', errorMessage: 'insufficient_quota' };
+  const normalized = normalizeModelTransportError(message);
+  recordModelResponseDiagnostics(recorder, {
+    turn: { turnId: '1122334455667788' },
+    canvasId: 'canvas-1',
+    sessionId: 'durable:11111111-2222-3333-4444-555555555555',
+    input: { requestId: 'request-1' },
+    budget: { lastModelDispatch: { dispatchIndex: 2 } },
+  }, message, normalized);
+  const row = JSON.parse(fs.readFileSync(file, 'utf8').trim());
+  assert.equal(row.dispatchIndex, 2);
+  assert.equal(row.reason, 'provider_quota_exhausted');
+  assert.equal(row.status, 'error');
 });

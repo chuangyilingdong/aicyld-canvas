@@ -62,10 +62,43 @@ class TimelinePreviewPlayback {
     // 同时不再像以前那样暂停全部媒体（用户看到的是「整条时间线一个素材都不能播放」）。
     private failedVideoClips = new Set<string>();
     private reportedClips = new Set<string>();
+    private timelineIndexCache: { clips: TimelineClip[]; requestedDuration?: number; duration: number; boundaries: number[] } | null = null;
 
     constructor(options: TimelinePreviewPlaybackOptions) { this.options = options; }
 
-    private duration() { return Math.max(0, this.options.durationMs ?? this.options.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)); }
+    private timelineIndex() {
+        const cached = this.timelineIndexCache;
+        if (cached && cached.clips === this.options.clips && cached.requestedDuration === this.options.durationMs) return cached;
+        let clipEnd = 0;
+        const boundaries: number[] = [];
+        for (const clip of this.options.clips) {
+            clipEnd = Math.max(clipEnd, clip.startMs + clip.durationMs);
+            if (clip.kind === "audio" || clip.kind === "video") {
+                boundaries.push(clip.startMs, clip.startMs + clip.durationMs);
+            }
+        }
+        boundaries.sort((left, right) => left - right);
+        this.timelineIndexCache = {
+            clips: this.options.clips,
+            requestedDuration: this.options.durationMs,
+            duration: Math.max(0, this.options.durationMs ?? clipEnd),
+            boundaries,
+        };
+        return this.timelineIndexCache;
+    }
+    private duration() { return this.timelineIndex().duration; }
+    private nextBoundary(position: number, next: number) {
+        const boundaries = this.timelineIndex().boundaries;
+        let low = 0;
+        let high = boundaries.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (boundaries[middle] <= position) low = middle + 1;
+            else high = middle;
+        }
+        const boundary = boundaries[low];
+        return boundary !== undefined && boundary <= next ? boundary : undefined;
+    }
     private track(clip: TimelineClip) { return this.options.tracks.find(track => track.id === clip.trackId); }
     private active(clip: TimelineClip) { return this.position >= clip.startMs && this.position < clip.startMs + clip.durationMs && this.track(clip)?.visible !== false; }
 
@@ -109,7 +142,7 @@ class TimelinePreviewPlayback {
             return;
         }
         let next = this.lastTick === null ? this.position : Math.min(this.duration(), this.position + Math.max(0, now - this.lastTick));
-        const boundary = this.options.clips.filter(clip => clip.kind === "audio" || clip.kind === "video").flatMap(clip => [clip.startMs, clip.startMs + clip.durationMs]).filter(time => time > this.position && time <= next).sort((a, b) => a - b)[0];
+        const boundary = this.nextBoundary(this.position, next);
         if (boundary !== undefined) next = boundary;
         this.position = next;
         this.lastTick = now;

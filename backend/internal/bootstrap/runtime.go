@@ -245,7 +245,10 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 	}, svc.AssistantTurnOwnerForHost))
 	// 本机可信凭据在组合根生成：owner 凭据与宿主凭据只在本机数据目录，0600。
 	agentops.EnsureAgentCredentials(svc.DataDir())
-	assistantHost := assistantruntime.New(assistantruntime.OptionsFromService(svc))
+	assistantOptions := assistantruntime.OptionsFromService(svc)
+	assistantOptions.ModelGateway = !svc.IsLocalMode()
+	assistantOptions.BackendAddr = func() string { return cfg.ListenAddr }
+	assistantHost := assistantruntime.New(assistantOptions)
 	svc.SetAssistantContinuationSubmitter(canvasHandler.AssistantContinuationSubmitter(svc, assistantHost))
 	api := router.Group("/api")
 	status := newSystemStatus(db, svc, true)

@@ -19,7 +19,7 @@ export function VideoReferenceModeSwitch({
     state: VideoReferenceModeState;
     theme: CanvasTheme;
     onChange?: (patch: Partial<CanvasNodeMetadata>) => void;
-    onSelectMode?: (mode: "frames" | "all") => void;
+    onSelectMode?: (mode: "frames" | "all" | "edit") => void;
 }) {
     const framesActive = state.mode === "frames";
     const allActive = state.mode === "all";
@@ -90,8 +90,9 @@ export function VideoReferenceModeSwitch({
         </button>
     );
 
-    // 仅当模型同时支持「全能参考」时才展示顶部模式切换器；
-    // 纯首帧/首尾帧模型（如 Veo、即梦、Wan 3.0、Novita、H3 Styles）只展示缩略图帧角标，不渲染多余切换栏。
+    // 顶部切换器只负责普通视频生成方式（首帧/首尾帧 vs 全能参考）。
+    // 视频编辑、续写和元素替换统一从生成后的“视频二创”工具栏进入，
+    // 不再作为第四个生成模式出现在这里。
     if (!state.canSelectAll) return null;
 
     return (

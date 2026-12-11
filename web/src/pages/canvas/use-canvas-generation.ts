@@ -12,6 +12,7 @@ import { findGenerationTaskByOperation, listGenerationTasks, recoverTask, subscr
 import { useTaskDetails } from "@/hooks/use-task-details";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { getGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import { canvasNodeNeedsGenerationRecovery, consumeGenerationRecoveryRestore, isGenerationRecoveryRestored, MISSING_GENERATION_TASK_IDENTITY_DETAILS, rejectMissingGenerationSubmission } from "@/lib/canvas/canvas-project-generation";
 import { generationFailureMetadata } from "@/lib/generation-error";
@@ -226,20 +227,32 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         if (request?.controller === controller) generationRequestsRef.current.delete(targetNodeId);
     }, []);
 
+    const cancelNodeGeneration = useCallback((nodeId: string) => {
+        for (const [key, request] of generationRequestsRef.current.entries()) {
+            if (key === nodeId || request.targetNodeId === nodeId || request.originNodeId === nodeId || request.runningNodeId === nodeId) {
+                request.controller.abort();
+                generationRequestsRef.current.delete(key);
+            }
+        }
+        recoveringNodesRef.current.delete(nodeId);
+        setRunningNodeId((current) => (current === nodeId ? null : current));
+    }, []);
+
     const openNodeTaskDetails = useCallback(
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
             if (!taskId) return;
+            const telemetry = getGenerationTaskTelemetry(taskId);
             setTaskDetail({
                 id: taskId,
-                type: "",
-                status: (node.metadata?.taskStatus as GenerationTask["status"]) || "running",
-                stage: node.metadata?.taskStage,
-                progress: node.metadata?.taskProgress,
-                prompt: node.metadata?.prompt || "",
-                attempts: 1,
-                createdAt: node.metadata?.taskCreatedAt || new Date().toISOString(),
-                updatedAt: node.metadata?.taskUpdatedAt || new Date().toISOString(),
+                type: telemetry?.type || "",
+                status: telemetry?.status || (node.metadata?.taskStatus as GenerationTask["status"]) || "running",
+                stage: telemetry?.stage ?? node.metadata?.taskStage,
+                progress: telemetry?.progress ?? node.metadata?.taskProgress,
+                prompt: telemetry?.prompt || node.metadata?.prompt || "",
+                attempts: telemetry?.attempts || 1,
+                createdAt: telemetry?.createdAt || node.metadata?.taskCreatedAt || new Date().toISOString(),
+                updatedAt: telemetry?.updatedAt || new Date().toISOString(),
             });
         },
         [],
@@ -755,6 +768,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     return {
         applyGenerationTaskResult,
         bindGenerationTask,
+        cancelNodeGeneration,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,

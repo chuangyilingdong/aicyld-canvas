@@ -25,9 +25,9 @@ test("local and hosted canvas edits schedule and explicit saves await backend pe
     expect(repository).toContain("await flushCanvasStorePersistence();\n        await syncLocalCanvasProject(id);");
     expect(repository).toContain("const backendSaveTails = new Map<string, Promise<void>>()");
     expect(repository).toContain("sendCanvasCommitPayload");
-    expect(operations).toContain("ensureAgentUiSession");
-    expect(operations).toContain("X-Beeftv-Ui-Session");
-    expect(operations).toContain("await ensureAgentUiSession()");
+    expect(operations).toContain("withAgentUiSessionRetry");
+    expect(operations).toContain("...sessionConfig.headers");
+    expect(operations).toContain("return withAgentUiSessionRetry");
 });
 
 test("canvas save summary never replaces the full node document", () => {

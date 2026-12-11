@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 
 import { canvasLodContainRect, canvasLodHitTest, type CanvasLodDragOffset } from "@/lib/canvas/canvas-lod";
-import { getCanvasLodThumbnail, setCanvasLodRedrawListener } from "@/lib/canvas/canvas-lod-thumbnails";
+import { clearCanvasLodThumbnails, getCanvasLodThumbnail, isEntityCardLodThumbnailNode, setCanvasLodRedrawListener } from "@/lib/canvas/canvas-lod-thumbnails";
 import { subscribeCanvasGraphicsViewportPreview, subscribeCanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import { buildCanvasSpatialIndex, canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
@@ -117,7 +117,9 @@ export function CanvasLodLayer(props: CanvasLodLayerProps) {
             const h = node.height;
             if (x > viewRight || y > viewBottom || x + w < viewLeft || y + h < viewTop) continue;
             const box = { x, y, width: w, height: h };
-            const isMedia = (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video) && Boolean(node.metadata?.content || node.metadata?.previewContent);
+            const isMedia =
+                ((node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video) && Boolean(node.metadata?.content || node.metadata?.previewContent)) ||
+                isEntityCardLodThumbnailNode(node);
             if (node.metadata?.isBatchRoot && (node.metadata.batchChildIds?.length || 0) > 1) {
                 context.fillStyle = theme.node.panel;
                 context.strokeStyle = theme.node.stroke;
@@ -253,6 +255,7 @@ export function CanvasLodLayer(props: CanvasLodLayerProps) {
         return () => {
             stopViewport();
             stopDrag();
+            clearCanvasLodThumbnails();
         };
     }, [draw, resolveContainer]);
 

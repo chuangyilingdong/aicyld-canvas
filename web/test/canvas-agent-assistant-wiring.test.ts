@@ -20,16 +20,18 @@ function source_string_literals(code: string) {
 }
 
 describe("助手前端接线", () => {
-    test("流式对话与停止打到后端真实注册的 /api/assistant/* 路由", () => {
-        // 后端 registerAgentProxyRoutes 注册的是 /assistant/chat 与 /assistant/cancel；
+    test("提交、观测与停止打到后端真实注册的 /api/assistant/* 路由", () => {
+        // 发送先提交回合，再用后端签发的 turnId 建立只读观测流；停止仍走独立路由。
         // 曾经写成 /api/agent/* 时每一次发送都只拿到 404，面板永远没有回复。
         // 原生 Wails 的页面 origin 不是后端地址，必须使用当前运行时的 API base。
-        expect(source).toContain('fetch(`${apiBaseURL}/assistant/chat`');
+        expect(source).toContain('fetch(`${apiBaseURL}/assistant/turns`');
+        expect(source).toContain('/assistant/turns/${encodeURIComponent(receipt.turnId!)}/stream?canvasId=');
         expect(source).toContain('fetch(`${apiBaseURL}/assistant/cancel`');
         expect(source).not.toContain("/api/agent/chat");
         expect(source).not.toContain("/api/agent/cancel");
-        expect(source).toContain('http.post<{ token: string; expiresAt: string }>("/assistant/ui-session"');
-        expect(source).toContain('http.get<AgentHostStatus>("/assistant/status")');
+        expect(source).toContain('http.post<{ token: string; expiresAt: string }>("/assistant/ui-session", {}, { timeout: ASSISTANT_READ_TIMEOUT_MS })');
+        expect(source).toContain('http.get<AgentHostStatus>("/assistant/status", {');
+        expect(source).toContain('timeout: ASSISTANT_STATUS_TIMEOUT_MS');
     });
 
     test("会话、历史、撤销、重启走契约里的路由，并带 UI 会话头", () => {
@@ -45,7 +47,10 @@ describe("助手前端接线", () => {
     test("界面文案使用用户语，不出现实现者术语", () => {
         // 只看会渲染给用户的字符串字面量，避免把 DOM 变量名当成文案。
         const files = [copy, sidebar, composer, turn];
-        const userFacing = files.flatMap(source_string_literals).filter((text) => /[一-鿿]/.test(text));
+        const userFacing = files.flatMap(source_string_literals)
+            .filter((text) => /[一-鿿]/.test(text))
+            // 这个轻量提取器不解析语法；超长或跨行结果通常是模板字符串里的代码片段。
+            .filter((text) => text.length < 400 && !text.includes("\n"));
         expect(userFacing.length).toBeGreaterThan(10);
         for (const text of userFacing) {
             // BeefAPI 是用户自己的账户名称，属于产品名，不是实现细节；
@@ -59,7 +64,8 @@ describe("助手前端接线", () => {
 
     test("回合落地后画布立刻拉取最新内容，并点亮改动过的节点", () => {
         expect(hook).toContain("onCanvasChanged");
-        expect(project).toContain("refreshLocalCanvasProjectIfChanged(canvasId).then(() => highlightAssistantNodes(");
+        expect(project).toContain("if (liveFollowActiveRef.current) return;");
+        expect(project).toContain("highlightAssistantNodes(containerRef.current, changedNodeIds, { preserveLive: true });");
     });
 
     test("发送时冻结选中对象快照，不随后续选择变化", () => {

@@ -5,7 +5,7 @@ import { seedanceReferenceLabel } from "@/lib/seedance-video";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { CanvasNodeType, type CanvasConnection, type CanvasGenerationMode, type CanvasNodeData } from "@/types/canvas";
-import { canvasGenerationMentionMatches, hasCanvasMentionBoundary as hasMentionBoundary, getGenerationResourceNodes, getContextResourceNodes, getMentionResourceNodes } from "@/lib/canvas/canvas-resource-references";
+import { canvasGenerationMentionMatches, hasCanvasMentionBoundary as hasMentionBoundary, getGenerationResourceNodes, getContextResourceNodes, getMentionResourceNodes, referencedAssetIdsInPrompt } from "@/lib/canvas/canvas-resource-references";
 import { canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { isNeutralColorGrade, resolveCanvasColorGradeReference } from "@/lib/canvas/canvas-color-grade";
 import { getNodeResourceKind } from "@/lib/canvas/node-registry";
@@ -379,8 +379,19 @@ function nodeGenerationMentionInputs(nodeId: string, nodes: CanvasNodeData[], co
     // still present and usable; never drop those references or the retry would
     // submit fewer images than the prompt says.
     const explicitNodeIds = new Set(Array.from(prompt.matchAll(/@\[node:([^\]]+)\]/g), (match) => match[1]!));
+    const explicitAssetIds = new Set(referencedAssetIdsInPrompt(prompt));
     const explicitInputs = buildGenerationInputs(nodes.filter((node) => explicitNodeIds.has(node.id)), nodes, connections);
-    return withArkAssetReferenceInputs(mergeGenerationInputs(buildNodeMentionGenerationInputs(nodeId, nodes, connections), explicitInputs, portraitTextureInput, buildAssetGenerationInputs(assets)), nodes, assets);
+    const explicitAssets = explicitAssetIds.size ? assets.filter((asset) => explicitAssetIds.has(asset.id)) : [];
+    const inputs = mergeGenerationInputs(buildNodeMentionGenerationInputs(nodeId, nodes, connections), explicitInputs, portraitTextureInput, buildAssetGenerationInputs(explicitAssets));
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const arkAssetIds = new Set(explicitAssetIds);
+    for (const input of inputs) {
+        if (input.type !== "image" || input.nodeId.startsWith("asset:")) continue;
+        const boundAssetId = nodeById.get(input.nodeId)?.metadata?.assetId;
+        if (boundAssetId) arkAssetIds.add(boundAssetId);
+    }
+    const arkAssets = arkAssetIds.size ? assets.filter((asset) => arkAssetIds.has(asset.id)) : [];
+    return withArkAssetReferenceInputs(inputs, nodes, arkAssets);
 }
 
 function assertResolvableGenerationMentions(prompt: string, inputs: NodeGenerationInput[]) {
@@ -763,9 +774,10 @@ function readReferenceImage(node: CanvasNodeData, nodes: CanvasNodeData[], conne
         // 而不是抛错——画布上放一个还没连线的调色节点是很正常的中间状态。
         // 判据与节点渲染保持一致（都要求上游是带 content 的图片），
         // 否则会出现「预览里看到了、生成时却没用上」这类不报错的偏差。
-        const source = getContextResourceNodes(node.id, nodes, connections).find((item) => getNodeResourceKind(item) === "image" && item.metadata?.content);
-        const url = source?.metadata?.content;
-        if (!source || !url) return null;
+        const source = getContextResourceNodes(node.id, nodes, connections).find((item) => getNodeResourceKind(item) === "image" && (item.metadata?.content || item.metadata?.storageKey));
+        const url = source?.metadata?.content || "";
+        const storageKey = source?.metadata?.storageKey;
+        if (!source || (!url && !storageKey)) return null;
 
         const grade = node.metadata?.colorGrade;
         // 未调色时直接透传源图，省掉一次渲染与上传（也就不占文件容量）。
@@ -778,7 +790,7 @@ function readReferenceImage(node: CanvasNodeData, nodes: CanvasNodeData[], conne
             name: node.title || `调色-${node.id}`,
             type: "image/png",
             dataUrl: "",
-            source: { kind: "colorgrade", url, grade },
+            source: { kind: "colorgrade", url, ...(storageKey ? { storageKey } : {}), grade },
         };
     }
     return nodeReferenceImage(node);

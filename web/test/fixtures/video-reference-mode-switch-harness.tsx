@@ -8,12 +8,21 @@ import type { CanvasNodeMetadata } from "@/types/canvas";
 
 function Harness() {
     const [metadata, setMetadata] = useState<CanvasNodeMetadata>({ videoEditOperation: "reference_to_video" });
+    const [videoMetadata, setVideoMetadata] = useState<CanvasNodeMetadata>({ videoEditOperation: "inpaint" });
     const state = resolveVideoReferenceModeState({
         metadata,
         references: [{ nodeId: "img-1", kind: "image", label: "图片1", title: "首帧", active: true }],
         framesSupported: true,
         referenceVideoSupported: true,
         endFrameSupported: true,
+    });
+    const videoState = resolveVideoReferenceModeState({
+        metadata: videoMetadata,
+        references: [{ nodeId: "video-1", kind: "video", label: "视频1", title: "源视频", active: true }],
+        framesSupported: true,
+        referenceVideoSupported: true,
+        endFrameSupported: true,
+        editSupported: true,
     });
     return (
         <div
@@ -22,6 +31,8 @@ function Harness() {
         >
             <output data-testid="operation">{metadata.videoEditOperation}</output>
             <VideoReferenceModeSwitch state={state} theme={canvasThemes.dark} onChange={(patch) => setMetadata((current) => ({ ...current, ...patch }))} />
+            <output data-testid="video-operation">{videoMetadata.videoEditOperation}</output>
+            <VideoReferenceModeSwitch state={videoState} theme={canvasThemes.dark} onChange={(patch) => setVideoMetadata((current) => ({ ...current, ...patch }))} />
         </div>
     );
 }

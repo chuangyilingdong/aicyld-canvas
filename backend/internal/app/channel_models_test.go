@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/modelcatalog"
 )
 
 func mustEncodeModelCapabilityConfig(t *testing.T, config *ModelCapabilityConfig) string {
@@ -191,7 +192,7 @@ func TestPublicSystemChannelCatalogIsolatesCorruptModel(t *testing.T) {
 		}
 	}
 
-	catalog, err := svc.publicSystemChannelCatalog(nil)
+	catalog, err := modelcatalog.PublicSystemChannelCatalogFromRepo(svc.repo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,25 +23,60 @@ type childPin struct {
 }
 
 func (h *Host) proxyFingerprint(provider assistant.Provider) string {
-	return desktopnet.NodeProxyFingerprint(filterInheritedEnv(h.environ()), channelurl.CleanBase(provider.BaseURL))
+	return desktopnet.NodeProxyFingerprint(filterInheritedEnv(h.environ()), channelurl.CleanBase(h.providerProxyBaseURL(provider)))
+}
+
+// modelGatewayBaseURL is the loopback-only model gateway exposed by the Go
+// backend. The Agent Host process never receives platform API keys in hosted
+// mode; it sends the authenticated turn and session to this endpoint instead.
+func (h *Host) modelGatewayBaseURL() string {
+	if h == nil || !h.opts.ModelGateway {
+		return ""
+	}
+	if override := strings.TrimRight(strings.TrimSpace(os.Getenv("AICYLD_ASSISTANT_MODEL_GATEWAY_URL")), "/"); override != "" {
+		return override
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(backendPort(h.backendAddr())) + "/api/assistant/model-gateway/v1"
+}
+
+func (h *Host) providerProxyBaseURL(provider assistant.Provider) string {
+	if gateway := h.modelGatewayBaseURL(); gateway != "" {
+		return gateway
+	}
+	return provider.BaseURL
 }
 
 func (h *Host) buildEnvWithProxyFingerprint(provider assistant.Provider, pin childPin) ([]string, string) {
-	env := desktopnet.NodeProxyEnvironment(filterInheritedEnv(h.environ()), channelurl.CleanBase(provider.BaseURL))
+	gatewayURL := h.modelGatewayBaseURL()
+	proxyBaseURL := h.providerProxyBaseURL(provider)
+	env := desktopnet.NodeProxyEnvironment(filterInheritedEnv(h.environ()), channelurl.CleanBase(proxyBaseURL))
 	proxyFingerprint := desktopnet.NodeProxyFingerprintFromEnv(env)
 	set := func(key, value string) {
 		env = setEnvValue(env, key, value)
 	}
 	set("BEEFTV_AGENT_DATA_DIR", h.dataDir())
 	set("BEEFTV_AGENT_MODEL", provider.Model)
-	set("BEEFTV_AGENT_BASE_URL", hostBaseURL(provider.BaseURL, provider.Protocol))
-	set("BEEFTV_AGENT_API", hostAPI(provider.Protocol))
+	modelAPI := hostAPI(provider.Protocol)
+	modelBaseURL := hostBaseURL(provider.BaseURL, provider.Protocol)
+	apiKey := provider.APIKey
+	customHeaders := provider.Headers
+	modelGatewayFlag := ""
+	if gatewayURL != "" {
+		modelAPI = "openai-completions"
+		modelBaseURL = gatewayURL
+		apiKey = "aicyld-model-gateway"
+		customHeaders = nil
+		modelGatewayFlag = "1"
+	}
+	set("BEEFTV_AGENT_BASE_URL", modelBaseURL)
+	set("BEEFTV_AGENT_API", modelAPI)
+	set("BEEFTV_AGENT_MODEL_GATEWAY", modelGatewayFlag)
 	set("BEEFTV_OPS_URL", opsBaseURL(pin.OpsURL, h.backendAddr()))
 	set("BEEFTV_AGENT_HOST_TOKEN", h.hostToken())
 	set("BEEFTV_AGENT_DESKTOP_TOKEN", pin.DesktopTok)
-	set("BEEFTV_AGENT_API_KEY", provider.APIKey)
-	if len(provider.Headers) > 0 {
-		if encoded, err := json.Marshal(provider.Headers); err == nil {
+	set("BEEFTV_AGENT_API_KEY", apiKey)
+	if len(customHeaders) > 0 {
+		if encoded, err := json.Marshal(customHeaders); err == nil {
 			set("BEEFTV_AGENT_HEADERS", string(encoded))
 		} else {
 			set("BEEFTV_AGENT_HEADERS", "")

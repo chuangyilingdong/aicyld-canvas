@@ -103,7 +103,10 @@ export function useCanvasViewportController({
         delete containerRef.current?.dataset.canvasViewportZooming;
     }, [containerRef]);
 
-    const { cancelViewportTransition, transitionViewportTo } = useCanvasViewportTransition(viewportRef, previewViewport, commitViewport);
+    const { cancelViewportTransition: cancelRawTransition, transitionViewportTo } = useCanvasViewportTransition(viewportRef, previewViewport, commitViewport);
+    const cancelViewportTransition = useCallback(() => {
+        if (cancelRawTransition()) commitViewport(viewportRef.current);
+    }, [cancelRawTransition, commitViewport, viewportRef]);
     const screenToCanvas = useCallback((clientX: number, clientY: number): Position => {
         const rect = containerRef.current?.getBoundingClientRect();
         const viewport = viewportRef.current;
@@ -135,6 +138,63 @@ export function useCanvasViewportController({
         return focusNodesInView(nodes.filter((node) => selectedNodeIdsRef.current.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)), 1.25);
     }, [focusNodesInView, nodesRef, selectedNodeIdsRef]);
 
+    const followCanvasNodes = useCallback((
+        nodeIds: readonly string[],
+        options?: { force?: boolean; padding?: number; maxScale?: number; durationMs?: number; arc?: boolean; onComplete?: () => void },
+    ) => {
+        if (!nodeIds.length) return false;
+        const wanted = new Set(nodeIds);
+        const nodes = nodesRef.current;
+        const targetNodes = nodes.filter((node) => wanted.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes));
+        if (!targetNodes.length) return false;
+        const bounds = getCanvasNodesBounds(targetNodes);
+        if (!bounds) return false;
+        const current = viewportRef.current;
+        const margin = 56;
+        const screenLeft = bounds.left * current.k + current.x;
+        const screenRight = bounds.right * current.k + current.x;
+        const screenTop = bounds.top * current.k + current.y;
+        const screenBottom = bounds.bottom * current.k + current.y;
+        const comfortablyVisible =
+            !options?.force &&
+            current.k >= 0.52 &&
+            current.k <= 1.35 &&
+            screenLeft >= margin &&
+            screenRight <= size.width - margin &&
+            screenTop >= margin &&
+            screenBottom <= size.height - margin;
+        if (comfortablyVisible) {
+            options?.onComplete?.();
+            return true;
+        }
+        const target = viewportForBounds(bounds, size, { padding: options?.padding ?? 120, maxScale: options?.maxScale ?? 1.05 });
+        const alreadyAtTarget =
+            Math.abs(current.x - target.x) < 1 &&
+            Math.abs(current.y - target.y) < 1 &&
+            Math.abs(current.k - target.k) < 0.001;
+        if (alreadyAtTarget) {
+            options?.onComplete?.();
+            return true;
+        }
+        let durationMs = options?.durationMs;
+        if (!durationMs) {
+            const currentCenterX = (size.width / 2 - current.x) / Math.max(0.05, current.k);
+            const currentCenterY = (size.height / 2 - current.y) / Math.max(0.05, current.k);
+            const targetCenterX = (size.width / 2 - target.x) / Math.max(0.05, target.k);
+            const targetCenterY = (size.height / 2 - target.y) / Math.max(0.05, target.k);
+            const travelPx = Math.hypot((targetCenterX - currentCenterX) * Math.min(current.k, target.k), (targetCenterY - currentCenterY) * Math.min(current.k, target.k));
+            const zoomDelta = Math.abs(Math.log(Math.max(0.05, target.k) / Math.max(0.05, current.k)));
+            durationMs = Math.round(Math.min(820, Math.max(460, 420 + travelPx * 0.14 + zoomDelta * 220)));
+        }
+        transitionViewportTo(target, {
+            durationMs,
+            arc: options?.arc ?? true,
+            viewportSize: size,
+            onComplete: options?.onComplete,
+        });
+        return true;
+    }, [nodesRef, size, transitionViewportTo, viewportRef]);
+
     const handleCanvasDoubleClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
         event.preventDefault();
         event.stopPropagation();
@@ -163,14 +223,14 @@ export function useCanvasViewportController({
         pageUi.getState().setToolbarNodeId(node.id);
     }, [pageUi, projectId, nodesRef, selectFocusedNode, size.height, size.width, transitionViewportTo, viewportRef]);
 
-    const focusCanvasNode = useCallback((nodeId: string) => {
+    const focusCanvasNode = useCallback((nodeId: string, options?: { openPromptPanel?: boolean; openToolbar?: boolean }) => {
         const node = nodesRef.current.find((item) => item.id === nodeId);
         if (!node) return;
         const scale = Math.min(1.18, Math.max(viewportRef.current.k, 0.72));
         transitionViewportTo({ x: size.width / 2 - (node.position.x + node.width / 2) * scale, y: size.height / 2 - (node.position.y + node.height / 2) * scale, k: scale });
         selectFocusedNode(node.id);
-        pageUi.getState().setDialogNodeId(canOpenCanvasNodePromptPanel(node) ? node.id : null);
-        pageUi.getState().setToolbarNodeId(isCanvasMediaResultNode(node) ? node.id : null);
+        pageUi.getState().setDialogNodeId(options?.openPromptPanel !== false && canOpenCanvasNodePromptPanel(node) ? node.id : null);
+        pageUi.getState().setToolbarNodeId(options?.openToolbar !== false && isCanvasMediaResultNode(node) ? node.id : null);
     }, [pageUi, projectId, nodesRef, selectFocusedNode, size.height, size.width, transitionViewportTo, viewportRef]);
 
     const setZoomScale = useCallback((scale: number) => {
@@ -240,6 +300,8 @@ export function useCanvasViewportController({
         fitCanvasSelection,
         focusCanvasImageNode,
         focusCanvasNode,
+        followCanvasNodes,
+        cancelViewportTransition,
         getCanvasCenter,
         handleCanvasDoubleClick,
         handleViewportChange,

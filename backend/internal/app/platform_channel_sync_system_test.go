@@ -91,3 +91,44 @@ func TestSyncPlatformChannelsMirrorsSystemChannelAndModelVariant(t *testing.T) {
 		t.Fatalf("mirrored model = %+v", channelModel)
 	}
 }
+
+
+func TestSyncPlatformChannelsAtStartupRepairsDoubaoVoiceOverCapability(t *testing.T) {
+	svc, db := newChannelModelTestService(t)
+	svc.dataDir = t.TempDir()
+	document := map[string]any{
+		"version": 1,
+		"channels": []any{map[string]any{
+			"id": "aicyld-runninghub", "name": "RunningHub 标准模型", "baseUrl": "https://www.runninghub.cn",
+			"apiFormat": "openai", "enabled": true,
+			"models": []string{"rh-doubao-seed-audio-1.5-generation", "rh-doubao-seed-audio-1.5-separation", "rh-doubao-seed-audio-1.5-voice-over"},
+			"modelProfiles": []any{
+				map[string]any{"model": "rh-doubao-seed-audio-1.5-generation", "capability": "audio", "protocol": "runninghub-standard-audio", "providerModelKey": "bytedance/doubao-seed-audio-1.5/audio-generation"},
+				map[string]any{"model": "rh-doubao-seed-audio-1.5-separation", "capability": "audio", "protocol": "runninghub-standard-audio", "providerModelKey": "bytedance/doubao-seed-audio-1.5/audio-separation"},
+				map[string]any{"model": "rh-doubao-seed-audio-1.5-voice-over", "capability": "video", "protocol": "runninghub-standard-video", "providerModelKey": "bytedance/doubao-seed-audio-1.5/video-voice-over", "capabilityConfig": map[string]any{"version": 1}},
+			},
+		}},
+	}
+	body, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(svc.dataDir, platformchannels.FileName), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SyncPlatformChannelsAtStartup(); err != nil {
+		t.Fatal(err)
+	}
+	for _, modelKey := range []string{"rh-doubao-seed-audio-1.5-generation", "rh-doubao-seed-audio-1.5-separation", "rh-doubao-seed-audio-1.5-voice-over"} {
+		var row model.ChannelModel
+		if err := db.First(&row, "channel_id = ? AND model_key = ?", "aicyld-runninghub", modelKey).Error; err != nil {
+			t.Fatal(err)
+		}
+		if row.Capability != "audio" || row.Protocol != "runninghub-standard-audio" {
+			t.Fatalf("%s capability/protocol = %s/%s", modelKey, row.Capability, row.Protocol)
+		}
+		if row.CapabilityConfigJSON == "" || row.CapabilityConfigJSON == "null" {
+			t.Fatalf("%s lost capability config", modelKey)
+		}
+	}
+}

@@ -53,6 +53,8 @@ BeefTV 将全部能力统一归入 7 个命名空间，避免一次性把上百�
 - 需要对成图/成片做 AI 画质超分（`canvas.media.upscale`）或视频去字幕/去水印/隐私打码（`canvas.video.smart_erase`）时，可先传 `estimateOnly: true` 免费询价，再走正式提交（内置助手自动走统一花费审批，外置 MCP 携带稳定 `operationId` 后用 `task.wait` 等待）。
 - 需要带用户直接看某个节点、定位时间线播放头到指定时间点或打开预览/编辑面板时，调 `canvas.ui.control`（只读操控当前桌面画布视图，不修改画布数据）。
 - 付费生成前先查 `model.catalog` 核对支持的比例、时长、分辨率、音频与参考图能力，再用 `canvas.generation.propose` 冻结生成单和报价；核对 `targets.parameters` 与 `estimate`，只报这里给出的报价。
+- `canvas.node.configure` / `canvas.nodes.configure` 返回 `promptWarnings` 时，先按每条 `fixHint` 修正模型、参考素材、首尾帧、时长或提示词冲突，再发起付费提案；`canvas.generation.propose` 仍返回 `promptWarnings` 时必须向用户说明，不得把提醒当成已通过。
+- 项目设置已配置 `productionPolicy` 时，优先遵守主力/试片视频模型锁定；遇到 `bible_video_model_drift` 或 `bible_chained_video_ref` 必须先说明偏离原因或改回一手母图，再让用户确认是否继续。
 - 整片在 `productionNodeIds` 列出全部计划素材节点，`nodeIds` 只列依赖已就绪的首批；空草稿不能作下游参考。
 - 已结束且可重做的镜头，原地重做用 `canvas.generation.regenerate`（旧结果留在素材库）；任务仍在跑时用 `task.wait` 等待原任务，不因超时或断线重复提交。
 

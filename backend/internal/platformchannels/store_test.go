@@ -300,6 +300,84 @@ func TestPersistedRunningHubChannelReceivesNewBuiltinProfiles(t *testing.T) {
 	}
 }
 
+func TestPersistedBuiltinProfileCapabilityIsRepairedFromShippedDefaults(t *testing.T) {
+	channels := []Channel{{
+		ID: "aicyld-runninghub", Name: "RunningHub 标准模型", BaseURL: "https://www.runninghub.cn",
+		Models: []string{"rh-doubao-seed-audio-1.5-generation", "rh-doubao-seed-audio-1.5-separation", "rh-doubao-seed-audio-1.5-voice-over", "operator-custom-audio"},
+		ModelProfiles: []ModelProfile{
+			{Model: "rh-doubao-seed-audio-1.5-generation", Capability: "audio", Protocol: "runninghub-standard-audio", ProviderModelKey: "bytedance/doubao-seed-audio-1.5/audio-generation"},
+			{Model: "rh-doubao-seed-audio-1.5-separation", Capability: "audio", Protocol: "runninghub-standard-audio", ProviderModelKey: "bytedance/doubao-seed-audio-1.5/audio-separation"},
+			{Model: "rh-doubao-seed-audio-1.5-voice-over", Capability: "video", Protocol: "runninghub-standard-video", ProviderModelKey: "bytedance/doubao-seed-audio-1.5/video-voice-over"},
+			{Model: "operator-custom-audio", Capability: "audio", Protocol: "runninghub-standard-audio", ProviderModelKey: "operator/custom-audio"},
+		},
+	}}
+	merged := mergeMissingBuiltinProfiles(channels)
+	byModel := make(map[string]ModelProfile)
+	for _, profile := range merged[0].ModelProfiles {
+		byModel[profile.Model] = profile
+	}
+	for _, model := range []string{"rh-doubao-seed-audio-1.5-generation", "rh-doubao-seed-audio-1.5-separation", "rh-doubao-seed-audio-1.5-voice-over"} {
+		profile := byModel[model]
+		if profile.Capability != "audio" || profile.Protocol != "runninghub-standard-audio" {
+			t.Fatalf("builtin %s was not repaired: %+v", model, profile)
+		}
+		if len(profile.CapabilityConfig) == 0 {
+			t.Fatalf("builtin %s lost its capability config", model)
+		}
+	}
+	if byModel["operator-custom-audio"].ProviderModelKey != "operator/custom-audio" {
+		t.Fatal("operator profile was overwritten")
+	}
+}
+
+func TestPublicChannelsExposeDedicatedRunningHubMediaTools(t *testing.T) {
+	channels := PublicChannels(Defaults())
+	var runningHub map[string]any
+	for _, channel := range channels {
+		if channel["id"] == "aicyld-runninghub" {
+			runningHub = channel
+			break
+		}
+	}
+	if runningHub == nil {
+		t.Fatal("RunningHub public channel is missing")
+	}
+	profiles, _ := runningHub["modelProfiles"].([]any)
+	want := map[string]struct {
+		kind      string
+		operation string
+	}{
+		"rh-doubao-seed-audio-1.5-separation": {kind: "audio", operation: "stem_separation"},
+		"rh-doubao-seed-audio-1.5-voice-over": {kind: "audio", operation: "video_dubbing"},
+		"rh-doubao-seed-audio-1.5-dubbing":    {kind: "video", operation: "video_translation"},
+	}
+	seen := make(map[string]bool, len(want))
+	for _, raw := range profiles {
+		profile, _ := raw.(map[string]any)
+		model, _ := profile["model"].(string)
+		expected, ok := want[model]
+		if !ok {
+			continue
+		}
+		capabilities, _ := profile["mediaCapabilities"].(map[string]any)
+		capability, _ := capabilities[expected.kind].(map[string]any)
+		operations, _ := capability["operations"].([]any)
+		if len(operations) != 1 || operations[0] != expected.operation {
+			t.Fatalf("%s public media capability = %#v", model, capability)
+		}
+		if version, _ := profile["mediaCapabilitiesVersion"].(string); version == "" {
+			t.Fatalf("%s public media capability version is missing", model)
+		}
+		if _, leaked := profile["providerModelKey"]; leaked {
+			t.Fatalf("%s leaked the upstream provider model key", model)
+		}
+		seen[model] = true
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("public media tool profiles = %#v, want %d", seen, len(want))
+	}
+}
+
 func TestSeedance25ProfileAllowsThirtySeconds(t *testing.T) {
 	type durationConfig struct {
 		Video struct {
