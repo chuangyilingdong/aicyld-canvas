@@ -3,8 +3,6 @@ package app
 import (
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/modelcatalog"
-	"infinite-canvas/backend/internal/platform"
-	"infinite-canvas/backend/internal/repository"
 )
 
 type ModelCatalogSource = modelcatalog.CatalogSource
@@ -16,21 +14,7 @@ const (
 )
 
 func (s *Service) ModelCatalog(intent *ModelRequestIntent) (*ModelCatalogResponse, error) {
-	return s.modelCatalogWithRepo(s.repo, intent)
-}
-
-func (s *Service) modelCatalogWithRepo(repo *repository.Repository, intent *ModelRequestIntent) (*ModelCatalogResponse, error) {
-	frontendEnabled, err := platform.FeatureEnabledWithRepo(repo, s.IsLocalMode(), FeatureFrontendModels)
-	if err != nil {
-		return nil, err
-	}
-	return modelcatalog.BuildModelCatalogResponse(frontendEnabled, s.PublicLogicalModels, func(inner *ModelRequestIntent) ([]PublicChannelCatalog, error) {
-		return modelcatalog.PublicSystemChannelCatalogFromRepo(repo, inner)
-	}, intent)
-}
-
-func (s *Service) publicSystemChannelCatalog(intent *ModelRequestIntent) ([]PublicChannelCatalog, error) {
-	return modelcatalog.PublicSystemChannelCatalogFromRepo(s.repo, intent)
+	return modelcatalog.BuildModelCatalogResponseWithRepo(s.repo, s.IsLocalMode(), s.PublicLogicalModels, intent)
 }
 
 func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {

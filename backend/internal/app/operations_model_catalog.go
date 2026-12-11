@@ -18,7 +18,7 @@ func (s *operationSession) AgentModelCatalog() (*modelcatalog.CatalogResponse, e
 		if repo == nil {
 			repo = s.service.repo
 		}
-		return s.service.modelCatalogWithRepo(repo, nil)
+		return modelcatalog.BuildModelCatalogResponseWithRepo(repo, false, s.service.PublicLogicalModels, nil)
 	}
 	body, err := s.service.ReadLocalModelConfig()
 	if err != nil {

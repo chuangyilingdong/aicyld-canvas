@@ -61,13 +61,7 @@ func (s *Service) recoverAssistantContinuations(ctx context.Context) {
 			delete(background.inFlight, row.ID)
 			background.mu.Unlock()
 		}
-		// A recovery scan has a short-lived timeout context, while an admitted
-		// observer belongs to the worker lifetime. Do not let scan cleanup cancel
-		// the durable host submission before it starts.
-		taskCtx := s.backgroundWorkers().Context()
-		if taskCtx == nil {
-			taskCtx = ctx
-		}
+		taskCtx := s.backgroundWorkers().ContextOr(ctx)
 		if !s.runWorkerTask(func() {
 			defer release()
 			claimed, claimErr := s.ClaimAssistantContinuation(row.UserID, row.ID)
