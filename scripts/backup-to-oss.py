@@ -109,7 +109,9 @@ class OSSClient:
                 conn.putheader(name, value)
             conn.endheaders()
         response = conn.getresponse()
-        result_body = response.read(1024 * 1024)
+        # Manifest verification compares the complete response hash. OSS error
+        # bodies are small, while current manifests can exceed 1 MiB.
+        result_body = response.read()
         response_headers = {name.lower(): value for name, value in response.getheaders()}
         conn.close()
         return response.status, response_headers, result_body
