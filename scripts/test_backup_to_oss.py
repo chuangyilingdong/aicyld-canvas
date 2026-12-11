@@ -93,6 +93,27 @@ class BackupToOSSTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "备份对象数"):
             self.module.validate_backup_budget(5001, 1024, 5000, 8 * 1024**3)
 
+    def test_oss_request_reads_complete_response_body(self) -> None:
+        payload = b"x" * (1024 * 1024 + 17)
+
+        class Response:
+            status = 200
+
+            def read(self, amount=None):
+                return payload if amount is None else payload[:amount]
+
+            def getheaders(self):
+                return []
+
+        connection = mock.MagicMock()
+        connection.getresponse.return_value = Response()
+        client = self.module.OSSClient("https://oss.example.test", "bucket", "access", "secret", "canvas")
+        with mock.patch.object(self.module.http.client, "HTTPSConnection", return_value=connection):
+            status, _, body = client._request("GET", "canvas/backups/daily/test/manifest.json")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body, payload)
+
     def test_resources_use_shared_content_addressed_objects(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "resources"

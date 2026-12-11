@@ -109,7 +109,9 @@ class OSSClient:
                 conn.putheader(name, value)
             conn.endheaders()
         response = conn.getresponse()
-        result_body = response.read(1024 * 1024)
+        # Manifest verification compares the complete response hash. OSS error
+        # bodies are small, while current manifests can exceed 1 MiB.
+        result_body = response.read()
         response_headers = {name.lower(): value for name, value in response.getheaders()}
         conn.close()
         return response.status, response_headers, result_body
@@ -300,8 +302,8 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--run-id", default="", help="复用已有上传前缀；用于中断后续传")
     parser.add_argument("--max-objects", type=int, default=5000, help="对象数预算")
-    parser.add_argument("--max-bytes", type=int, default=8 * 1024**3, help="总字节预算")
-    parser.add_argument("--max-duration-seconds", type=int, default=90 * 60, help="耗时预算")
+    parser.add_argument("--max-bytes", type=int, default=16 * 1024**3, help="总字节预算")
+    parser.add_argument("--max-duration-seconds", type=int, default=120 * 60, help="耗时预算")
     args = parser.parse_args()
 
     if args.max_objects < 1 or args.max_bytes < 1 or args.max_duration_seconds < 1:
