@@ -12,6 +12,7 @@ import { useConfigStore, type AiConfig } from "@/stores/use-config-store";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { cacheResourceObjectUrl } from "@/services/resource-blob-cache";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
+import { ensureBackendMediaResourceId, hasTranscribableMediaSource } from "@/services/ensure-media-resource";
 import { parseSrt, serializeSrtEntries } from "@/lib/timeline/srt-parser";
 import { DEFAULT_MAX_CHARS_PER_ENTRY, MAX_CHARS_PER_ENTRY_LIMIT, MIN_CHARS_PER_ENTRY, resegmentSrtEntries, splitLongEntry } from "@/lib/timeline/srt-resegment";
 import { buildFallbackHighlights, remapHighlightsAfterResegment } from "@/lib/timeline/subtitle-highlights";
@@ -506,6 +507,26 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
         </div>
     );
 
+    const transcriptionResourceId = resourceIdFromStorageKey(node.metadata?.storageKey || "");
+    const transcriptionMediaRef = {
+        storageKey: node.metadata?.storageKey,
+        content: node.metadata?.content,
+        uploading: node.metadata?.fileUpload === "uploading",
+    };
+    const ensureTranscriptionResourceId = async (signal: AbortSignal) => {
+        const resolved = await ensureBackendMediaResourceId({
+            storageKey: node.metadata?.storageKey,
+            content: node.metadata?.content,
+            kind: node.type === "audio" ? "audio" : "video",
+            fileName: node.title,
+            width: node.metadata?.naturalWidth,
+            height: node.metadata?.naturalHeight,
+            durationMs: node.metadata?.durationMs,
+            signal,
+        });
+        return resolved.resourceId;
+    };
+
     return (
         <AppModal className="canvas-subtitle-dialog" title={title} open={open} centered footer={null} width="min(1280px, calc(100vw - 32px))" destroyOnHidden onCancel={onClose} flush>
             <div className="media-editor-body subtitle-editor-body flex flex-col text-sm" style={{ color: theme.node.text }}>
@@ -513,7 +534,9 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                     key={`${projectId}:${node.id}:${node.metadata?.storageKey || ""}`}
                     projectId={projectId}
                     nodeId={node.id}
-                    resourceId={resourceIdFromStorageKey(node.metadata?.storageKey || "")}
+                    resourceId={transcriptionResourceId}
+                    hasMediaSource={hasTranscribableMediaSource(transcriptionMediaRef)}
+                    ensureResourceId={transcriptionResourceId ? undefined : ensureTranscriptionResourceId}
                     disabled={busy}
                     onRunningChange={setTranscriptionRunning}
                     onResult={(next) => {

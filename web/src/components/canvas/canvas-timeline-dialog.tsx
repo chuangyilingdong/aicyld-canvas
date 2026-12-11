@@ -1,5 +1,6 @@
 import "./canvas-media-editors.css";
 import { App, Button, Dropdown, Input, InputNumber, Progress } from "antd";
+import type { TextAreaRef } from "antd/es/input/TextArea";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 // 二期：多轨时间线编辑弹窗。
@@ -8,7 +9,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 
-import { Captions, Clapperboard, FileArchive, FolderOpen, Keyboard, Library, Lock, LockOpen, Maximize2, MoreHorizontal, Music2, Plus, Scissors, Trash2, Upload, Video, Wand2, ZoomIn, ZoomOut } from "lucide-react";
+import { Captions, Clapperboard, FileArchive, FolderOpen, Keyboard, Library, Lock, LockOpen, Maximize2, MoreHorizontal, Music2, Plus, Scissors, Trash2, Upload, Video, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { saveOwnedOrBrowserVideoBlob } from "@/services/desktop-media-save";
 
 import { CanvasTimelineRuler } from "./canvas-timeline-ruler";
@@ -22,7 +23,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
 import { canPlaceAt, clampClipDurationByNeighbors, findNearestAvailablePlacement, planClipMove } from "@/lib/timeline/timeline-placement";
 import { computeSnap } from "@/lib/timeline/timeline-snap";
-import { closeTrackGaps, deleteClipsFromProject, findActiveClipAtPlayhead, resolveFrameStepMs, rippleTrimClipEnd, rippleTrimClipStart } from "@/lib/timeline/timeline-ripple";
+import { MANUAL_SUBTITLE_NODE_ID, closeTrackGaps, deleteClipsFromProject, findActiveClipAtPlayhead, insertManualSubtitleClip, resolveFrameStepMs, rippleTrimClipEnd, rippleTrimClipStart } from "@/lib/timeline/timeline-ripple";
 import { exportTimelineFcpxmlPackage } from "@/lib/timeline/timeline-fcpxml";
 import { TIMELINE_SUBTITLE_PRESETS } from "@/lib/timeline/timeline-subtitle-presets";
 import { DEFAULT_AUDIO_TRACK_ID, DEFAULT_VIDEO_TRACK_ID, normalizeTimelineProject } from "@/lib/timeline/timeline-tracks";
@@ -41,6 +42,11 @@ export type ExternalTimelineSeekRequest = {
     seq: number;
     timeMs: number;
     play?: boolean;
+};
+
+type TimelineInlineFeedback = {
+    tone: "info" | "success" | "warning" | "error";
+    text: string;
 };
 
 type CanvasTimelineDialogProps = {
@@ -98,13 +104,43 @@ export function CanvasTimelineDialog({
     addMediaToTimelineRef,
     onCreateAssembledNode,
 }: CanvasTimelineDialogProps) {
-    const { message } = App.useApp();
+    const { message: appMessage } = App.useApp();
+    const [inlineFeedback, setInlineFeedback] = useState<TimelineInlineFeedback | null>(null);
+    const feedbackTimerRef = useRef<number | null>(null);
+    const showFeedback = useCallback((tone: TimelineInlineFeedback["tone"], text: string) => {
+        if (feedbackTimerRef.current !== null) {
+            window.clearTimeout(feedbackTimerRef.current);
+            feedbackTimerRef.current = null;
+        }
+        setInlineFeedback({ tone, text });
+        if (tone === "info" || tone === "success") {
+            feedbackTimerRef.current = window.setTimeout(() => {
+                setInlineFeedback(null);
+                feedbackTimerRef.current = null;
+            }, 3800);
+        }
+    }, []);
+    const dismissFeedback = useCallback(() => {
+        if (feedbackTimerRef.current !== null) {
+            window.clearTimeout(feedbackTimerRef.current);
+            feedbackTimerRef.current = null;
+        }
+        setInlineFeedback(null);
+    }, []);
+    useEffect(() => dismissFeedback, [dismissFeedback]);
+    const message = useMemo(() => ({
+        info: (text: string) => { showFeedback("info", text); appMessage.info(text); },
+        success: (text: string) => { showFeedback("success", text); appMessage.success(text); },
+        warning: (text: string) => { showFeedback("warning", text); appMessage.warning(text); },
+        error: (text: string) => { showFeedback("error", text); appMessage.error(text); },
+    }), [appMessage, showFeedback]);
     const theme = canvasThemes[useActiveTheme()];
     const [draft, setDraft] = useState<TimelineProject>(() => buildTimelineFromNodes([]));
     const [playheadMs, setPlayheadMs] = useState(0);
     const [zoomLevel, setZoomLevel] = useState(1);
     const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
     const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
+    const [autoFocusSubtitleClipId, setAutoFocusSubtitleClipId] = useState<string | null>(null);
     const [snapEnabled, setSnapEnabled] = useState(true);
     const [rippleEnabled, setRippleEnabled] = useState(true);
     const [previewPlaying, setPreviewPlaying] = useState(false);
@@ -125,6 +161,7 @@ export function CanvasTimelineDialog({
     const toolbarRef = useRef<HTMLDivElement>(null);
     const addGroupProbeRef = useRef<HTMLDivElement>(null);
     const moreBtnRef = useRef<HTMLSpanElement>(null);
+    const subtitleInputRef = useRef<TextAreaRef>(null);
 
     const initializedRef = useRef(false);
 
@@ -538,6 +575,18 @@ export function CanvasTimelineDialog({
         message.success("已收紧视频/图片/音频轨空隙，字幕轨保持原时间");
     };
 
+    const addManualSubtitleClip = (atMs?: number) => {
+        const targetStartMs = Math.max(0, Math.round(atMs ?? playheadMs));
+        const clipId = `sub-manual-${Date.now()}-${draft.clips.length}`;
+        const insertion = insertManualSubtitleClip(draft, targetStartMs, clipId);
+        applyDraft(() => insertion.project);
+        setPlayheadMs(insertion.startMs);
+        setSelectedClipId(clipId);
+        setSelectedClipIds([clipId]);
+        setAutoFocusSubtitleClipId(clipId);
+        message.success("已添加字幕，请在下方直接输入文字");
+    };
+
     const stepPlayheadFrame = (direction: -1 | 1, largeStep: boolean) => {
         const stepMs = resolveFrameStepMs(draft.output?.fps) * (largeStep ? 10 : 1);
         setPreviewPlaying(false);
@@ -600,6 +649,7 @@ export function CanvasTimelineDialog({
             const nodeSubtitleNodeIds = new Set(nodes.filter((item) => (item.metadata?.subtitleEntries?.length ?? 0) > 0).map((item) => item.id));
             const subtitleNodeIds = new Set([...previousSubtitleNodeIds, ...nextSubtitleNodeIds, ...nodeSubtitleNodeIds]);
             subtitleNodeIds.forEach((subNodeId) => {
+                if (subNodeId === MANUAL_SUBTITLE_NODE_ID) return;
                 onSaveSubtitles(subNodeId, buildSubtitleEntriesForNode(subNodeId, normalized));
             });
             message.success("时间线已保存");
@@ -727,6 +777,16 @@ export function CanvasTimelineDialog({
 
     const selectedSubtitleClip = selectedClipId ? draft.clips.find((clip) => clip.id === selectedClipId && clip.kind === "subtitle") || null : null;
     const selectedMediaClip = selectedClipId ? draft.clips.find((clip) => clip.id === selectedClipId && (clip.kind === "video" || clip.kind === "audio")) || null : null;
+
+    useEffect(() => {
+        if (!autoFocusSubtitleClipId || selectedSubtitleClip?.id !== autoFocusSubtitleClipId) return;
+        const timer = window.setTimeout(() => {
+            subtitleInputRef.current?.focus({ cursor: "all" });
+            setAutoFocusSubtitleClipId(null);
+        }, 30);
+        return () => window.clearTimeout(timer);
+    }, [autoFocusSubtitleClipId, selectedSubtitleClip?.id]);
+
     const selectedMediaRightEdgeMs = selectedMediaClip ? selectedMediaClip.startMs + selectedMediaClip.durationMs : 0;
     const selectedMediaMinStartMs = selectedMediaClip ? (selectedMediaClip.sourceStartMs ? Math.max(0, selectedMediaClip.startMs - selectedMediaClip.sourceStartMs) : 0) : 0;
     const selectedMediaMaxStartMs = selectedMediaClip ? Math.max(selectedMediaMinStartMs, selectedMediaRightEdgeMs - MIN_CLIP_DURATION_MS) : 0;
@@ -830,6 +890,9 @@ export function CanvasTimelineDialog({
                         onRun={() => void autoSubtitle.run()}
                         onCancel={autoSubtitle.cancel}
                     />
+                    <Button size="small" icon={<Captions className="size-3.5" />} onClick={() => addManualSubtitleClip()}>
+                        添加字幕
+                    </Button>
                     <Dropdown
                         trigger={["click"]}
                         placement="bottomLeft"
@@ -1040,7 +1103,7 @@ export function CanvasTimelineDialog({
                             ) : null}
                         </div>
                         <div className="flex items-start gap-3">
-                            <Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} value={selectedSubtitleClip.text || ""} placeholder="字幕文本" className="flex-1" onChange={(event) => updateClip(selectedSubtitleClip.id, { text: event.target.value })} />
+                            <Input.TextArea ref={subtitleInputRef} autoSize={{ minRows: 1, maxRows: 3 }} value={selectedSubtitleClip.text || ""} placeholder="字幕文本" className="flex-1" onChange={(event) => updateClip(selectedSubtitleClip.id, { text: event.target.value })} />
                             <div className="flex shrink-0 items-center gap-1.5 text-xs">
                                 <InputNumber size="small" min={0} step={100} value={selectedSubtitleClip.startMs} onChange={(startMs) => updateClip(selectedSubtitleClip.id, { startMs: startMs ?? 0 })} className="w-28" />
                                 <span className="opacity-40">→</span>
@@ -1113,6 +1176,24 @@ export function CanvasTimelineDialog({
                     <span className="text-xs opacity-60">
                         总时长 {formatTimelineTime(durationMs)} · {draft.clips.length} 个片段 · {draft.tracks.length} 条轨道
                     </span>
+                    {inlineFeedback ? (
+                        <div
+                            role={inlineFeedback.tone === "error" || inlineFeedback.tone === "warning" ? "alert" : "status"}
+                            data-timeline-inline-feedback={inlineFeedback.tone}
+                            title={inlineFeedback.text}
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs leading-[18px]"
+                            style={{
+                                borderColor: inlineFeedback.tone === "error" || inlineFeedback.tone === "warning" ? theme.accent.danger : theme.toolbar.border,
+                                background: inlineFeedback.tone === "info" || inlineFeedback.tone === "success" ? theme.accent.primarySoft : theme.node.fill,
+                                color: inlineFeedback.tone === "error" || inlineFeedback.tone === "warning" ? theme.accent.danger : theme.node.text,
+                            }}
+                        >
+                            <span className="break-words">{inlineFeedback.text}</span>
+                            <button type="button" aria-label="关闭提示" className="shrink-0 opacity-70 transition hover:opacity-100" onClick={dismissFeedback}>
+                                <X className="size-3" />
+                            </button>
+                        </div>
+                    ) : null}
                     <div className="ml-auto flex items-center gap-2">
                         <Button size="small" icon={<FileArchive className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleExportFcpxml()}>
                             导出剪辑工程包

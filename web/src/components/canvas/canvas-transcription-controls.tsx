@@ -19,6 +19,8 @@ export function CanvasTranscriptionControls({
     projectId,
     nodeId,
     resourceId,
+    hasMediaSource,
+    ensureResourceId,
     disabled,
     onResult,
     onRunningChange,
@@ -26,6 +28,8 @@ export function CanvasTranscriptionControls({
     projectId: string;
     nodeId: string;
     resourceId: string | null;
+    hasMediaSource?: boolean;
+    ensureResourceId?: (signal: AbortSignal) => Promise<string>;
     disabled: boolean;
     onResult: (entries: SrtEntry[]) => void;
     onRunningChange: (running: boolean) => void;
@@ -72,7 +76,8 @@ export function CanvasTranscriptionControls({
     };
 
     const transcribe = async () => {
-        if (!resourceId || busyRef.current) return;
+        const canPrepareLocal = Boolean(ensureResourceId && hasMediaSource !== false);
+        if ((!resourceId && !canPrepareLocal) || busyRef.current) return;
         busyRef.current = true;
         setRunning(true);
         onRunningChange(true);
@@ -85,9 +90,14 @@ export function CanvasTranscriptionControls({
         const intent = { clientOperationId, frozenInputKey };
         intentRef.current = intent;
         try {
+            let activeResourceId = resourceId;
+            if (!activeResourceId) {
+                setStatus("正在准备本地素材…");
+                activeResourceId = await ensureResourceId!(controller.signal);
+            }
             const { task, result } = await runOwnedTimelineTranscription({
                 session,
-                resourceId,
+                resourceId: activeResourceId,
                 projectId,
                 model: model || undefined,
                 clientOperationId,
@@ -127,11 +137,11 @@ export function CanvasTranscriptionControls({
                 <Button size="small" disabled={disabled} loading={loading} onClick={() => void refresh()}>
                     刷新转写模型
                 </Button>
-                <Button size="small" disabled={disabled || !resourceId || !model || loading} loading={running} onClick={() => void transcribe()}>
+                <Button size="small" disabled={disabled || (!resourceId && (!ensureResourceId || hasMediaSource === false)) || !model || loading} loading={running} onClick={() => void transcribe()}>
                     自动转写字幕
                 </Button>
             </div>
-            <p className="text-xs opacity-60">{!resourceId ? "素材上传完成后即可自动转写。" : model ? "音频将上传到云端识别，并按所选模型计费；转写结果会替换当前字幕草稿。" : "请先连接提供云端转写模型的渠道。"}</p>
+            <p className="text-xs opacity-60">{!resourceId && ensureResourceId ? "素材保存在本地，开始转写时会按需上传到资源服务。" : !resourceId ? "素材上传完成后即可自动转写。" : model ? "音频将上传到云端识别，并按所选模型计费；转写结果会替换当前字幕草稿。" : "请先连接提供云端转写模型的渠道。"}</p>
             {status && (
                 <p role="status" className="text-xs">
                     {status}

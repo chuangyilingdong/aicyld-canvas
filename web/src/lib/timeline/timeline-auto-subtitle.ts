@@ -1,20 +1,56 @@
 import { ownedResourceIdFromMediaRef, resourceIdFromStorageKey } from "@/services/api/resources";
+import { hasTranscribableMediaSource } from "@/services/ensure-media-resource";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { SrtEntry, TimelineClip, TimelineProject } from "@/types/timeline";
 
 export type TranscribableTimelineClip = {
     clip: TimelineClip;
-    resourceId: string;
+    resourceId: string | null;
+    sourceKey: string;
+    knownSilent?: boolean;
 };
 
 export function resolveClipResourceId(clip: TimelineClip, nodes: CanvasNodeData[]): string | null {
     if (clip.kind !== "video" && clip.kind !== "audio") return null;
-    if (clip.directMedia) return resourceIdFromStorageKey(clip.directMedia.storageKey) || null;
+    if (clip.directMedia) {
+        return resourceIdFromStorageKey(clip.directMedia.storageKey)
+            || ownedResourceIdFromMediaRef(clip.directMedia.storageKey, clip.directMedia.url || clip.directMedia.content)
+            || null;
+    }
     const node = nodes.find((item) => item.id === clip.nodeId);
     if (!node) return null;
     return resourceIdFromStorageKey(node.metadata?.storageKey)
         || ownedResourceIdFromMediaRef(node.metadata?.storageKey, node.metadata?.content)
         || null;
+}
+
+function resolveClipTranscribableRef(clip: TimelineClip, nodes: CanvasNodeData[]): TranscribableTimelineClip | null {
+    if (clip.kind !== "video" && clip.kind !== "audio") return null;
+    const resourceId = resolveClipResourceId(clip, nodes);
+    if (clip.directMedia) {
+        const media = clip.directMedia;
+        const ref = { storageKey: media.storageKey, content: media.url || media.content || media.dataUrl };
+        if (!resourceId && !hasTranscribableMediaSource(ref)) return null;
+        return {
+            clip,
+            resourceId,
+            sourceKey: resourceId ? `res:${resourceId}` : `direct:${media.storageKey || media.id || clip.id}`,
+        };
+    }
+    const node = nodes.find((item) => item.id === clip.nodeId);
+    if (!node) return null;
+    const ref = {
+        storageKey: node.metadata?.storageKey,
+        content: node.metadata?.content,
+        uploading: node.metadata?.fileUpload === "uploading",
+    };
+    if (!resourceId && !hasTranscribableMediaSource(ref)) return null;
+    return {
+        clip,
+        resourceId,
+        sourceKey: resourceId ? `res:${resourceId}` : `node:${node.id}:${node.metadata?.storageKey || ""}`,
+        knownSilent: clip.kind === "video" && node.metadata?.hasAudio === false,
+    };
 }
 
 /** 将源素材字幕条目裁到片段裁剪范围，并映射到时间线绝对时间。 */
@@ -61,10 +97,7 @@ export function resolveTranscribableClips(
         .filter((clip) => (clip.kind === "video" || clip.kind === "audio") && visibleTracks.get(clip.trackId) !== false)
         .sort((left, right) => left.startMs - right.startMs);
     const resolveList = (clips: TimelineClip[]) => clips
-        .map((clip) => {
-            const resourceId = resolveClipResourceId(clip, nodes);
-            return resourceId ? { clip, resourceId } : null;
-        })
+        .map((clip) => resolveClipTranscribableRef(clip, nodes))
         .filter((item): item is TranscribableTimelineClip => Boolean(item));
 
     const selectedTargets = selectedSet.size ? resolveList(allMedia.filter((clip) => selectedSet.has(clip.id))) : [];

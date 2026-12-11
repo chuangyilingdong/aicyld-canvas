@@ -57,7 +57,7 @@ root.render(<App>{mode === "canvas" ?
         onCreateAssembledNode={async () => { receipt.created++; return node; }} /> :
     mode === "canvas-drag" ?
         <CanvasTimelineDialog node={dragNode} nodes={[]} timeline={dragProject} open onClose={() => root.unmount()}
-            onSave={() => {}} onSaveSubtitles={() => {}} onUploadLocalFiles={async () => []}
+            onSave={(timeline) => { receipt.saved.push(timeline); }} onSaveSubtitles={(nodeId, entries) => { receipt.subtitleSaves.push({ nodeId, entries }); }} onUploadLocalFiles={async () => []}
             onCreateAssembledNode={async () => { receipt.created++; return dragNode; }} /> :
     mode === "canvas-scale" ?
         <CanvasTimelineDialog node={dragNode} nodes={[]} timeline={scaleProject(scaleClipCount)} open onClose={() => root.unmount()}

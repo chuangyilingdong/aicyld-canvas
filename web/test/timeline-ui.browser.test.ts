@@ -136,6 +136,34 @@ test("CanvasTimelineDialog 首个片段右侧紧贴下一段时仍可拖动，�
     } finally { await page.close(); }
 }, 30_000);
 
+test("CanvasTimelineDialog 手动字幕自动避让、聚焦文本并显示内联反馈", async () => {
+    const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
+    try {
+        await page.goto(`${server.url}?mode=canvas-drag`);
+        await page.locator('[data-timeline-clip-id="clip-first"]').waitFor();
+        await page.waitForTimeout(600);
+        await page.getByRole("button", { name: "添加字幕", exact: true }).click();
+        const editor = page.locator('textarea[placeholder="字幕文本"]');
+        await editor.waitFor();
+        await page.waitForTimeout(80);
+        expect(await editor.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(await page.locator('[data-timeline-inline-feedback="success"]').getByText("已添加字幕，请在下方直接输入文字", { exact: true }).count()).toBe(1);
+        await editor.fill("第一条手动字幕");
+
+        await page.getByRole("button", { name: "添加字幕", exact: true }).click();
+        await page.waitForTimeout(80);
+        const subtitleLefts = await page.locator('[data-timeline-clip-kind="subtitle"]').evaluateAll((elements) => elements.map((element) => Number.parseInt((element as HTMLElement).style.left, 10)).sort((left, right) => left - right));
+        expect(subtitleLefts).toEqual([0, 288]);
+        expect((await snapshot(page)).downloads).toBe(0);
+
+        await page.getByRole("button", { name: /^保\s*存$/ }).click();
+        await page.waitForFunction(() => (window as any).timelineFixture.receipt.saved.length === 1);
+        const saved = await snapshot(page);
+        expect(saved.saved[0].clips.some((clip: { kind: string; text?: string }) => clip.kind === "subtitle" && clip.text === "第一条手动字幕")).toBe(true);
+        expect(saved.subtitleSaves.every((item: { nodeId: string }) => item.nodeId !== "timeline-manual-subtitle")).toBe(true);
+    } finally { await page.close(); }
+}, 20_000);
+
 test("100 and 500 clip timelines keep drag and playback responsive", async () => {
     const results: Array<Record<string, number>> = [];
     for (const clipCount of [100, 500]) {

@@ -6,6 +6,7 @@ const globalScope = globalThis as typeof globalThis & { __timelineUiReceipt?: an
 export const receipt = globalScope.__timelineUiReceipt ??= {
     local: [] as TimelineRenderSource[][], remote: [] as TimelineProject[],
     downloads: 0, created: 0, aborted: 0,
+    saved: [] as TimelineProject[], subtitleSaves: [] as Array<{ nodeId: string; entries: unknown[] }>,
     failLocal: () => {}, failRemote: () => {},
 };
 

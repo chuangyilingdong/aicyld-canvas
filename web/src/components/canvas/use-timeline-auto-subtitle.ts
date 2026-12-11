@@ -12,6 +12,7 @@ import {
 } from "@/lib/plugins/builtin/editor/local-executor-session";
 import { BeefAPIConnectionChangedError } from "@/services/api/beefapi-connection";
 import { getTranscriptionModels } from "@/services/api/timeline-tasks";
+import { ensureBackendMediaResourceId, isNoAudioStreamError } from "@/services/ensure-media-resource";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { SrtEntry, TimelineClip, TimelineProject } from "@/types/timeline";
 
@@ -125,7 +126,7 @@ export function useTimelineAutoSubtitle({
             return;
         }
         if (!targets.length) {
-            setStatus("时间线上暂无可识别的已入库音视频片段");
+            setStatus("时间线上暂无可识别的音视频片段");
             return;
         }
         if (!model) {
@@ -134,36 +135,76 @@ export function useTimelineAutoSubtitle({
         }
         if (running) return;
 
-        const clipResourceMap = new Map(targets.map((item) => [item.clip.id, item.resourceId]));
-        const uniqueResourceIds = Array.from(new Set(targets.map((item) => item.resourceId)));
+        const clipSourceMap = new Map(targets.map((item) => [item.clip.id, item]));
+        const uniqueSources: typeof targets = [];
+        const seenSourceKeys = new Set<string>();
+        let skippedSilentCount = 0;
+        for (const target of targets) {
+            if (seenSourceKeys.has(target.sourceKey)) continue;
+            seenSourceKeys.add(target.sourceKey);
+            if (target.knownSilent) {
+                skippedSilentCount += 1;
+                continue;
+            }
+            uniqueSources.push(target);
+        }
+        if (!uniqueSources.length) {
+            setStatus("所选视频均不包含音轨，无法识别语音字幕");
+            return;
+        }
         const controller = new AbortController();
         runControllerRef.current = controller;
         setRunning(true);
-        setStatus(`正在准备识别 ${uniqueResourceIds.length} 段素材…`);
+        setStatus(`正在准备识别 ${uniqueSources.length} 段素材…`);
         const session = beginLocalExecutorSession(ownedProjectId, {
             controller,
             getLiveProjectId: () => projectRef.current.trim(),
         });
 
         try {
-            const segmentsByResource = new Map<string, SrtEntry[]>();
-            for (let index = 0; index < uniqueResourceIds.length; index += 1) {
-                const resourceId = uniqueResourceIds[index];
+            const segmentsBySourceKey = new Map<string, SrtEntry[]>();
+            for (let index = 0; index < uniqueSources.length; index += 1) {
+                const target = uniqueSources[index];
                 if (controller.signal.aborted) break;
-                setStatus(`正在识别第 ${index + 1}/${uniqueResourceIds.length} 段素材…`);
-                const { result } = await runOwnedTimelineTranscription({
-                    session,
-                    resourceId,
-                    projectId: ownedProjectId,
-                    model,
-                    clientOperationId: nextLocalExecutorClientOperationId(null),
-                    onTaskUpdate: (task) => {
-                        if (mountedRef.current) setStatus(`第 ${index + 1}/${uniqueResourceIds.length} 段：${task.stage || "正在转写…"}`);
-                    },
-                });
-                segmentsByResource.set(resourceId, (result.segments || [])
-                    .filter((segment) => segment.text.trim() && segment.endMs > segment.startMs)
-                    .map((segment, segmentIndex) => ({ ...segment, index: segmentIndex + 1 })));
+                let resourceId = target.resourceId;
+                if (!resourceId) {
+                    setStatus(`正在准备第 ${index + 1}/${uniqueSources.length} 段本地素材…`);
+                    const node = nodes.find((item) => item.id === target.clip.nodeId);
+                    const resolved = await ensureBackendMediaResourceId({
+                        storageKey: target.clip.directMedia?.storageKey ?? node?.metadata?.storageKey,
+                        content: target.clip.directMedia?.url ?? target.clip.directMedia?.content ?? target.clip.directMedia?.dataUrl ?? node?.metadata?.content,
+                        kind: target.clip.kind === "audio" ? "audio" : "video",
+                        fileName: target.clip.title || node?.title || undefined,
+                        width: node?.metadata?.naturalWidth,
+                        height: node?.metadata?.naturalHeight,
+                        durationMs: target.clip.sourceDurationMs ?? node?.metadata?.durationMs,
+                        signal: controller.signal,
+                    });
+                    resourceId = resolved.resourceId;
+                }
+                setStatus(`正在识别第 ${index + 1}/${uniqueSources.length} 段素材…`);
+                try {
+                    const { result } = await runOwnedTimelineTranscription({
+                        session,
+                        resourceId,
+                        projectId: ownedProjectId,
+                        model,
+                        clientOperationId: nextLocalExecutorClientOperationId(null),
+                        onTaskUpdate: (task) => {
+                            if (mountedRef.current) setStatus(`第 ${index + 1}/${uniqueSources.length} 段：${task.stage || "正在转写…"}`);
+                        },
+                    });
+                    segmentsBySourceKey.set(target.sourceKey, (result.segments || [])
+                        .filter((segment) => segment.text.trim() && segment.endMs > segment.startMs)
+                        .map((segment, segmentIndex) => ({ ...segment, index: segmentIndex + 1 })));
+                } catch (clipError) {
+                    if (isLocalExecutorSessionStop(clipError)) throw clipError;
+                    if (isNoAudioStreamError(clipError)) {
+                        skippedSilentCount += 1;
+                        continue;
+                    }
+                    throw clipError;
+                }
             }
             if (controller.signal.aborted) return;
 
@@ -171,26 +212,33 @@ export function useTimelineAutoSubtitle({
                 if (!mountedRef.current) return;
                 const liveDraft = draftRef.current;
                 const liveTargets = liveDraft.clips
-                    .filter((item) => clipResourceMap.has(item.id))
-                    .map((item) => ({ clip: item, resourceId: clipResourceMap.get(item.id)! }));
+                    .filter((item) => {
+                        const target = clipSourceMap.get(item.id);
+                        return Boolean(target && segmentsBySourceKey.has(target.sourceKey));
+                    })
+                    .map((item) => ({ clip: item, sourceKey: clipSourceMap.get(item.id)!.sourceKey }));
                 if (!liveTargets.length) {
-                    setStatus("原目标片段已从时间线移除，未写入字幕");
+                    setStatus(
+                        segmentsBySourceKey.size === 0 && skippedSilentCount > 0
+                            ? "所选视频均不包含音轨，无法识别语音字幕"
+                            : "原目标片段已从时间线移除，未写入字幕",
+                    );
                     return;
                 }
                 const currentSubtitleTrack = getSubtitleTracks(liveDraft.tracks)[0];
                 const subtitleTrackId = currentSubtitleTrack?.id ?? DEFAULT_SUBTITLE_TRACK_ID;
                 const stamp = Date.now();
                 const newSubtitleClips: TimelineClip[] = [];
-                liveTargets.forEach(({ clip, resourceId }, clipIndex) => {
+                liveTargets.forEach(({ clip, sourceKey }, clipIndex) => {
                     newSubtitleClips.push(...projectEntriesToTimelineClip(
-                        segmentsByResource.get(resourceId) || [],
+                        segmentsBySourceKey.get(sourceKey) || [],
                         clip,
                         subtitleTrackId,
                         `sub-asr-${stamp}-${clipIndex}`,
                     ));
                 });
                 if (!newSubtitleClips.length) {
-                    setStatus("未识别到有效语音台词");
+                    setStatus(skippedSilentCount > 0 ? `未识别到有效语音台词（已跳过 ${skippedSilentCount} 段无音轨视频）` : "未识别到有效语音台词");
                     return;
                 }
                 const rangesByNode = new Map<string, Array<{ startMs: number; endMs: number }>>();
@@ -210,24 +258,29 @@ export function useTimelineAutoSubtitle({
                         const ranges = rangesByNode.get(item.nodeId);
                         return !ranges?.some((range) => clipsOverlapRange(item, range.startMs, range.endMs));
                     });
+                    const occupiedSubtitleClips = kept.filter((item) => item.kind === "subtitle" && item.trackId === resolvedTrackId);
+                    const positioned = newSubtitleClips
+                        .filter((item) => !occupiedSubtitleClips.some((occupied) => clipsOverlapRange(occupied, item.startMs, item.startMs + item.durationMs)))
+                        .map((item) => ({ ...item, trackId: resolvedTrackId }));
                     return {
                         ...current,
                         tracks,
-                        clips: [...kept, ...newSubtitleClips.map((item) => ({ ...item, trackId: resolvedTrackId }))],
+                        clips: [...kept, ...positioned],
                     };
                 });
-                setStatus(`已自动生成 ${newSubtitleClips.length} 条字幕，可继续调整样式或撤销`);
+                const silentSuffix = skippedSilentCount > 0 ? `（已跳过 ${skippedSilentCount} 段无音轨视频）` : "";
+                setStatus(`已自动生成 ${newSubtitleClips.length} 条字幕${silentSuffix}，可继续调整样式或撤销`);
                 onDone?.(newSubtitleClips.length);
             });
         } catch (error) {
             if (mountedRef.current && !isLocalExecutorSessionStop(error)) {
-                setStatus(error instanceof Error ? error.message : "自动识别字幕失败");
+                setStatus(isNoAudioStreamError(error) ? "所选视频不含音轨，无法识别语音字幕" : (error instanceof Error ? error.message : "自动识别字幕失败"));
             }
         } finally {
             if (runControllerRef.current === controller) runControllerRef.current = null;
             if (mountedRef.current) setRunning(false);
         }
-    }, [commitDraft, model, models.length, onDone, running, targets]);
+    }, [commitDraft, model, models.length, nodes, onDone, running, targets]);
 
     return {
         models,

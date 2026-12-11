@@ -1,7 +1,11 @@
+import { findNearestAvailablePlacement } from "@/lib/timeline/timeline-placement";
+import { DEFAULT_SUBTITLE_TRACK_ID, getSubtitleTracks } from "@/lib/timeline/timeline-tracks";
 import { MIN_CLIP_DURATION_MS } from "@/lib/timeline/timeline-view";
 import type { TimelineClip, TimelineProject, TimelineTrack } from "@/types/timeline";
 
 const RIPPLE_ELIGIBLE_TRACK_KINDS = new Set<TimelineTrack["kind"]>(["video", "image", "audio"]);
+export const MANUAL_SUBTITLE_NODE_ID = "timeline-manual-subtitle";
+const DEFAULT_MANUAL_SUBTITLE_DURATION_MS = 3_000;
 
 export function resolveFrameStepMs(fps?: number): number {
     const safeFps = typeof fps === "number" && Number.isFinite(fps) && fps >= 1 && fps <= 120 ? fps : 30;
@@ -331,4 +335,46 @@ export function selectTrackRangeClips(
         .filter((item) => item.trackId === anchor.trackId && item.startMs + item.durationMs > minStart && item.startMs < maxEnd)
         .sort((a, b) => a.startMs - b.startMs)
         .map((item) => item.id);
+}
+
+/** 在字幕轨插入一条手动字幕；目标位置冲突时自动落到最近可用空隙或字幕轨末尾。 */
+export function insertManualSubtitleClip(
+    project: TimelineProject,
+    atMs: number,
+    clipId: string,
+): { project: TimelineProject; startMs: number } {
+    const targetStart = Math.max(0, Math.round(atMs));
+    const existingSubtitleTrack = getSubtitleTracks(project.tracks)[0];
+    const trackId = existingSubtitleTrack?.id ?? DEFAULT_SUBTITLE_TRACK_ID;
+    const tracks = existingSubtitleTrack
+        ? project.tracks
+        : [
+              ...project.tracks,
+              { id: trackId, kind: "subtitle" as const, label: "字幕 1", order: project.tracks.length },
+          ];
+    const placement = findNearestAvailablePlacement({
+        targetStartMs: targetStart,
+        durationMs: DEFAULT_MANUAL_SUBTITLE_DURATION_MS,
+        trackId,
+        clips: project.clips,
+    });
+    const startMs = placement.fits
+        ? placement.startMs
+        : project.clips
+            .filter((clip) => clip.trackId === trackId)
+            .reduce((max, clip) => Math.max(max, clip.startMs + clip.durationMs), 0);
+    const clip: TimelineClip = {
+        id: clipId,
+        kind: "subtitle",
+        nodeId: MANUAL_SUBTITLE_NODE_ID,
+        trackId,
+        startMs,
+        durationMs: DEFAULT_MANUAL_SUBTITLE_DURATION_MS,
+        title: "新字幕",
+        text: "输入字幕文字",
+    };
+    return {
+        startMs,
+        project: { ...project, tracks, clips: [...project.clips, clip] },
+    };
 }
