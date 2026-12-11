@@ -324,7 +324,9 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		case "video":
 			return spec, kernel.BadAuthRequest("渠道视频模型尚未配置能力参数")
 		case "audio":
-			return spec, kernel.BadAuthRequest("渠道音频模型尚未配置能力参数")
+			// Audio channels without parameter metadata are valid: there are no
+			// option or input constraints to project for the baseline route.
+			return spec, nil
 		default:
 			return spec, kernel.BadAuthRequest("渠道模型尚未配置能力参数")
 		}
@@ -366,7 +368,7 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		}
 	case "audio":
 		if config.Audio == nil {
-			return spec, kernel.BadAuthRequest("渠道音频模型尚未配置能力参数")
+			return spec, nil
 		}
 		audio := config.Audio
 		addInputConstraint(spec.Inputs, "image", audio.References.MinImages, audio.References.MaxImages)

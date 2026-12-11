@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -186,6 +186,12 @@ function hostedSession() {
     spies.push(spyOn(runtimeMode, "isNativeDesktopRuntime").mockReturnValue(false));
     spies.push(spyOn(runtimeMode, "isLocalRuntimeMode").mockReturnValue(false));
 }
+
+beforeEach(async () => {
+    useAssetStore.setState({ assets: [] });
+    resetWorkspaceAssetReadStateForTests();
+    await resetAssetStoreDraftsForTests();
+});
 
 afterEach(async () => {
     while (spies.length) spies.pop()?.mockRestore();

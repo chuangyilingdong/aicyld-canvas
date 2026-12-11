@@ -30,7 +30,7 @@ beforeAll(async () => {
     } }] });
     if (!build.success) throw new Error(build.logs.join("\n"));
     const js = await build.outputs.find(output => output.path.endsWith(".js"))!.text();
-    const ok = (data: unknown) => Response.json({ code: 0, data });
+    const ok = (data: unknown) => Response.json({ code: 0, data }, { headers: { "Cache-Control": "no-store" } });
     server = Bun.serve({ port: 0, async fetch(req) {
         const pathname = new URL(req.url).pathname;
         if (pathname === "/harness.js") return new Response(js, { headers: { "content-type": "application/javascript" } });
@@ -217,7 +217,8 @@ test("Stop after sending but before the assistant got the message names that req
 
 test("same canvas ID cannot carry history, active task, or delayed supplements across account epochs", async () => {
     scopeTest = true;
-    const page = await browser.newPage(); await page.goto(server.url.toString() + "?scope-test");
+    const page = await browser.newPage();
+    await page.goto(server.url.toString() + "?scope-test");
     await page.getByTestId("history").filter({ hasText: "历史A" }).waitFor();
     expect(await page.getByTestId("pending").innerText()).toBe("任务A");
     await page.getByRole("button", { name: "补充", exact: true }).click();

@@ -8,5 +8,5 @@ func (s *operationSession) ProductionPolicyForCanvas(userID, canvasID string) (*
 	if s == nil || s.service == nil || s.service.projects == nil {
 		return nil, nil
 	}
-	return s.service.projects.ProductionPolicyForCanvas(userID, canvasID)
+	return s.service.projects.ProductionPolicyForCanvasWithRepo(s.repo, userID, canvasID)
 }

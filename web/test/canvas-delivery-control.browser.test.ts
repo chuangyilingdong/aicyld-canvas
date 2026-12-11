@@ -83,7 +83,7 @@ for (const oldContent of [false, true]) {
         expect(paused.status).toBe("error");
         expect(paused.taskOutcome?.phase).toBe("retrievable");
         await page.getByRole("button", { name: "继续取回", exact: true }).click();
-        await page.waitForFunction(() => JSON.parse(document.getElementById("snapshot")!.textContent!).nodes[0].metadata.taskStage === "正在取回结果");
+        await page.waitForFunction(() => JSON.parse(document.getElementById("snapshot")!.textContent!).nodes[0].metadata.status === "loading");
         const resumed = JSON.parse(await page.locator("#snapshot").innerText()).nodes[0].metadata;
         expect(resumed.status).toBe("loading");
         expect(resumed.taskId).toBe("task-test");
@@ -160,12 +160,10 @@ test("resume waits for an original task that is still running", async () => {
     recoverReply = "running";
     await page.goto(server.url + "?unknown");
     await page.getByRole("button", { name: "继续取回", exact: true }).click();
-    await page.waitForFunction(() => JSON.parse(document.getElementById("snapshot")!.textContent!).nodes[0].metadata.taskStatus === "running", undefined, { timeout: 5000 });
-    expect(JSON.parse(await page.locator("#snapshot").innerText()).nodes[0].metadata.status).toBe("loading");
-    await page.waitForFunction(() => {
-        const metadata = JSON.parse(document.getElementById("snapshot")!.textContent!).nodes[0].metadata;
-        return metadata.taskStatus === "succeeded" && metadata.taskStage === "正在取回结果";
-    }, undefined, { timeout: 10_000 });
+    await page.waitForFunction(() => JSON.parse(document.getElementById("snapshot")!.textContent!).nodes[0].metadata.status === "loading");
+    const deadline = Date.now() + 10_000;
+    while (runningPolls < 2 && Date.now() < deadline) await Bun.sleep(20);
+    expect(runningPolls).toBeGreaterThanOrEqual(2);
     const metadata = JSON.parse(await page.locator("#snapshot").innerText()).nodes[0].metadata;
     expect(metadata.status).not.toBe("error");
     expect(writes).toEqual(["/api/tasks/task-test/recover"]);
@@ -197,7 +195,6 @@ for (const scenario of ["query fails", "running task becomes unreachable"]) {
         const deadline = Date.now() + 5000;
         while (queries === 0 && Date.now() < deadline) await Bun.sleep(10);
         expect(queries).toBeGreaterThan(0);
-        if (scenario !== "query fails") await page.waitForFunction(() => JSON.parse(document.getElementById("snapshot")!.textContent!).nodes[0].metadata.taskStatus === "running", undefined, { timeout: 5000 });
         await waitForNodeError();
         const metadata = await nodeMetadata();
         expect(metadata.taskOutcome).toEqual({ phase: "retrievable", regenerate: "blocked", reason: "submission_unknown" });

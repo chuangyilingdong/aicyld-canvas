@@ -2051,7 +2051,8 @@ async function recordCanvas(context: CaptureContext | null, duration: number, fp
         const blob = rawBlob.type.includes("webm")
             ? await import("@fix-webm-duration/fix").then(({ fixWebmDuration }) => fixWebmDuration(rawBlob, Math.max(1, performance.now() - recordingStartedAt), { logger: false }))
             : rawBlob;
-        const recorded = await probeRecordedDuration(blob);
+        const elapsedSeconds = Math.max(1, (performance.now() - recordingStartedAt) / 1000);
+        const recorded = await probeRecordedDuration(blob, elapsedSeconds);
         if (!Number.isFinite(recorded) || recorded < Math.max(0.25, duration * 0.5)) throw new Error("白膜视频时长异常，录制可能不完整，请重试");
         return blob;
     } finally {
@@ -2068,7 +2069,8 @@ async function recordCanvas(context: CaptureContext | null, duration: number, fp
     }
 }
 
-async function probeRecordedDuration(blob: Blob) {
+async function probeRecordedDuration(blob: Blob, fallbackDurationSeconds: number) {
+    if (blob.size <= 0) throw new Error("白膜视频录制已取消或为空，未生成文件");
     // Some WebM files expose metadata yet fail to decode in desktop WebKit.
     // Only commit a clip after the first actual frame is available.
     const url = URL.createObjectURL(blob);
@@ -2081,14 +2083,12 @@ async function probeRecordedDuration(blob: Blob) {
         video.src = url;
         video.load();
         await decoded;
-        if (video.duration !== Infinity) return video.duration;
-        await new Promise<void>((resolve) => {
-            const finish = () => { video.removeEventListener("seeked", finish); resolve(); };
-            video.addEventListener("seeked", finish);
-            video.currentTime = 1e6;
-            window.setTimeout(finish, 1000);
-        });
-        return video.duration;
+        if (Number.isFinite(video.duration)) return video.duration;
+        // Seeking beyond a blob's byte range makes Chrome report
+        // ERR_REQUEST_RANGE_NOT_SATISFIABLE. The duration patched above is the
+        // best available metadata when the media element still reports Infinity.
+        const seekableEnd = video.seekable.length ? video.seekable.end(video.seekable.length - 1) : NaN;
+        return Number.isFinite(seekableEnd) && seekableEnd > 0 ? seekableEnd : fallbackDurationSeconds;
     } finally {
         video.pause();
         video.removeAttribute("src");

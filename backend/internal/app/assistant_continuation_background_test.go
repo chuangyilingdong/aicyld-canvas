@@ -213,7 +213,9 @@ func TestAssistantBackgroundContinuationUsesRuntimeWorkerAndStopsOnExit(t *testi
 	t.Cleanup(func() { stopBackgroundWorkers(t, svc) })
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	// The application recovery loop deliberately staggers its first scans to
+	// avoid a SQLite burst, so allow one complete five-second pass plus slack.
+	case <-time.After(2 * generationDeliveryRecoveryInterval):
 		t.Fatal("application recovery loop did not dispatch the ready continuation")
 	}
 	for range 3 {

@@ -165,7 +165,9 @@ func HTTPSProxyEnvironment() []string {
 	if !ExplicitProxyConfigured() {
 		system := readSystemProxy()
 		config.HTTPSProxy = system.config.HTTPSProxy
-		config.NoProxy = strings.Trim(config.NoProxy+","+system.config.NoProxy, ",")
+		if !proxyBypassesAll(config.NoProxy) {
+			config.NoProxy = strings.Trim(config.NoProxy+","+system.config.NoProxy, ",")
+		}
 	}
 	bypass := strings.Split(config.NoProxy, ",")
 	for i, host := range bypass {
@@ -176,6 +178,15 @@ func HTTPSProxyEnvironment() []string {
 	}
 	noProxy := strings.Join(bypass, ",")
 	return []string{"HTTPS_PROXY=" + config.HTTPSProxy, "https_proxy=" + config.HTTPSProxy, "NO_PROXY=" + noProxy, "no_proxy=" + noProxy, "ALL_PROXY=", "all_proxy="}
+}
+
+func proxyBypassesAll(noProxy string) bool {
+	for _, entry := range strings.Split(noProxy, ",") {
+		if strings.TrimSpace(entry) == "*" {
+			return true
+		}
+	}
+	return false
 }
 
 // golang.org/x/net v0.58.0+ flipped httpproxy.FromEnvironment to prefer

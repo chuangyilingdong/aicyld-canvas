@@ -495,8 +495,8 @@ export async function restartAgentHost(): Promise<void> {
 }
 
 /** 读取失败必须与空历史区分，由界面保留原内容并提供重新读取。 */
-export async function listAssistantSessions(canvasId: string): Promise<AssistantSessionList> {
-    return withAgentUiSessionRetry((sessionConfig) => http.get<AssistantSessionList>(`/assistant/sessions?canvasId=${encodeURIComponent(canvasId)}`, { ...sessionConfig, timeout: ASSISTANT_READ_TIMEOUT_MS }));
+export async function listAssistantSessions(canvasId: string, options?: { signal?: AbortSignal }): Promise<AssistantSessionList> {
+    return withAgentUiSessionRetry((sessionConfig) => http.get<AssistantSessionList>(`/assistant/sessions?canvasId=${encodeURIComponent(canvasId)}`, { ...sessionConfig, timeout: ASSISTANT_READ_TIMEOUT_MS, signal: options?.signal }));
 }
 
 export async function createAssistantSession(canvasId: string): Promise<string | null> {
@@ -518,10 +518,10 @@ export async function deleteAssistantSession(canvasId: string, sessionId: string
     ));
 }
 
-export async function getAssistantHistory(canvasId: string, sessionId?: string): Promise<AssistantHistory> {
+export async function getAssistantHistory(canvasId: string, sessionId?: string, options?: { signal?: AbortSignal }): Promise<AssistantHistory> {
     const query = new URLSearchParams({ canvasId });
     if (sessionId) query.set("sessionId", sessionId);
-    const data = await withAgentUiSessionRetry((sessionConfig) => http.get<AssistantHistory>(`/assistant/history?${query.toString()}`, { ...sessionConfig, timeout: ASSISTANT_READ_TIMEOUT_MS }));
+    const data = await withAgentUiSessionRetry((sessionConfig) => http.get<AssistantHistory>(`/assistant/history?${query.toString()}`, { ...sessionConfig, timeout: ASSISTANT_READ_TIMEOUT_MS, signal: options?.signal }));
     if (!data || !Array.isArray(data.turns)) throw new Error("没能读取对话，请重试");
     return { sessionId: data.sessionId || sessionId || "", active: data.active, plan: data.plan ?? null, turns: data.turns.map((turn) => ({
         ...turn,

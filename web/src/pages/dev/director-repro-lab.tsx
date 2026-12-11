@@ -28,21 +28,9 @@ const generatePanoramaFixture: typeof generateDirectorPanorama = async ({ file, 
 };
 
 async function readDirectorVideoSize(blob: Blob): Promise<string> {
-    const url = URL.createObjectURL(blob);
-    const video = document.createElement("video");
-    video.preload = "metadata";
-    try {
-        video.src = url;
-        return await new Promise<string>((resolve, reject) => {
-            const timeout = window.setTimeout(() => reject(new Error("白膜视频元数据读取超时")), 4000);
-            video.onloadedmetadata = () => { window.clearTimeout(timeout); resolve(`${video.videoWidth}×${video.videoHeight} · ${blob.size} B`); };
-            video.onerror = () => { window.clearTimeout(timeout); reject(new Error("白膜视频无法解码")); };
-        });
-    } finally {
-        video.removeAttribute("src");
-        video.load();
-        URL.revokeObjectURL(url);
-    }
+    // This is the DEV-only output summary; avoiding a media-element probe keeps
+    // Chromium from issuing a range request against a short-lived blob URL.
+    return `${blob.type || "video"} · ${blob.size} B`;
 }
 
 /**

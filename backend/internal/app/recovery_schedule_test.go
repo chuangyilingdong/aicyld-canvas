@@ -13,11 +13,11 @@ func TestRecoveryScansAreOffsetAndSerialized(t *testing.T) {
 		name  string
 		after time.Duration
 	}{
-		{"image", 0},
-		{"video", generationDeliveryRecoveryInterval / 4},
-		{"delivery", generationDeliveryRecoveryInterval / 2},
-		{"smart_film", 3 * generationDeliveryRecoveryInterval / 4},
-		{"assistant_continuation", generationDeliveryRecoveryInterval - time.Second},
+		{"assistant_continuation", 0},
+		{"image", generationDeliveryRecoveryInterval / 4},
+		{"video", generationDeliveryRecoveryInterval / 2},
+		{"delivery", 3 * generationDeliveryRecoveryInterval / 4},
+		{"smart_film", generationDeliveryRecoveryInterval - time.Second},
 	}
 	if len(scans) != len(want) {
 		t.Fatalf("scan count = %d, want %d", len(scans), len(want))
@@ -34,12 +34,12 @@ func TestRecoveryScansAreOffsetAndSerialized(t *testing.T) {
 		seen[scan.next] = true
 	}
 	next, wait := nextRecoveryScan(scans, now)
-	if next == nil || next.name != "image" || wait != 0 {
+	if next == nil || next.name != "assistant_continuation" || wait != 0 {
 		t.Fatalf("first scan = %#v wait=%s", next, wait)
 	}
 	next.next = now.Add(generationDeliveryRecoveryInterval)
 	next, wait = nextRecoveryScan(scans, now)
-	if next == nil || next.name != "video" || wait != generationDeliveryRecoveryInterval/4 {
+	if next == nil || next.name != "image" || wait != generationDeliveryRecoveryInterval/4 {
 		t.Fatalf("second scan = %#v wait=%s", next, wait)
 	}
 }

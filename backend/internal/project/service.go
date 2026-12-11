@@ -427,10 +427,19 @@ func normalizeProjectProductionPolicy(policy *model.ProjectProductionPolicy) (*m
 // Missing or foreign canvas/project assignments remain advisory-only and do
 // not turn a valid generation quote into an authorization failure.
 func (s *Service) ProductionPolicyForCanvas(userID, canvasID string) (*model.ProjectProductionPolicy, error) {
-	if s == nil || s.repo == nil || strings.TrimSpace(canvasID) == "" {
+	if s == nil {
 		return nil, nil
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, strings.TrimSpace(canvasID))
+	return s.ProductionPolicyForCanvasWithRepo(s.repo, userID, canvasID)
+}
+
+// ProductionPolicyForCanvasWithRepo lets transaction-bound callers reuse the
+// same policy projection without opening another SQLite connection.
+func (s *Service) ProductionPolicyForCanvasWithRepo(repo *repository.Repository, userID, canvasID string) (*model.ProjectProductionPolicy, error) {
+	if s == nil || repo == nil || strings.TrimSpace(canvasID) == "" {
+		return nil, nil
+	}
+	canvas, err := repo.CanvasProjectForUser(userID, strings.TrimSpace(canvasID))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || IsNotFound(err) {
 			return nil, nil
@@ -440,7 +449,7 @@ func (s *Service) ProductionPolicyForCanvas(userID, canvasID string) (*model.Pro
 	if canvas == nil || strings.TrimSpace(canvas.ProjectID) == "" {
 		return nil, nil
 	}
-	item, err := s.Owned(userID, canvas.ProjectID)
+	item, err := repo.ProjectForUser(userID, canvas.ProjectID)
 	if err != nil {
 		if IsNotFound(err) {
 			return nil, nil

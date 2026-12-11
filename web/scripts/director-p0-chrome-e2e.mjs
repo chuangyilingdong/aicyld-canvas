@@ -105,9 +105,24 @@ async function launchVite(port, apiTarget) {
 async function launchApiFixture() {
     const server = createHttpServer((request, response) => {
         const url = new URL(request.url || "/", "http://127.0.0.1");
+        const sendJSON = (value) => {
+            response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+            response.end(JSON.stringify(value));
+        };
+        if (request.method === "GET" && url.pathname === "/api/workspace/bootstrap") {
+            sendJSON({ code: 0, data: {
+                contractVersion: 1,
+                profile: "local",
+                capabilities: { localAssets: true, providerCalls: true },
+                user: { id: "director-e2e", username: "director-e2e", displayName: "Director E2E", role: "user", status: "active", createdAt: "", updatedAt: "" },
+                workspace: { id: "director-e2e", name: "Director E2E", owner: "director-e2e", storage: "sqlite" },
+                storageMode: "local",
+                features: { shortDramaEnabled: true, taskCenterEnabled: true, customChannelsEnabled: true, frontendModelsEnabled: false, pluginCenterEnabled: true, systemPluginsVisibleToUsers: true },
+            } });
+            return;
+        }
         if (request.method === "GET" && url.pathname === "/api/canvas-projects") {
-            response.writeHead(200, { "Content-Type": "application/json" });
-            response.end(JSON.stringify({ code: 0, data: { items: [], total: 0 } }));
+            sendJSON({ code: 0, data: { items: [], total: 0 } });
             return;
         }
         response.writeHead(404, { "Content-Type": "application/json" });
@@ -202,6 +217,7 @@ async function connectCdp(cdpPort) {
     const pending = new Map();
     let nextId = 0;
     const problems = [];
+    const requestUrls = new Map();
     const record = (kind, text) => {
         const clean = String(text ?? "").trim();
         if (!clean) return;
@@ -227,6 +243,9 @@ async function connectCdp(cdpPort) {
 
         const p = msg.params;
         switch (msg.method) {
+            case "Network.requestWillBeSent":
+                if (p?.requestId) requestUrls.set(p.requestId, { url: p.request?.url || "", initiator: p.initiator || null, headers: p.request?.headers || null });
+                break;
             case "Runtime.exceptionThrown":
                 record("exception", p?.exceptionDetails?.exception?.description || p?.exceptionDetails?.text);
                 break;
@@ -237,9 +256,11 @@ async function connectCdp(cdpPort) {
                 if (p?.type === "error") record("console.error", (p.args || []).map((a) => a.value ?? a.description ?? "").join(" "));
                 break;
             case "Network.loadingFailed":
-                record("network.failed", `${p?.type || "?"} ${p?.errorText || "?"}`);
+                record("network.failed", `${p?.type || "?"} ${p?.errorText || "?"} ${JSON.stringify(requestUrls.get(p?.requestId) || "")}`.trim());
+                if (p?.requestId) requestUrls.delete(p.requestId);
                 break;
             case "Network.responseReceived":
+                if (p?.requestId && p?.response?.url) requestUrls.set(p.requestId, { url: p.response.url, initiator: requestUrls.get(p.requestId)?.initiator || null, headers: null });
                 if (typeof p?.response?.status === "number" && p.response.status >= 400) {
                     record("network.status", `${p.response.status} ${p.response.url}`);
                 }
@@ -355,7 +376,7 @@ async function connectCdp(cdpPort) {
         problems.length = 0;
         await send("Page.navigate", { url });
         const ok = await poll(`!!document.querySelector('[data-testid="inject-local-model"]')`, "lab mounted", 60000);
-        if (!ok) throw new Error("Repro lab did not mount within 60s");
+        if (!ok) throw new Error("Repro lab did not mount within 60s; browser problems: " + JSON.stringify(problems.slice(-20)));
         return true;
     };
 
@@ -976,6 +997,7 @@ async function main() {
         process.exit(1);
     }
     console.log("\nDirector P0 Chrome E2E PASSED.");
+    process.exit(0);
 }
 
 main().catch((error) => {

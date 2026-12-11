@@ -54,6 +54,14 @@ func TestAssetFakeMediaToolHelperProcess(t *testing.T) {
 		_, _ = fmt.Fprint(os.Stdout, `{"streams":[{"codec_type":"video","codec_name":"h264","width":80,"height":60,"avg_frame_rate":"10/1","duration":"1.000"},{"codec_type":"audio","codec_name":"aac","duration":"1.000"}],"format":{"format_name":"mov,mp4,m4a","duration":"1.000"}}`)
 		os.Exit(0)
 	case "ffmpeg":
+		if slices.Contains(toolArgs, "-encoders") {
+			_, _ = fmt.Fprint(os.Stdout, " V..... libx264              libx264 H.264 / AVC\n")
+			os.Exit(0)
+		}
+		if slices.Contains(toolArgs, "-filters") {
+			_, _ = fmt.Fprint(os.Stdout, " ... subtitles        Render text subtitles\n")
+			os.Exit(0)
+		}
 		if scenario == "corrupt" {
 			_, _ = fmt.Fprintf(os.Stderr, "%s: Invalid data found when processing input\n", strings.Join(toolArgs, " "))
 			os.Exit(1)
@@ -96,15 +104,21 @@ func TestAssetFakeMediaToolHelperProcess(t *testing.T) {
 
 func installAssetFakeMediaTools(t *testing.T, scenario string) {
 	t.Helper()
-	if os.PathSeparator == '\\' {
-		t.Skip("shell wrapper helper uses POSIX sh")
-	}
 	testBin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	write := func(name, mode string) string {
+		if os.PathSeparator == '\\' {
+			p := filepath.Join(dir, name+".cmd")
+			body := fmt.Sprintf("@echo off\r\nset \"BEEFTV_ASSET_FAKE_TOOL=%s\"\r\nset \"BEEFTV_ASSET_FAKE_SCENARIO=%s\"\r\n\"%s\" -test.run=^TestAssetFakeMediaToolHelperProcess$ -- %%*\r\n",
+				mode, scenario, testBin)
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
 		p := filepath.Join(dir, name)
 		body := fmt.Sprintf("#!/bin/sh\nexport BEEFTV_ASSET_FAKE_TOOL=%s\nexport BEEFTV_ASSET_FAKE_SCENARIO=%s\nexec %q -test.run=^TestAssetFakeMediaToolHelperProcess$ -- \"$@\"\n",
 			mode, scenario, testBin)

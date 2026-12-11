@@ -12,20 +12,26 @@ import (
 
 func TestHTTPSChildProxyPreservesRedirectBypassAndExplicitDirect(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:7890")
-	t.Setenv("https_proxy", "http://127.0.0.1:9999")
 	t.Setenv("NO_PROXY", "*.internal,cdn.example.com,10.0.0.0/8")
-	t.Setenv("no_proxy", "")
+	if runtime.GOOS != "windows" {
+		// Windows environment names are case-insensitive, so setting both cases
+		// would overwrite the uppercase values instead of testing precedence.
+		t.Setenv("https_proxy", "http://127.0.0.1:9999")
+		t.Setenv("no_proxy", "")
+	}
 	env := strings.Join(HTTPSProxyEnvironment(), "\n")
 	if !strings.Contains(env, "https_proxy=http://127.0.0.1:7890") || !strings.Contains(env, "no_proxy=.internal,cdn.example.com,10.0.0.0/8") {
-		t.Fatal("child downloader lost desktop proxy precedence or redirect exclusions")
+		t.Fatalf("child downloader lost desktop proxy precedence or redirect exclusions: %q", env)
 	}
 	t.Setenv("HTTPS_PROXY", "")
-	t.Setenv("https_proxy", "")
+	if runtime.GOOS != "windows" {
+		t.Setenv("https_proxy", "")
+	}
 	t.Setenv("ALL_PROXY", "http://127.0.0.1:8888")
 	t.Setenv("NO_PROXY", "*")
 	env = strings.Join(HTTPSProxyEnvironment(), "\n")
 	if !strings.Contains(env, "no_proxy=*\n") || !strings.HasSuffix(env, "ALL_PROXY=\nall_proxy=") {
-		t.Fatal("explicit direct configuration fell back to a different proxy")
+		t.Fatalf("explicit direct configuration fell back to a different proxy: %q", env)
 	}
 	t.Setenv("NO_PROXY", "*")
 	if !strings.Contains(strings.Join(HTTPSProxyEnvironment(), "\n"), "no_proxy=*\n") {
