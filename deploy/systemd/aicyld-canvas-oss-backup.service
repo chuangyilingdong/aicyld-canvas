@@ -9,7 +9,7 @@ ConditionPathExists=/srv/aicyld/canvas/canvas.env
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /srv/aicyld/canvas/bin/backup-to-oss.py --canvas-root /srv/aicyld/canvas --env-file /srv/aicyld/canvas/canvas.env --work-dir /var/tmp --apply --workers 4 --max-objects 5000 --max-bytes 17179869184 --max-duration-seconds 5400
+ExecStart=/usr/bin/python3 /srv/aicyld/canvas/bin/backup-to-oss.py --canvas-root /srv/aicyld/canvas --env-file /srv/aicyld/canvas/canvas.env --work-dir /var/tmp --apply --workers 4 --max-objects 5000 --max-bytes 17179869184 --max-duration-seconds 7200
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=2h

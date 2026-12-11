@@ -20,7 +20,7 @@
 
 本地 `backups/` 存放发布回滚点、数据库快照和历史调查材料，不进入 OSS 日常备份。这样可避免历史发布目录里的 `node_modules` 被逐文件上传，导致对象数爆炸和 systemd 超时。OSS 保存的是当前可恢复状态，本地回滚点由 `prune-production-backups.sh` 单独治理。
 
-备份开始上传前会做对象数和总大小检查，默认最多 `5000` 个对象、`16 GiB`；超过任一上限会直接失败，不进入逐对象上传。备份完成后还会检查 `90` 分钟耗时预算，超时会保留完整备份但让服务返回失败，以触发告警并禁止后续本地清理。
+备份开始上传前会做对象数和总大小检查，默认最多 `5000` 个对象、`16 GiB`；超过任一上限会直接失败，不进入逐对象上传。备份完成后还会检查 `120` 分钟耗时预算，超时会保留完整备份但让服务返回失败，以触发告警并禁止后续本地清理。
 
 ## OSS 路径
 
@@ -71,7 +71,7 @@ manifest.json.sha256
   --env-file /srv/aicyld/canvas/canvas.env \
   --work-dir /var/tmp --apply --workers 4 \
   --max-objects 5000 --max-bytes 17179869184 \
-  --max-duration-seconds 5400
+  --max-duration-seconds 7200
 ```
 
 不带 `--apply` 时只生成计划，不上传。
