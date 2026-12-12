@@ -23,7 +23,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
 import { canPlaceAt, clampClipDurationByNeighbors, findNearestAvailablePlacement, planClipMove } from "@/lib/timeline/timeline-placement";
 import { computeSnap } from "@/lib/timeline/timeline-snap";
-import { MANUAL_SUBTITLE_NODE_ID, closeTrackGaps, deleteClipsFromProject, findActiveClipAtPlayhead, insertManualSubtitleClip, resolveFrameStepMs, rippleTrimClipEnd, rippleTrimClipStart } from "@/lib/timeline/timeline-ripple";
+import { MANUAL_SUBTITLE_NODE_ID, closeTrackGaps, deleteClipsFromProject, findActiveClipAtPlayhead, insertManualSubtitleClip, resolveFrameStepMs, rippleTrimClipEnd, rippleTrimClipStart, subtitleClipTitleFromText } from "@/lib/timeline/timeline-ripple";
 import { exportTimelineFcpxmlPackage } from "@/lib/timeline/timeline-fcpxml";
 import { TIMELINE_SUBTITLE_PRESETS } from "@/lib/timeline/timeline-subtitle-presets";
 import { DEFAULT_AUDIO_TRACK_ID, DEFAULT_VIDEO_TRACK_ID, normalizeTimelineProject } from "@/lib/timeline/timeline-tracks";
@@ -1103,7 +1103,7 @@ export function CanvasTimelineDialog({
                             ) : null}
                         </div>
                         <div className="flex items-start gap-3">
-                            <Input.TextArea ref={subtitleInputRef} autoSize={{ minRows: 1, maxRows: 3 }} value={selectedSubtitleClip.text || ""} placeholder="字幕文本" className="flex-1" onChange={(event) => updateClip(selectedSubtitleClip.id, { text: event.target.value })} />
+                            <Input.TextArea ref={subtitleInputRef} autoSize={{ minRows: 1, maxRows: 3 }} value={selectedSubtitleClip.text || ""} placeholder="字幕文本" className="flex-1" onChange={(event) => updateClip(selectedSubtitleClip.id, { text: event.target.value, title: subtitleClipTitleFromText(event.target.value) })} />
                             <div className="flex shrink-0 items-center gap-1.5 text-xs">
                                 <InputNumber size="small" min={0} step={100} value={selectedSubtitleClip.startMs} onChange={(startMs) => updateClip(selectedSubtitleClip.id, { startMs: startMs ?? 0 })} className="w-28" />
                                 <span className="opacity-40">→</span>

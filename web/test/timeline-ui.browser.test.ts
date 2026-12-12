@@ -149,6 +149,8 @@ test("CanvasTimelineDialog 手动字幕自动避让、聚焦文本并显示内�
         expect(await editor.evaluate((element) => element === document.activeElement)).toBe(true);
         expect(await page.locator('[data-timeline-inline-feedback="success"]').getByText("已添加字幕，请在下方直接输入文字", { exact: true }).count()).toBe(1);
         await editor.fill("第一条手动字幕");
+        await page.waitForTimeout(100);
+        expect((await page.locator('[data-timeline-clip-kind="subtitle"]').first().innerText()).trim()).toBe("第一条手动字幕");
 
         await page.getByRole("button", { name: "添加字幕", exact: true }).click();
         await page.waitForTimeout(80);

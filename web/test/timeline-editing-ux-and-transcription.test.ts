@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { resolveTranscribableClips } from "../src/lib/timeline/timeline-auto-subtitle";
 import { generationErrorMessage } from "../src/lib/generation-error";
-import { MANUAL_SUBTITLE_NODE_ID, insertManualSubtitleClip } from "../src/lib/timeline/timeline-ripple";
+import { MANUAL_SUBTITLE_NODE_ID, insertManualSubtitleClip, subtitleClipTitleFromText } from "../src/lib/timeline/timeline-ripple";
 import { createDefaultTracks } from "../src/lib/timeline/timeline-tracks";
 import { ensureBackendMediaResourceId, hasTranscribableMediaSource, isNoAudioStreamError } from "../src/services/ensure-media-resource";
 import type { CanvasNodeData } from "../src/types/canvas";
@@ -60,6 +60,11 @@ describe("本地媒体转写", () => {
 });
 
 describe("手动字幕", () => {
+    test("字幕正文变化时轨道标题同步更新", () => {
+        expect(subtitleClipTitleFromText("P0 第一条手动字幕")).toBe("P0 第一条手动字幕");
+        expect(subtitleClipTitleFromText("   ")).toBe("新字幕");
+    });
+
     test("在播放头插入手动字幕，并在目标重叠时自动落到最近可用位置", () => {
         const project: TimelineProject = {
             version: 2,

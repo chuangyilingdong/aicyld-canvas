@@ -7,6 +7,10 @@ const RIPPLE_ELIGIBLE_TRACK_KINDS = new Set<TimelineTrack["kind"]>(["video", "im
 export const MANUAL_SUBTITLE_NODE_ID = "timeline-manual-subtitle";
 const DEFAULT_MANUAL_SUBTITLE_DURATION_MS = 3_000;
 
+export function subtitleClipTitleFromText(text: string): string {
+    return text.trim() || "新字幕";
+}
+
 export function resolveFrameStepMs(fps?: number): number {
     const safeFps = typeof fps === "number" && Number.isFinite(fps) && fps >= 1 && fps <= 120 ? fps : 30;
     return Math.max(1, Math.round(1_000 / safeFps));
@@ -370,7 +374,7 @@ export function insertManualSubtitleClip(
         trackId,
         startMs,
         durationMs: DEFAULT_MANUAL_SUBTITLE_DURATION_MS,
-        title: "新字幕",
+        title: subtitleClipTitleFromText("输入字幕文字"),
         text: "输入字幕文字",
     };
     return {
